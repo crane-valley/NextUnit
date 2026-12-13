@@ -18,9 +18,9 @@
     <PackageVersion Include="Microsoft.Testing.Platform.MSBuild" Version="2.3.3" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.3.3" />
     <PackageVersion Include="Microsoft.Testing.Extensions.VSTestBridge" Version="2.0.2" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
     <!-- Reference Roslyn 5.6.0 compiler packages to avoid CS9057 analyzer mismatch warnings and test discovery loss on Roslyn 5.6 compilers. -->
-    <!-- Shipped generator and analyzer DLLs target this baseline while build-time Microsoft.CodeAnalysis.Analyzers remains at 5.9. -->
+    <!-- Shipped generator and analyzer DLLs target this baseline while build-time Microsoft.CodeAnalysis.Analyzers can be updated independently. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
@@ -38,9 +38,9 @@
     <PackageVersion Include="NUnit3TestAdapter" Version="6.0.0" />
     <PackageVersion Include="MSTest" Version="3.7.0" />
     <PackageVersion Include="CliWrap" Version="3.10.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.OpenApi" Version="2.12.2" />
+    <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
     <!-- SignedCms and SignerInfo are not in the .NET 10 targeting pack; the PKCS types ship out of
          band. Kept on the same 10.0.x line as the other Microsoft packages listed here. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
