@@ -30,7 +30,7 @@ public class ArgumentParser
 
                 case "-o":
                 case "--output":
-                    if (i + 1 < args.Length)
+                    if (HasValue(args, i))
                     {
                         options.OutputPath = args[++i];
                     }
@@ -42,9 +42,13 @@ public class ArgumentParser
 
                 case "-f":
                 case "--format":
-                    if (i + 1 < args.Length)
+                    if (HasValue(args, i))
                     {
-                        options.Format = args[++i];
+                        options.Format = args[++i].ToLowerInvariant();
+                        if (options.Format is not ("text" or "json"))
+                        {
+                            options.Errors.Add("Expected text or json for --format");
+                        }
                     }
                     else
                     {
@@ -67,6 +71,9 @@ public class ArgumentParser
 
         return options;
     }
+
+    private static bool HasValue(string[] args, int index) =>
+        index + 1 < args.Length && !string.IsNullOrWhiteSpace(args[index + 1]) && !args[index + 1].StartsWith('-');
 }
 
 /// <summary>

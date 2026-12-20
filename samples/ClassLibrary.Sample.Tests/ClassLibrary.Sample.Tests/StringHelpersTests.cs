@@ -8,6 +8,21 @@ namespace ClassLibrary.Sample.Tests;
 public class StringHelpersTests
 {
     [Test]
+    public void TextOperations_PreserveGraphemeClusters()
+    {
+        Assert.Equal("e\u0301😀A", StringHelpers.Reverse("A😀e\u0301"));
+        Assert.True(StringHelpers.IsPalindrome("😀"));
+        Assert.Equal("A😀", StringHelpers.Truncate("A😀", 2));
+        Assert.Equal("😀e\u0301...", StringHelpers.Truncate("😀e\u0301x", 2));
+    }
+
+    [Test]
+    public void CountWords_RecognizesUnicodeWhitespace()
+    {
+        Assert.Equal(4, StringHelpers.CountWords("a\tb\nc\u3000d"));
+    }
+
+    [Test]
     public void Reverse_SimpleString_ReturnsReversed()
     {
         string result = StringHelpers.Reverse("hello");

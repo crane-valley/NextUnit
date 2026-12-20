@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using NextUnit;
 
 namespace WebApi.Sample.Tests;
@@ -32,13 +33,22 @@ public class ServiceResolutionTests : WebApiTestBase
         Assert.Null(service);
     }
 
+    protected override void ConfigureTestServices(IServiceCollection services)
+    {
+        services.AddScoped<ScopedService>();
+    }
+
+    private sealed class ScopedService;
+
     [Test]
     public void CreateScope_AllowsScopedServiceResolution()
     {
-        using var scope = CreateScope();
-        var weatherService = scope.ServiceProvider.GetService(typeof(IWeatherService));
+        using var first = CreateScope();
+        using var second = CreateScope();
 
-        Assert.NotNull(weatherService);
+        var service = first.ServiceProvider.GetRequiredService<ScopedService>();
+        Assert.Same(service, first.ServiceProvider.GetRequiredService<ScopedService>());
+        Assert.NotSame(service, second.ServiceProvider.GetRequiredService<ScopedService>());
     }
 
     [Test]

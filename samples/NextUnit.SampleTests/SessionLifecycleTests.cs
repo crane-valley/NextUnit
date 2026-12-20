@@ -1,45 +1,42 @@
 namespace NextUnit.SampleTests;
 
 /// <summary>
-/// Demonstrates session-scoped lifecycle methods.
+/// Run this sample with Microsoft.Testing.Platform. The VSTest adapter has no session hooks.
 /// Session setup runs once before all tests in the entire test session.
 /// Session teardown runs once after all tests in the entire test session.
 /// </summary>
 [NotInParallel]
 public class SessionLifecycleTests
 {
-    private static int _sessionCounter;
+    private static int _sessionSetupCount;
 
     [Before(LifecycleScope.Session)]
     public static void SessionSetup()
     {
-        _sessionCounter = 0;
+        _sessionSetupCount++;
     }
 
     [After(LifecycleScope.Session)]
     public static void SessionTeardown()
     {
-        _sessionCounter = 0;
+        _sessionSetupCount = 0;
     }
 
     [Test]
     public static void SessionTest1()
     {
-        _sessionCounter++;
-        Assert.Equal(1, _sessionCounter);
+        Assert.Equal(1, _sessionSetupCount);
     }
 
     [Test]
     public static void SessionTest2()
     {
-        _sessionCounter++;
-        Assert.Equal(2, _sessionCounter);
+        Assert.Equal(1, _sessionSetupCount);
     }
 
     [Test]
     public static void SessionTest3()
     {
-        _sessionCounter++;
-        Assert.Equal(3, _sessionCounter);
+        Assert.Equal(1, _sessionSetupCount);
     }
 }

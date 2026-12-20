@@ -34,6 +34,10 @@ dotnet new nextunit -n MyProject.Tests
 cd MyProject.Tests
 ```
 
+If you use Central Package Management, add a `PackageVersion` for `NextUnit` to
+`Directory.Packages.props` before creating the project. The template uses that version when
+`ManagePackageVersionsCentrally` is enabled. Otherwise it pins the package version in the project.
+
 `dotnet new nextunit` produces the project described below, so you can skip straight to
 [Writing Your First Test](#writing-your-first-test). The remaining steps in this section cover the
 manual setup for an existing project.

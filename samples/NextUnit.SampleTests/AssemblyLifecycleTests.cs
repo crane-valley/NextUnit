@@ -6,7 +6,6 @@ namespace NextUnit.SampleTests;
 public class AssemblyLifecycleTests
 {
     private static int _assemblySetupCount;
-    private static int _assemblyTeardownCount;
 
     [Before(LifecycleScope.Assembly)]
     public static void AssemblySetup()
@@ -17,7 +16,7 @@ public class AssemblyLifecycleTests
     [After(LifecycleScope.Assembly)]
     public static void AssemblyTeardown()
     {
-        _assemblyTeardownCount++;
+        _assemblySetupCount = 0;
     }
 
     [Test]

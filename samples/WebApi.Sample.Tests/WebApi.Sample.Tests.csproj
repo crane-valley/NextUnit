@@ -11,6 +11,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyAttribute Include="Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryContentRootAttribute">
+      <_Parameter1>WebApi.Sample</_Parameter1>
+      <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../WebApi.Sample'))</_Parameter2>
+      <_Parameter3>WebApi.Sample.csproj</_Parameter3>
+      <_Parameter4>0</_Parameter4>
+    </AssemblyAttribute>
     <!-- Web API project under test -->
     <ProjectReference Include="..\WebApi.Sample\WebApi.Sample.csproj" />
     <!-- NextUnit meta-package provides all dependencies -->

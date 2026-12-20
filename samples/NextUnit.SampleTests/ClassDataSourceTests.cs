@@ -85,8 +85,6 @@ public class ClassDataSourceTests
 
         public int InstanceId { get; }
 
-        public static void ResetCounter() => System.Threading.Interlocked.Exchange(ref _instanceCount, 0);
-
         public IEnumerator<object?[]> GetEnumerator()
         {
             yield return [InstanceId, 1];
@@ -145,46 +143,76 @@ public class ClassDataSourceTests
 
     #region Shared Instance Tests
 
+    private static readonly Dictionary<string, int> _sharedIds = new();
+    private static readonly Lock _gate = new();
+
+    [Before(LifecycleScope.Assembly)]
+    public static void ResetSharingChecks()
+    {
+        _sharedIds.Clear();
+    }
+
+    private static void VerifySharing(string group, int instanceId)
+    {
+        // Whichever consumer runs first establishes the ID for its group.
+        lock (_gate)
+        {
+            if (_sharedIds.TryGetValue(group, out var expected))
+            {
+                Assert.Equal(expected, instanceId);
+                return;
+            }
+
+            Assert.False(_sharedIds.ContainsValue(instanceId), "Different sharing groups must use distinct instances.");
+            _sharedIds.Add(group, instanceId);
+        }
+    }
+
     [Test]
     [ClassDataSource<SharedCountingTestData>(Shared = SharedType.PerClass)]
     public void SharedPerClass_Test1(int instanceId, int dataIndex)
     {
-        // All test cases in this class with the same SharedType.PerClass should use the same instance
-        Assert.True(instanceId > 0, "Instance ID should be positive");
-        Assert.True(dataIndex > 0, "Data index should be positive");
+        VerifySharing("class", instanceId);
+        Assert.True(dataIndex > 0);
     }
 
     [Test]
     [ClassDataSource<SharedCountingTestData>(Shared = SharedType.PerClass)]
     public void SharedPerClass_Test2(int instanceId, int dataIndex)
     {
-        // This test should use the same SharedCountingTestData instance as SharedPerClass_Test1
-        Assert.True(instanceId > 0, "Instance ID should be positive");
-        Assert.True(dataIndex > 0, "Data index should be positive");
+        VerifySharing("class", instanceId);
+        Assert.True(dataIndex > 0);
     }
 
     [Test]
     [ClassDataSource<SharedCountingTestData>(Shared = SharedType.Keyed, Key = "group-a")]
     public void SharedKeyed_GroupA_Test1(int instanceId, int dataIndex)
     {
-        // Tests with the same key share an instance
-        Assert.True(instanceId > 0);
+        VerifySharing("group-a", instanceId);
+        Assert.True(dataIndex > 0);
     }
 
     [Test]
     [ClassDataSource<SharedCountingTestData>(Shared = SharedType.Keyed, Key = "group-a")]
     public void SharedKeyed_GroupA_Test2(int instanceId, int dataIndex)
     {
-        // Same key as GroupA_Test1, should share instance
-        Assert.True(instanceId > 0);
+        VerifySharing("group-a", instanceId);
+        Assert.True(dataIndex > 0);
     }
 
     [Test]
     [ClassDataSource<SharedCountingTestData>(Shared = SharedType.Keyed, Key = "group-b")]
     public void SharedKeyed_GroupB_Test(int instanceId, int dataIndex)
     {
-        // Different key, different instance
-        Assert.True(instanceId > 0);
+        VerifySharing("group-b", instanceId);
+        Assert.True(dataIndex > 0);
+    }
+
+    [Test]
+    [ClassDataSource<ClassDataSourceTests2.AssemblySharedTestData>(Shared = SharedType.PerAssembly)]
+    public void PerAssembly_FirstClass(int instanceId)
+    {
+        ClassDataSourceTests2.VerifyAssemblyInstance(instanceId);
     }
 
     #endregion
@@ -238,11 +266,24 @@ public class ClassDataSourceTests2
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    private static int _assemblyInstanceId;
+
+    [Before(LifecycleScope.Assembly)]
+    public static void ResetAssemblyInstance()
+    {
+        _assemblyInstanceId = 0;
+    }
+
+    internal static void VerifyAssemblyInstance(int instanceId)
+    {
+        Interlocked.CompareExchange(ref _assemblyInstanceId, instanceId, 0);
+        Assert.Equal(_assemblyInstanceId, instanceId);
+    }
+
     [Test]
     [ClassDataSource<AssemblySharedTestData>(Shared = SharedType.PerAssembly)]
     public void PerAssembly_AcrossClasses(int instanceId)
     {
-        // This should share instance with tests in other classes using PerAssembly
-        Assert.True(instanceId > 0);
+        VerifyAssemblyInstance(instanceId);
     }
 }

@@ -107,7 +107,8 @@ public void ValidateOrder_ValidOrder_ReturnsValid()
 ### Build and Run All Tests
 
 ```bash
-# From the ClassLibrary.Sample.Tests directory
+# From the repository root
+cd samples/ClassLibrary.Sample.Tests/ClassLibrary.Sample.Tests
 dotnet test
 ```
 
@@ -144,38 +145,32 @@ dotnet new classlib -n ClassLibrary.Sample -f net10.0
 
 ### 2. Create the Test Project
 
+In the same parent directory, create a test project with the NextUnit template.
+It enables `ImplicitUsings` and `Nullable` and supplies the test entry point.
+Keep `Program.cs` out of the test project. If you started from `dotnet new console`,
+delete its generated `Program.cs` or the application may just print `Hello, World!` and exit successfully.
+
 ```bash
-dotnet new console -n ClassLibrary.Sample.Tests -f net10.0
+dotnet new install NextUnit.Templates
+dotnet new nextunit -n ClassLibrary.Sample.Tests
+dotnet add ClassLibrary.Sample.Tests reference ClassLibrary.Sample/ClassLibrary.Sample.csproj
 ```
 
-### 3. Update Test Project Configuration
+### 3. Run the Sample Tests
 
-Edit `ClassLibrary.Sample.Tests.csproj`:
+Copy the C# files from [the application](../ClassLibrary.Sample/ClassLibrary.Sample/) into `ClassLibrary.Sample/`,
+replacing any generated application code. Replace `ClassLibrary.Sample.Tests/UnitTest1.cs` with the
+[test files](ClassLibrary.Sample.Tests/) in this sample. Keep the generated project files.
 
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <IsPackable>false</IsPackable>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="../ClassLibrary.Sample/ClassLibrary.Sample.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="NextUnit" />
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-  </ItemGroup>
-</Project>
+```bash
+dotnet run --project ClassLibrary.Sample.Tests -- --list-tests
+dotnet run --project ClassLibrary.Sample.Tests -- --minimum-expected-tests 1
 ```
 
-### 4. Add NextUnit Packages
+Check that the list includes `Add_TwoPositiveNumbers_ReturnsSum` and that the test summary reports passing tests.
 
-The NextUnit packages are defined in the parent `Directory.Packages.props` file using Central Package Management.
-If you're creating a standalone project, add version numbers:
+For manual setup in a standalone test project, keep implicit usings and nullable reference types
+enabled and use this single package reference inside an `ItemGroup`:
 
 ```xml
 <PackageReference Include="NextUnit" Version="4.0.1" />
