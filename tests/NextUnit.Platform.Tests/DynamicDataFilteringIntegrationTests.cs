@@ -48,7 +48,7 @@ public sealed class DynamicDataFilteringIntegrationTests
             var first = Consumer("Probe.First");
             var second = Consumer("Probe.Second");
             GeneratedTestRegistryStore.Register(new ProbeRegistry(descriptor, [first, second]));
-            using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+            using var framework = FilterEnvironmentConstraint.CreateFramework();
             var session = new SessionUid("uid-run");
             var discovery = new RecordingMessageBus();
             await framework.DiscoverAsync(session, discovery, CancellationToken.None);
@@ -119,14 +119,6 @@ public sealed class DynamicDataFilteringIntegrationTests
         int expectedProviderCalls,
         int expectedBodyCalls)
     {
-        using var include = EnvironmentVariableGuard.Set("NEXTUNIT_INCLUDE_CATEGORIES", includeCategory);
-        using var exclude = EnvironmentVariableGuard.Set("NEXTUNIT_EXCLUDE_CATEGORIES", excludeCategory);
-        using var includeTags = EnvironmentVariableGuard.Set("NEXTUNIT_INCLUDE_TAGS", null);
-        using var excludeTags = EnvironmentVariableGuard.Set("NEXTUNIT_EXCLUDE_TAGS", null);
-        using var names = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME", namePattern);
-        using var regex = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", null);
-        using var explicitTests = EnvironmentVariableGuard.Set("NEXTUNIT_INCLUDE_EXPLICIT", null);
-
         var originalRegistry = GeneratedTestRegistryStore.Current;
         Assert.NotNull(originalRegistry);
         var providerCalls = 0;
@@ -160,7 +152,8 @@ public sealed class DynamicDataFilteringIntegrationTests
         try
         {
             GeneratedTestRegistryStore.Register(new ProbeRegistry(descriptor));
-            using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+            using var framework = FilterEnvironmentConstraint.CreateFramework(
+                includeCategory: includeCategory, excludeCategory: excludeCategory, namePattern: namePattern);
             var messageBus = new RecordingMessageBus();
             await framework.DiscoverAsync(new SessionUid("security-high-probe"), messageBus, CancellationToken.None);
 

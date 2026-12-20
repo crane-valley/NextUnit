@@ -1,3 +1,8 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using NextUnit.Analyzers.Analyzers;
 using NextUnit.Analyzers.CodeFixes;
 using NextUnit.Analyzers.Tests.Verifiers;
@@ -26,6 +31,41 @@ public class AsyncVoidTestAnalyzerTests
             .Diagnostic("NU0001").WithLocation(0).WithArguments("A");
         await CSharpCodeFixVerifier<AsyncVoidTestAnalyzer, AsyncVoidTestCodeFixProvider>
             .VerifyCodeFixAsync(source, diagnostic, fixedSource);
+    }
+
+    [Theory]
+    [InlineData("public class Base { public virtual void A() { } }", "Base", "public override async void A()")]
+    [InlineData("public interface ITest { void A(); }", "ITest", "async void ITest.A()")]
+    public async Task ContractBoundMethod_ReportsDiagnosticWithoutOfferingFixAsync(string contract, string baseType, string method)
+    {
+        var cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        var source = $$"""
+            using NextUnit;
+            using System.Threading.Tasks;
+            {{contract}}
+            public class Tests : {{baseType}}
+            {
+                [Test] {{method}} { await Task.Yield(); }
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        var references = await TestReferenceAssemblies.Net10.ResolveAsync(language: null, cancellationToken);
+        var project = workspace.AddProject("Tests", LanguageNames.CSharp)
+            .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .WithMetadataReferences(references.Add(MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location)));
+        var document = project.AddDocument("Tests.cs", SourceText.From(source));
+        var compilation = await document.Project.GetCompilationAsync(cancellationToken);
+        Xunit.Assert.Empty(compilation!.GetDiagnostics(cancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var diagnostics = await compilation.WithAnalyzers([new AsyncVoidTestAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(cancellationToken);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("NU0001", diagnostic.Id);
+
+        var actions = new List<string>();
+        var context = new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action.Title), cancellationToken);
+        await new AsyncVoidTestCodeFixProvider().RegisterCodeFixesAsync(context);
+        Assert.Empty(actions);
     }
 
     [Fact]

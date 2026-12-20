@@ -301,6 +301,7 @@ public sealed class TestExecutionEngineCultureTests
 
         var jaTest = TestCaseDescriptorBuilder
             .For<SampleTestClass>("culture.parallel.ja")
+            .WithParallel(new ParallelInfo { ParallelLimit = 2 })
             .WithMethod(async (_, _) =>
             {
                 jaStarted.TrySetResult();
@@ -320,6 +321,7 @@ public sealed class TestExecutionEngineCultureTests
 
         var deTest = TestCaseDescriptorBuilder
             .For<SampleTestClass>("culture.parallel.de")
+            .WithParallel(new ParallelInfo { ParallelLimit = 2 })
             .WithMethod(async (_, _) =>
             {
                 deStarted.TrySetResult();

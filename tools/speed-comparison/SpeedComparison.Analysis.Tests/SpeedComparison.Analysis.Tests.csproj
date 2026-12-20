@@ -11,6 +11,9 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\Tests.Benchmark\Tests.Benchmark.csproj"
+                          ReferenceOutputAssembly="false"
+                          OutputItemType="BenchmarkCommand" />
         <ProjectReference Include="..\SpeedComparison.Analysis\SpeedComparison.Analysis.csproj" />
         <ProjectReference Include="..\..\..\src\NextUnit.Core\NextUnit.Core.csproj" />
         <ProjectReference Include="..\..\..\src\NextUnit.Platform\NextUnit.Platform.csproj" />
@@ -22,5 +25,11 @@
     <ItemGroup>
         <Compile Include="../../../benchmarks/Shared/TestRunSummary.cs" Link="Shared/%(Filename)%(Extension)" />
     </ItemGroup>
+
+    <Target Name="WriteBenchmarkCommandPath" AfterTargets="Build">
+        <WriteLinesToFile File="$(TargetDir)benchmark-command.txt"
+                          Lines="@(BenchmarkCommand->'%(FullPath)')"
+                          Overwrite="true" />
+    </Target>
 
 </Project>

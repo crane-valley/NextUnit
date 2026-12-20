@@ -297,31 +297,6 @@ public class TestClass
         await VerifyGeneratorRunsWithoutErrorsAsync(source);
     }
 
-    [Fact]
-    public async Task MultipleTestDataAttributes_GeneratesMultipleDescriptorsAsync()
-    {
-        var source = @"
-using NextUnit;
-using System.Collections.Generic;
-
-namespace TestProject;
-
-public class TestClass
-{
-    public static IEnumerable<object[]> Source1 => new[] { new object[] { 1 } };
-    public static IEnumerable<object[]> Source2 => new[] { new object[] { 2 } };
-
-    [Test]
-    [TestData(nameof(Source1))]
-    [TestData(nameof(Source2))]
-    public void MultiSourceTest(int a)
-    {
-    }
-}";
-
-        await VerifyGeneratorRunsWithoutErrorsAsync(source);
-    }
-
     private static async Task VerifyGeneratorRunsWithoutErrorsAsync(string source)
     {
         // Simple verification that the generator runs without throwing

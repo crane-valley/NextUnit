@@ -25,13 +25,13 @@ public class AssertSkipTests
     [Test]
     public void SkipWhen_ConditionFalse_DoesNotThrow()
     {
-        Assert.SkipWhen(false, "not skipped");
+        ExpectNoSkip(() => Assert.SkipWhen(false, "not skipped"));
     }
 
     [Test]
     public void SkipUnless_ConditionTrue_DoesNotThrow()
     {
-        Assert.SkipUnless(true, "not skipped");
+        ExpectNoSkip(() => Assert.SkipUnless(true, "not skipped"));
     }
 
     [Test]
@@ -65,6 +65,18 @@ public class AssertSkipTests
         AssertPlatformSkip(OSPlatform.FreeBSD, reason => Assert.SkipOnFreeBSD(reason));
     }
 
+    private static void ExpectNoSkip(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (TestSkippedException ex)
+        {
+            Assert.Fail($"Unexpected skip: {ex.Message}");
+        }
+    }
+
     private static void AssertPlatformSkip(OSPlatform platform, Action<string> skipAction)
     {
         const string reason = "platform skip reason";
@@ -75,7 +87,7 @@ public class AssertSkipTests
         }
         else
         {
-            skipAction(reason);
+            ExpectNoSkip(() => skipAction(reason));
         }
     }
 }

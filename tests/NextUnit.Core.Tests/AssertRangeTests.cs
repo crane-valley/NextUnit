@@ -39,6 +39,7 @@ public class AssertRangeTests
     [Test]
     public void NotInRange_ValueOutside_DoesNotThrow()
     {
+        Assert.NotInRange(0, 1, 10);
         Assert.NotInRange(20, 1, 10);
     }
 
@@ -52,7 +53,7 @@ public class AssertRangeTests
     [Test]
     public void NotInRange_ValueAtBoundary_Throws()
     {
-        // Boundaries are treated as inside the range by the implementation.
         Assert.Throws<AssertionFailedException>(() => Assert.NotInRange(1, 1, 10));
+        Assert.Throws<AssertionFailedException>(() => Assert.NotInRange(10, 1, 10));
     }
 }

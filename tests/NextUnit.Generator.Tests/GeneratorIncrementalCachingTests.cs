@@ -43,6 +43,46 @@ public class GeneratorIncrementalCachingTests
         """;
 
     [Fact]
+    public async Task TestAndTimeoutEdits_UpdateRegistryLikeCleanGenerationAsync()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            OriginalSource, OutputKind.DynamicallyLinkedLibrary, cancellationToken);
+        var driver = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: true)
+            .RunGenerators(compilation, cancellationToken);
+        const string originalId = "TestProject.CachingTests.SimpleTest";
+        const string updatedId = "TestProject.CachingTests.RenamedTest";
+        Assert.Contains(originalId, Registry(driver));
+        Assert.Contains("TimeoutMs = null", Registry(driver));
+
+        var timed = OriginalSource.Replace("[Test]", "[Test, Timeout(1234)]", StringComparison.Ordinal);
+        var updated = Regenerate(timed);
+        Assert.Contains(originalId, updated);
+        Assert.Contains("TimeoutMs = 1234", updated);
+
+        var renamed = Regenerate(timed.Replace("SimpleTest", "RenamedTest", StringComparison.Ordinal));
+        Xunit.Assert.DoesNotContain(originalId, renamed);
+        Assert.Contains(updatedId, renamed);
+        Assert.Contains("TimeoutMs = 1234", renamed);
+
+        string Regenerate(string source)
+        {
+            compilation = compilation.ReplaceSyntaxTree(
+                compilation.SyntaxTrees.Single(),
+                CSharpSyntaxTree.ParseText(source, path: "Test0.cs", cancellationToken: cancellationToken));
+            driver = driver.RunGenerators(compilation, cancellationToken);
+            var clean = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
+                .RunGenerators(compilation, cancellationToken);
+            var registry = Registry(driver);
+            Assert.Equal(Registry(clean), registry);
+            return registry;
+        }
+
+        static string Registry(GeneratorDriver driver) => driver.GetRunResult().Results.Single().GeneratedSources
+            .Single(generated => generated.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();
+    }
+
+    [Fact]
     public async Task UnrelatedEditInSameFile_KeepsSourceOutputCachedAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

@@ -6,6 +6,7 @@ using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 using NextUnit.Internal;
 using Xunit;
 using TestResult = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestResult;
+using VsOutcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome;
 
 namespace NextUnit.TestAdapter.Tests
 {
@@ -163,7 +164,7 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(0, Generated.GeneratedTestRegistry.FirstProviderCalls);
             Assert.Equal(1, Generated.GeneratedTestRegistry.OrdinaryBodyCalls);
             Assert.Equal(0, Generated.GeneratedTestRegistry.DynamicBodyCalls);
-            Assert.Equal(Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
+            Assert.Equal(VsOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
             Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
         }
 
@@ -203,7 +204,7 @@ namespace NextUnit.TestAdapter.Tests
             Assert.True(executionOrder.IndexOf("Prerequisite") < executionOrder.IndexOf("Dependent"));
             var results = ((InvestigationFrameworkHandle)handle).Results;
             Assert.Equal(3, results.Count);
-            Xunit.Assert.All(results, result => Assert.Equal(Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, result.Outcome));
+            Xunit.Assert.All(results, result => Assert.Equal(VsOutcome.Passed, result.Outcome));
             Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
         }
 
@@ -236,7 +237,7 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(0, Generated.GeneratedTestRegistry.FirstProviderCalls);
             Assert.Equal(1, Generated.GeneratedTestRegistry.OrdinaryBodyCalls);
             Assert.Equal(0, Generated.GeneratedTestRegistry.DynamicBodyCalls);
-            Assert.Equal(Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
+            Assert.Equal(VsOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
         }
 
         [Fact]
@@ -253,14 +254,14 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(0, Generated.GeneratedTestRegistry.SecondProviderCalls);
             Assert.Equal(0, Generated.GeneratedTestRegistry.OrdinaryBodyCalls);
             Assert.Equal(1, Generated.GeneratedTestRegistry.DynamicBodyCalls);
-            Assert.Equal(Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
+            Assert.Equal(VsOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
         }
 
         [Theory]
-        [InlineData(false, true, 1)]
-        [InlineData(true, false, 1)]
-        [InlineData(true, true, 2)]
-        public void SelectedDeferredOrRepeatedRow_PreservesSourceSelection(bool deferred, bool repeated, int expectedBodies)
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void SelectedDeferredOrRepeatedRow_PreservesSourceSelection(bool deferred, bool repeated)
         {
             Generated.GeneratedTestRegistry.Reset(includeSecondProvider: true, deferred: deferred, repeated: repeated);
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
@@ -272,9 +273,51 @@ namespace NextUnit.TestAdapter.Tests
 
             Assert.Equal(1, Generated.GeneratedTestRegistry.FirstProviderCalls);
             Assert.Equal(0, Generated.GeneratedTestRegistry.SecondProviderCalls);
-            Assert.Equal(expectedBodies, Generated.GeneratedTestRegistry.DynamicBodyCalls);
-            Assert.Equal(expectedBodies, ((InvestigationFrameworkHandle)handle).Results.Count);
+            string[] expectedIds = (deferred, repeated) switch
+            {
+                (true, true) => [$"{groupId}[0]#0", $"{groupId}[0]#1"],
+                (true, false) => [$"{groupId}[0]"],
+                _ => [$"{groupId}[0]#1"]
+            };
+            var results = ((InvestigationFrameworkHandle)handle).Results;
+            Assert.Equal(expectedIds.Length, Generated.GeneratedTestRegistry.DynamicBodyCalls);
+            Xunit.Assert.Equal(expectedIds, results.Select(result => result.TestCase.FullyQualifiedName).Order(StringComparer.Ordinal));
+            Assert.All(results, result => Assert.Equal(VsOutcome.Passed, result.Outcome));
             Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
+        }
+
+        [Fact]
+        public void RunTests_ReportsFailuresSkipsOutputAndAttachments()
+        {
+            Generated.GeneratedTestRegistry.ResetOutcomeCases(Source);
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+
+            new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
+
+            var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
+            Assert.Equal(4, results.Count);
+            var failure = results["Investigation.Assertion"];
+            Assert.Equal(VsOutcome.Failed, failure.Outcome);
+            Assert.Contains("assertion failed", failure.ErrorMessage);
+            Assert.False(string.IsNullOrWhiteSpace(failure.ErrorStackTrace));
+
+            var error = results["Investigation.Error"];
+            Assert.Equal(VsOutcome.Failed, error.Outcome);
+            Assert.Equal("unexpected error", error.ErrorMessage);
+            Assert.False(string.IsNullOrWhiteSpace(error.ErrorStackTrace));
+
+            var skipped = results["Investigation.Skip"];
+            Assert.Equal(VsOutcome.Skipped, skipped.Outcome);
+            Assert.Equal("disabled", skipped.ErrorMessage);
+
+            var passed = results["Investigation.Output"];
+            Assert.Equal(VsOutcome.Passed, passed.Outcome);
+            var message = Assert.Single(passed.Messages);
+            Assert.Equal(TestResultMessage.StandardOutCategory, message.Category);
+            Assert.Contains("captured output", message.Text);
+            var attachment = Assert.Single(Assert.Single(passed.Attachments).Attachments);
+            Assert.Equal(Source, attachment.Uri.LocalPath);
+            Assert.Equal("test assembly", attachment.Description);
         }
 
         private static TestCase FirstRow => new($"Investigation.Dynamic:{typeof(InvestigationTarget).FullName}.FirstRows[0]",
@@ -482,6 +525,38 @@ namespace NextUnit.Generated
             TestCases = [];
             TestDataDescriptors = [];
             DependencyExecutions.Clear();
+        }
+
+        public static void ResetOutcomeCases(string path)
+        {
+            Clear();
+            TestCases =
+            [
+                CreateCase("Assertion", () => NextUnit.Assert.Fail("assertion failed")),
+                CreateCase("Error", () => throw new InvalidOperationException("unexpected error")),
+                CreateCase("Skip", () => throw new InvalidOperationException("Skipped body ran"), "disabled"),
+                CreateCase("Output", () =>
+                {
+                    var context = Core.TestContext.Current!;
+                    context.Output.WriteLine("captured output");
+                    context.AttachArtifact(path, "test assembly");
+                })
+            ];
+
+            static TestCaseDescriptor CreateCase(string name, Action body, string? skipReason = null) => new()
+            {
+                Id = new TestCaseId($"Investigation.{name}"),
+                DisplayName = name,
+                TestClass = typeof(TestAdapter.Tests.InvestigationTarget),
+                TestClassFactory = static (_, _) => new TestAdapter.Tests.InvestigationTarget(),
+                IsSkipped = skipReason is not null,
+                SkipReason = skipReason,
+                TestMethod = (_, _) =>
+                {
+                    body();
+                    return Task.CompletedTask;
+                }
+            };
         }
 
         public static void ResetDependencyCases()

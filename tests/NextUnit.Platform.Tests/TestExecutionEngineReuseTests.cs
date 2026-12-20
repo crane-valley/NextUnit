@@ -117,20 +117,26 @@ public sealed class TestExecutionEngineReuseTests
             })
             .Build();
 
+        var timeout = TimeSpan.FromSeconds(10);
         var firstRun = engine.RunAsync([blockingTest], new RecordingSink(), CancellationToken.None);
-        await firstTestStarted.Task;
+        try
+        {
+            var started = await Task.WhenAny(firstTestStarted.Task, firstRun).WaitAsync(timeout);
+            await started;
+            Assert.Same(firstTestStarted.Task, started);
 
-        // Overlapping runs share assembly-scope state, so the second run would skip setup and then tear
-        // the assembly down a second time. It fails fast instead.
-        var overlapping = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => engine.RunAsync(
-                [TestCaseDescriptorBuilder.For<SampleTestClass>("engine.reentrancy.overlapping").Build()],
-                new RecordingSink(),
-                CancellationToken.None));
-        Assert.Contains("already in progress", overlapping.Message);
-
-        releaseFirstTest.SetResult();
-        await firstRun;
+            var overlapping = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => engine.RunAsync(
+                    [TestCaseDescriptorBuilder.For<SampleTestClass>("engine.reentrancy.overlapping").Build()],
+                    new RecordingSink(),
+                    CancellationToken.None).WaitAsync(timeout));
+            Assert.Contains("already in progress", overlapping.Message);
+        }
+        finally
+        {
+            releaseFirstTest.TrySetResult();
+            await firstRun.WaitAsync(timeout);
+        }
 
         // The guard is released with the run, so the engine stays reusable sequentially.
         var afterSink = new RecordingSink();

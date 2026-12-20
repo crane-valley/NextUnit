@@ -46,7 +46,7 @@ public sealed class PlatformVersionTests
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public void FrameworkVersion_MatchesAssemblyInformationalVersion()
     {
-        var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
 
         Assert.Equal(ExpectedVersion(), framework.Version);
     }
