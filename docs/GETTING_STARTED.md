@@ -515,9 +515,10 @@ public class DatabaseTests
 
 ### When a run selects no tests
 
-`LifecycleScope.Session` and `LifecycleScope.Assembly` hooks wrap the tests a run selected, so a run
-whose filter selects none of them runs neither half: no `[Before(LifecycleScope.Session)]`, and no
-`[After(LifecycleScope.Session)]`. NextUnit writes one line to standard error naming how many
+`LifecycleScope.Session` and `LifecycleScope.Assembly` hooks wrap the tests a run selected. When
+NextUnit's category, tag, or name filters select no tests, the run skips both
+`[Before(LifecycleScope.Session)]` and `[After(LifecycleScope.Session)]`.
+NextUnit writes one line to standard error naming how many
 `[After(LifecycleScope.Session)]` hooks it skipped, so an empty selection never reads as a session
 that tore down cleanly. Assembly-level fixtures in xUnit, NUnit, and MSTest are tied to the selected
 tests the same way.
@@ -666,6 +667,10 @@ public class LimitedParallelTests
 }
 ```
 
+`[NotInParallel]` takes precedence over `[ParallelGroup]`, including when one attribute is inherited.
+The scheduler runs those tests in serial batches. Other members of the parallel group can still run
+together.
+
 ## Test Dependencies
 
 Ensure tests run in a specific order:
@@ -690,6 +695,15 @@ When filtering a run, select each test's prerequisites as well. `[DependsOn]` is
 if a selected test's prerequisite is missing from the selected set, NextUnit reports a missing
 dependency error before executing that set. This also applies to source-based VSTest filters;
 excluded prerequisites are not automatically executed.
+
+When a prerequisite expands into multiple cases, the dependent waits for all selected rows and
+repetitions. A failed or skipped row blocks the dependent unless it sets `ProceedOnFailure = true`.
+
+Microsoft.Testing.Platform applies a request's `--filter-uid` selection to the cases that passed
+NextUnit's filters. Each UID must match exactly. Session setup can already have run when the request
+arrives, even if no UID matches. A session that entered setup still runs teardown when it closes.
+Selecting a deferred placeholder runs the whole source. When a prerequisite is missing, the platform
+reports an error for each affected test and marks the remaining runnable cases as skipped.
 
 ## Execution Priority
 
@@ -797,6 +811,11 @@ Timeouts, runtime skips, and run cancellation are never retried, and neither is 
 from cleaning up after the test rather than from the test: an `[After]` hook that threw, or a
 `Dispose` that threw, ends the attempts where it happened. A `[Timeout]` budget applies to each
 attempt separately, not to the whole retry sequence. A count below 1 is reported as `NU0017`.
+
+Pass the supplied cancellation token to asynchronous work. If the timeout fires and the test returns
+normally, NextUnit still reports a timeout. It cannot forcibly interrupt code that ignores cancellation.
+An ordinary constructor failure follows the test's retry policy. A failed class fixture constructor
+is reported for each affected test and does not stop unrelated classes.
 
 ### Retrying Selectively
 

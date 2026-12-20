@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using NextUnit.Core;
 
 namespace NextUnit.Internal;
@@ -31,7 +32,16 @@ internal static class TestInstanceActivator
             return testCase.TestClassFactory(testOutput, testContext);
         }
 
-        return CreateWithReflection(testCase.TestClass, testOutput, testContext);
+        try
+        {
+            return CreateWithReflection(testCase.TestClass, testOutput, testContext);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            // Keep skip, cancellation and retry decisions consistent with generated factories.
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
     }
 
     private static object CreateWithReflection(

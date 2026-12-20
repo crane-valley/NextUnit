@@ -9,6 +9,196 @@ namespace NextUnit.Platform.Tests;
 public sealed class TestExecutionEngineTests
 {
     [Test]
+    public async Task BlockingConstructor_ExpiredBudgetStopsSetupAndStillDisposesAsync()
+    {
+        var before = 0;
+        var disposed = 0;
+        var test = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("slow-constructor"),
+            TestClass = typeof(CountingFixture),
+            TestClassFactory = (_, _) =>
+            {
+                Thread.Sleep(40);
+                return new CountingFixture(() => disposed++);
+            },
+            TimeoutMs = 10,
+            Lifecycle = new LifecycleInfo
+            {
+                BeforeTestMethods = [(_, _) =>
+                {
+                    before++;
+                    return Task.CompletedTask;
+                }]
+            },
+            TestMethod = static (_, _) => Task.CompletedTask
+        };
+
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
+        Assert.True(Assert.Single(sink.Errors).Exception is TestTimeoutException);
+        Assert.Equal(0, before);
+        Assert.Equal(1, disposed);
+    }
+
+    [Test]
+    public async Task ReflectionConstructor_ReportsTheOriginalExceptionAsync()
+    {
+        var test = TestCaseDescriptorBuilder.ForReflectionActivation("reflection", typeof(BrokenFixture)).Build();
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
+        var error = Assert.Single(sink.Errors);
+        Assert.True(error.Exception is InvalidOperationException);
+        Assert.Equal("construction failed", error.Exception.Message);
+    }
+
+    private sealed class BrokenFixture
+    {
+        public BrokenFixture() => throw new InvalidOperationException("construction failed");
+    }
+
+    [Test]
+    public async Task ExpiredTimeout_OrdinaryFailurePreservesTheCauseAsync()
+    {
+        var test = TestCaseDescriptorBuilder.For<SampleTestClass>("late-failure")
+            .WithTimeout(10)
+            .WithMethod(static (_, _) =>
+            {
+                Thread.Sleep(40);
+                throw new InvalidOperationException("original error");
+            }).Build();
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
+        Assert.Equal("original error", Assert.Single(sink.Errors).Exception.Message);
+    }
+
+    [Test]
+    public async Task ExpiredTimeout_NormalReturnDoesNotPassOrRetryAsync()
+    {
+        var attempts = 0;
+        var cleanups = 0;
+        var test = TestCaseDescriptorBuilder.For<SampleTestClass>("late")
+            .WithTimeout(50).WithRetry(2)
+            .WithMethod(async (_, token) =>
+            {
+                attempts++;
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return;
+                }
+            })
+            .WithAfterClass((_, _) =>
+            {
+                cleanups++;
+                return Task.CompletedTask;
+            }).Build();
+
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
+        Assert.Equal(1, attempts);
+        Assert.Equal(1, cleanups);
+        Assert.Empty(sink.Passed);
+        Assert.True(Assert.Single(sink.Errors).Exception is TestTimeoutException);
+    }
+
+    [Test]
+    public async Task ConstructorFailure_IsReportedWithoutAbortingOtherTestsAsync()
+    {
+        var attempts = 0;
+        var broken = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("broken"),
+            TestClass = typeof(SampleTestClass),
+            TestClassFactory = (_, _) =>
+            {
+                attempts++;
+                throw new InvalidOperationException("constructor");
+            },
+            Retry = new RetryInfo { Count = 2 },
+            TestMethod = static (_, _) => Task.CompletedTask,
+            Parallel = new ParallelInfo { NotInParallel = true },
+            Priority = 10
+        };
+        var other = TestCaseDescriptorBuilder.For<SecondSampleTestClass>("other").Serial().Build();
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([broken, other], sink, CancellationToken.None);
+        var error = Assert.Single(sink.Errors);
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, sink.Reports.Count);
+        Assert.Equal("constructor", error.Exception.Message);
+        Assert.Equal(broken.Id, error.Test.Id);
+        Assert.Equal(other.Id, Assert.Single(sink.Passed).Id);
+    }
+
+    [Test]
+    public async Task ClassConstructorFailure_IsSharedWithoutUnwindingAnUncreatedFixtureAsync()
+    {
+        var calls = 0;
+        TestCaseDescriptor Make(string id) => new()
+        {
+            Id = new TestCaseId(id),
+            TestClass = typeof(SampleTestClass),
+            TestClassFactory = (_, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                throw new InvalidOperationException("class activation");
+            },
+            TestMethod = static (_, _) => Task.CompletedTask,
+            Lifecycle = new LifecycleInfo { AfterClassMethods = [static (_, _) => throw new Exception("unexpected")] }
+        };
+
+        var other = TestCaseDescriptorBuilder.For<SecondSampleTestClass>("other").Build();
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([Make("one"), Make("two"), other], sink, CancellationToken.None);
+        Assert.Equal(1, calls);
+        Assert.Equal(2, sink.Errors.Count);
+        Assert.True(sink.Errors.All(error => error.Exception.Message == "class activation"));
+        Assert.Equal(other.Id, Assert.Single(sink.Passed).Id);
+    }
+
+    [Test]
+    public async Task ConcurrentClassSetup_CreatesAndDisposesExactlyOneSharedFixtureAsync()
+    {
+        var created = 0;
+        var disposed = 0;
+        var shared = 0;
+        TestCaseDescriptor Make(string id) => new()
+        {
+            Id = new TestCaseId(id),
+            TestClass = typeof(CountingFixture),
+            TestClassFactory = (_, context) =>
+            {
+                Interlocked.Increment(ref created);
+                if (ReferenceEquals(context, NullTestContext.Instance))
+                {
+                    Interlocked.Increment(ref shared);
+                    Thread.Yield();
+                }
+                return new CountingFixture(() => Interlocked.Increment(ref disposed));
+            },
+            TestMethod = static (_, _) => Task.CompletedTask,
+            Parallel = new ParallelInfo { ParallelLimit = 2 },
+            Lifecycle = new LifecycleInfo { BeforeClassMethods = [static (_, _) => Task.CompletedTask] }
+        };
+
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([Make("one"), Make("two")], sink, CancellationToken.None);
+        Assert.Equal(2, sink.Passed.Count);
+        Assert.Equal(1, shared);
+        Assert.Equal(3, created);
+        Assert.Equal(created, disposed);
+    }
+
+    private sealed class CountingFixture(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
+    }
+
+    [Test]
     public async Task Timeout_IsPerAttempt_NotWholeRetryBudgetAsync()
     {
         // Each attempt stays under the timeout, but their cumulative duration exceeds it.

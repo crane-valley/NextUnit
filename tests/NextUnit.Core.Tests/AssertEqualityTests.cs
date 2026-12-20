@@ -6,6 +6,34 @@ namespace NextUnit.Core.Tests;
 /// </summary>
 public class AssertEqualityTests
 {
+    [Test]
+    public void Equal_DoesNotReenumerateASequenceToExplainAFailure()
+    {
+        static IEnumerable<int> Once(int value)
+        {
+            var visited = false;
+            return Iterate();
+
+            IEnumerable<int> Iterate()
+            {
+                if (visited)
+                {
+                    throw new InvalidOperationException("Second enumeration");
+                }
+
+                visited = true;
+                yield return value;
+            }
+        }
+
+        var failure = Assert.Throws<AssertionFailedException>(() => Assert.Equal(Once(1), Once(2)));
+        Assert.Contains("[0]: Expected 1, Actual 2", failure.Message);
+        var custom = Assert.Throws<AssertionFailedException>(() => Assert.Equal(Once(1), Once(2), "different"));
+        Assert.Equal("different", custom.Message);
+        var same = Once(1);
+        Assert.Equal(same, same);
+    }
+
     private sealed record Point(int X, int Y);
 
     private sealed class AbsoluteIntComparer : IEqualityComparer<int>

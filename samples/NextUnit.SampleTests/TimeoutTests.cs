@@ -14,7 +14,8 @@ public class TimeoutTests
     }
 
     [Test]
-    [Timeout(100)] // 100ms timeout - this test will timeout
+    [Explicit("Demonstrates a failing timeout. Run with --explicit --test-name TestWithTimeout_TimesOutAsync.")]
+    [Timeout(100)]
     public async Task TestWithTimeout_TimesOutAsync()
     {
         // This test will exceed the timeout and fail

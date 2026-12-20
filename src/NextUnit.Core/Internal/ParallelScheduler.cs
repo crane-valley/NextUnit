@@ -49,7 +49,43 @@ internal sealed class ParallelScheduler
         var ready = new Queue<DependencyGraph.Node>(
             _graph.Nodes.Values.Where(n => remainingDeps[n.Test.Id] == 0));
 
-        var completed = new HashSet<TestCaseId>();
+        var completed = _graph.UnsuccessfulMethods?.ToHashSet() ?? [];
+        var finishedRows = new Dictionary<TestCaseId, int>();
+
+        void ReleaseDependents(List<DependencyGraph.Node> dependents)
+        {
+            foreach (var dependent in dependents)
+            {
+                if (--remainingDeps[dependent.Test.Id] == 0)
+                {
+                    ready.Enqueue(dependent);
+                }
+            }
+        }
+
+        void Complete(DependencyGraph.Node node)
+        {
+            completed.Add(node.Test.Id);
+            ReleaseDependents(node.Dependents);
+            if (node.Method is not { Dependents.Count: > 0 } method)
+            {
+                return;
+            }
+
+            if (_outcomes.TryGetValue(node.Test.Id, out var outcome) && outcome != TestOutcome.Passed)
+            {
+                // A passing parameterless overload may already have recorded this ID.
+                _outcomes[method.Id] = outcome;
+            }
+
+            var count = finishedRows.GetValueOrDefault(method.Id) + 1;
+            finishedRows[method.Id] = count;
+            if (count == method.RowCount)
+            {
+                completed.Add(method.Id);
+                ReleaseDependents(method.Dependents);
+            }
+        }
 
         while (ready.Count > 0)
         {
@@ -82,17 +118,7 @@ internal sealed class ParallelScheduler
             {
                 // Report as skipped and mark completed
                 ReportOutcome(node.Test.Id, TestOutcome.Skipped);
-                completed.Add(node.Test.Id);
-
-                // Decrement remaining deps for dependents
-                foreach (var dependent in node.Dependents)
-                {
-                    remainingDeps[dependent.Test.Id]--;
-                    if (remainingDeps[dependent.Test.Id] == 0)
-                    {
-                        ready.Enqueue(dependent);
-                    }
-                }
+                Complete(node);
             }
 
             // Yield skip batch if any tests need to be reported as skipped
@@ -124,18 +150,7 @@ internal sealed class ParallelScheduler
                 // Mark all tests in this batch as completed
                 foreach (var test in batch.Tests)
                 {
-                    completed.Add(test.Id);
-
-                    // Find the node for this test and enqueue its dependents
-                    var node = _graph.Nodes[test.Id];
-                    foreach (var dependent in node.Dependents)
-                    {
-                        remainingDeps[dependent.Test.Id]--;
-                        if (remainingDeps[dependent.Test.Id] == 0)
-                        {
-                            ready.Enqueue(dependent);
-                        }
-                    }
+                    Complete(_graph.Nodes[test.Id]);
                 }
             }
         }
@@ -150,16 +165,16 @@ internal sealed class ParallelScheduler
     {
         var batches = new List<TestBatch>();
 
-        // First, separate tests by parallel group (sorted by priority within each group)
+        // Serial batches run exclusively, including tests that also inherit a parallel group.
         var groupedTests = readyTests
-            .Where(n => n.Test.Parallel.ParallelGroup is not null)
+            .Where(n => n.Test.Parallel.ParallelGroup is not null && !n.Test.Parallel.NotInParallel)
             .GroupBy(n => n.Test.Parallel.ParallelGroup!)
             .Select(g => (Group: g.Key, Nodes: g.OrderByDescending(n => n.Test.Priority).ToList()))
             .ToList();
 
         // Sort ungrouped tests by priority (descending - higher priority first)
         var ungroupedTests = readyTests
-            .Where(n => n.Test.Parallel.ParallelGroup is null)
+            .Where(n => n.Test.Parallel.ParallelGroup is null || n.Test.Parallel.NotInParallel)
             .OrderByDescending(n => n.Test.Priority)
             .ToList();
 
@@ -353,8 +368,8 @@ internal sealed class ParallelScheduler
         foreach (var depInfo in node.Test.DependencyInfos)
         {
             if (!depInfo.ProceedOnFailure &&
-                _outcomes.TryGetValue(depInfo.DependsOnId, out var outcome) &&
-                outcome != TestOutcome.Passed)
+                (_graph.UnsuccessfulMethods?.Contains(depInfo.DependsOnId) == true ||
+                    (_outcomes.TryGetValue(depInfo.DependsOnId, out var outcome) && outcome != TestOutcome.Passed)))
             {
                 return true;
             }

@@ -84,11 +84,14 @@ public static partial class Assert
         if (expected is IEnumerable expectedEnum && actual is IEnumerable actualEnum
             && expected is not string && actual is not string)
         {
-            if (!AreCollectionsEqual(expectedEnum, actualEnum))
+            var expectedItems = expectedEnum.Cast<object?>().ToList();
+            var actualItems = ReferenceEquals(expectedEnum, actualEnum)
+                ? expectedItems
+                : actualEnum.Cast<object?>().ToList();
+            if (!expectedItems.SequenceEqual(actualItems))
             {
-                var richMessage = Internal.AssertionMessageFormatter.FormatCollectionDifference(
-                    expectedEnum.Cast<object>(), actualEnum.Cast<object>());
-                throw new AssertionFailedException(message ?? richMessage);
+                throw new AssertionFailedException(message ??
+                    Internal.AssertionMessageFormatter.FormatCollectionDifference(expectedItems, actualItems));
             }
             return;
         }
@@ -109,27 +112,6 @@ public static partial class Assert
             throw new AssertionFailedException(
                 message ?? $"Expected: {expected}; Actual: {actual}");
         }
-    }
-
-    private static bool AreCollectionsEqual(IEnumerable expected, IEnumerable actual)
-    {
-        var expectedList = expected.Cast<object>().ToList();
-        var actualList = actual.Cast<object>().ToList();
-
-        if (expectedList.Count != actualList.Count)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < expectedList.Count; i++)
-        {
-            if (!Equals(expectedList[i], actualList[i]))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>

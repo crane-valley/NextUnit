@@ -5,6 +5,83 @@ namespace NextUnit.Platform.Tests;
 public sealed class ParallelSchedulerTests
 {
     [Test]
+    public async Task MethodDependencies_WaitForAllSelectedRowsAndPropagateNonPassingOutcomesAsync()
+    {
+        var prerequisite = new TestCaseId("Tests.Prepare");
+        TestCaseDescriptor Consumer(string id, bool proceed) => new()
+        {
+            Id = new TestCaseId(id),
+            TestClass = typeof(SampleTestClass),
+            TestMethod = static (_, _) => Task.CompletedTask,
+            Dependencies = [prerequisite],
+            DependencyInfos = [new DependencyInfo { DependsOnId = prerequisite, ProceedOnFailure = proceed }]
+        };
+
+        foreach (var outcome in new[] { TestOutcome.Passed, TestOutcome.Failed, TestOutcome.Error, TestOutcome.Skipped })
+        {
+            var rows = new[]
+            {
+                CreateTest("Tests.Prepare"),
+                CreateTest("Tests.Prepare[0]", parallelLimit: 2),
+                CreateTest("Tests.Prepare[1]#0", notInParallel: true),
+                CreateTest("Tests.Prepare[M2]"),
+                CreateTest("Tests.Prepare#3"),
+                CreateTest("Tests.Prepare:Tests.Data[0]")
+            };
+            var strict = Consumer("strict", false);
+            var always = Consumer("always", true);
+            var scheduler = new ParallelScheduler(DependencyGraph.Build([strict, always, .. rows]));
+            var completed = 0;
+            var released = 0;
+            await foreach (var batch in scheduler.GetExecutionBatchesAsync(CancellationToken.None))
+            {
+                foreach (var test in batch.Tests)
+                {
+                    if (test.Id == strict.Id || test.Id == always.Id)
+                    {
+                        Assert.Equal(rows.Length, completed);
+                        Assert.Equal(test.Id == strict.Id && outcome != TestOutcome.Passed, batch.IsSkipBatch);
+                        released++;
+                    }
+                    else
+                    {
+                        scheduler.ReportOutcome(test.Id, test.Id.Value == "Tests.Prepare[1]#0" ? outcome : TestOutcome.Passed);
+                        completed++;
+                    }
+                }
+            }
+            Assert.Equal(2, released);
+        }
+
+        Assert.Throws<InvalidOperationException>(() =>
+            DependencyGraph.Build([Consumer("missing", false), CreateTest("Tests.PrepareOther[0]")]));
+    }
+
+    [Test]
+    public async Task ParallelGroup_RespectsSerialAndKeyedConstraintsAsync()
+    {
+        static TestCaseDescriptor Make(string id, bool serial, params string[] keys) =>
+            TestCaseDescriptorBuilder.For<SampleTestClass>(id)
+                .WithParallel(new ParallelInfo
+                {
+                    ParallelGroup = "database",
+                    ParallelLimit = 2,
+                    NotInParallel = serial,
+                    ConstraintKeys = keys
+                }).Build();
+
+        var tests = new[] { Make("one", true, "db"), Make("two", true, "db"), Make("three", true), Make("four", false), Make("five", false) };
+        var batches = await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build(tests)));
+        Assert.Equal(5, batches.Sum(batch => batch.Tests.Count));
+        var parallel = Assert.Single(batches.Where(batch => !batch.IsSerial));
+        Assert.Equal(new[] { "four", "five" }, parallel.Tests.Select(test => test.Id.Value).ToArray());
+        var keyed = Assert.Single(batches.Where(batch => batch.ConstraintKeys.Contains("db")));
+        Assert.Equal(2, keyed.Tests.Count);
+        Assert.Equal(2, parallel.MaxDegreeOfParallelism);
+        Assert.True(batches.Where(batch => batch.IsSerial).All(batch => batch.MaxDegreeOfParallelism == 1));
+    }
+
+    [Test]
     public async Task SameParallelLimit_UsesSingleWorkStealingBatchAsync()
     {
         var tests = CreateTests(10_000, parallelLimit: 20);

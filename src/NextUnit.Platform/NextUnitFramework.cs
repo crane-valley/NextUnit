@@ -148,11 +148,11 @@ internal sealed class NextUnitFramework :
         switch (context.Request)
         {
             case DiscoverTestExecutionRequest discover:
-                await DiscoverAsync(discover.Session.SessionUid, context.MessageBus, context.CancellationToken).ConfigureAwait(false);
+                await DiscoverAsync(discover.Session.SessionUid, context.MessageBus, context.CancellationToken, discover.Filter).ConfigureAwait(false);
                 break;
 
             case RunTestExecutionRequest run:
-                await RunAsync(run, context.MessageBus, context.CancellationToken).ConfigureAwait(false);
+                await RunAsync(run.Session.SessionUid, context.MessageBus, context.CancellationToken, run.Filter).ConfigureAwait(false);
                 break;
         }
 
@@ -594,9 +594,10 @@ internal sealed class NextUnitFramework :
     internal async Task DiscoverAsync(
         SessionUid sessionUid,
         IMessageBus messageBus,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ITestExecutionFilter? filter = null)
     {
-        var testCases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+        var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
 
         foreach (var testCase in testCases)
         {
@@ -619,13 +620,28 @@ internal sealed class NextUnitFramework :
         }
     }
 
-    private async Task RunAsync(
-        RunTestExecutionRequest request,
-        IMessageBus messageBus,
-        CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(
+        ITestExecutionFilter? filter, CancellationToken cancellationToken)
     {
-        var testCases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
-        var sink = new MessageBusSink(messageBus, request.Session.SessionUid, this);
+        var cases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+        if (filter is not TestNodeUidListFilter selected)
+        {
+            return cases;
+        }
+
+        // The cached discovery set serves multiple requests, each with its own selection.
+        var ids = selected.TestNodeUids.Select(uid => uid.Value).ToHashSet(StringComparer.Ordinal);
+        return cases.Where(test => ids.Contains(test.Id.Value)).ToArray();
+    }
+
+    internal async Task RunAsync(
+        SessionUid sessionUid,
+        IMessageBus messageBus,
+        CancellationToken cancellationToken,
+        ITestExecutionFilter filter)
+    {
+        var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
+        var sink = new MessageBusSink(messageBus, sessionUid, this);
 
         // A session setup hook that requested a skip disqualifies every test in the session, so the
         // reason is reported per test instead of the tests running.
@@ -634,7 +650,25 @@ internal sealed class NextUnitFramework :
             return;
         }
 
-        await _engine.RunAsync(testCases, sink, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _engine.RunAsync(testCases, sink, cancellationToken).ConfigureAwait(false);
+        }
+        catch (MissingDependencyException ex)
+        {
+            foreach (var test in ex.Tests)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (ex.Errors.TryGetValue(test.Id, out var error))
+                {
+                    await sink.ReportErrorAsync(test, new InvalidOperationException(error)).ConfigureAwait(false);
+                }
+                else
+                {
+                    await sink.ReportSkippedAsync(test.WithSkipReason("Selection has missing dependencies")).ConfigureAwait(false);
+                }
+            }
+        }
     }
 
     private sealed class MessageBusSink : ITestExecutionSink

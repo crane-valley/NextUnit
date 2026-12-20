@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -149,12 +150,13 @@ internal sealed class TestExecutionEngine
         // before that -- which is why the ordering is documented as differing between the two modes
         // rather than claimed to match. Being outside the try is safe precisely because nothing has
         // been set up yet: there is no cleanup for an escaping exception to skip.
-        testCasesList = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
+        var expansion = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
+        testCasesList = expansion.Cases;
 
         // Note: Assembly lifecycle methods should be set via SetGlobalAssemblyLifecycle before calling RunAsync.
         // This ensures global lifecycle methods from all test classes are properly collected.
 
-        var graph = DependencyGraph.Build(testCasesList);
+        var graph = DependencyGraph.Build(testCasesList, expansion.UnsuccessfulMethods);
         var scheduler = new ParallelScheduler(graph);
 
         // Wrap sink to track outcomes for ProceedOnFailure support
@@ -271,17 +273,18 @@ internal sealed class TestExecutionEngine
     /// success.
     /// </para>
     /// </remarks>
-    private static async ValueTask<List<TestCaseDescriptor>> ExpandDeferredDataSourcesAsync(
+    private static async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
         List<TestCaseDescriptor> testCases,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
         if (!testCases.Any(RequiresDeferredExpansion))
         {
-            return testCases;
+            return (testCases, null);
         }
 
         var expanded = new List<TestCaseDescriptor>(testCases.Count);
+        HashSet<TestCaseId>? unsuccessfulMethods = null;
 
         foreach (var testCase in testCases)
         {
@@ -311,6 +314,7 @@ internal sealed class TestExecutionEngine
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
                 await sink.ReportErrorAsync(testCase, ex).ConfigureAwait(false);
+                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -324,6 +328,7 @@ internal sealed class TestExecutionEngine
                     testCase.WithSkipReason(
                         $"The deferred data source '{testCase.DeferredDataSource!.DataSourceName}' produced no rows."))
                     .ConfigureAwait(false);
+                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -337,7 +342,7 @@ internal sealed class TestExecutionEngine
             expanded.AddRange(rows);
         }
 
-        return expanded;
+        return (expanded, unsuccessfulMethods);
     }
 
     private static bool RequiresDeferredExpansion(TestCaseDescriptor testCase) =>
@@ -794,6 +799,7 @@ internal sealed class TestExecutionEngine
 
             // A fresh timeout source per attempt makes [Timeout] a per-attempt budget; a single
             // source shared across retries would leave later attempts starting already-cancelled.
+            var budget = new AttemptBudget(attempt, maxAttempts, testCase.TimeoutMs);
             using var timeoutCts = testCase.TimeoutMs.HasValue
                 ? new CancellationTokenSource(testCase.TimeoutMs.Value)
                 : null;
@@ -806,7 +812,6 @@ internal sealed class TestExecutionEngine
             var testContext = CreateTestContext(testCase, effectiveToken, testOutput, attempt);
             TestContext.SetCurrent(testContext);
 
-            var budget = new AttemptBudget(attempt, maxAttempts);
             var attemptResult = await ExecuteSingleAttemptAsync(
                 testCase, sink, effectiveToken, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
 
@@ -964,10 +969,29 @@ internal sealed class TestExecutionEngine
     /// </remarks>
     private readonly struct AttemptBudget
     {
-        public AttemptBudget(int attempt, int maxAttempts)
+        private readonly long _started;
+        private readonly int? _timeoutMs;
+
+        public AttemptBudget(int attempt, int maxAttempts, int? timeoutMs)
         {
             Attempt = attempt;
             MaxAttempts = maxAttempts;
+            _timeoutMs = timeoutMs;
+            _started = timeoutMs.HasValue ? Stopwatch.GetTimestamp() : 0;
+        }
+
+        // A blocking test can occupy the last worker and delay the timer callback beyond the deadline.
+        public bool Expired(CancellationTokenSource? timer) =>
+            _timeoutMs is int ms && ms != Timeout.Infinite && (timer?.IsCancellationRequested == true ||
+                Stopwatch.GetElapsedTime(_started) >= TimeSpan.FromMilliseconds(ms));
+
+        public void CheckTimeout(CancellationTokenSource? timer, CancellationToken runToken)
+        {
+            if (Expired(timer))
+            {
+                runToken.ThrowIfCancellationRequested();
+                throw new TestTimeoutException(_timeoutMs!.Value);
+            }
         }
 
         public int Attempt { get; }
@@ -1007,14 +1031,37 @@ internal sealed class TestExecutionEngine
         // TestContext.Current is guaranteed non-null because SetCurrent() is called in ExecuteWithRetryAsync before this method
         var currentContext = TestContext.Current
             ?? throw new InvalidOperationException("TestContext.Current must be initialized before executing a test attempt.");
-        var instance = TestInstanceActivator.Create(testCase, testOutput, currentContext);
+        object instance;
+        try
+        {
+            instance = TestInstanceActivator.Create(testCase, testOutput, currentContext);
+        }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+        }
+        catch (OperationCanceledException) when (budget.Expired(timeoutCts))
+        {
+            var timeout = AttemptResult.TimedOut(new TestTimeoutException(testCase.TimeoutMs!.Value));
+            await ReportAttemptOutcomeAsync(testCase, sink, timeout, testOutput, currentContext, budget).ConfigureAwait(false);
+            return timeout;
+        }
+        catch (TestSkippedException ex)
+        {
+            await sink.ReportSkippedAsync(testCase.WithSkipReason(ex.Message), currentContext.Artifacts).ConfigureAwait(false);
+            return AttemptResult.Reported;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return AttemptResult.Retriable(ex);
+        }
 
         AttemptResult result;
         List<Exception>? cleanupFailures = null;
         OperationCanceledException? teardownCancellation = null;
         try
         {
-            var body = await RunAttemptBodyAsync(testCase, instance, effectiveToken, timeoutCts, cancellationToken).ConfigureAwait(false);
+            var body = await RunAttemptBodyAsync(testCase, instance, effectiveToken, timeoutCts, budget, cancellationToken).ConfigureAwait(false);
             result = body.Result;
             cleanupFailures = body.Failures;
             teardownCancellation = body.Cancellation;
@@ -1099,6 +1146,7 @@ internal sealed class TestExecutionEngine
         object instance,
         CancellationToken effectiveToken,
         CancellationTokenSource? timeoutCts,
+        AttemptBudget budget,
         CancellationToken cancellationToken)
     {
         var lifecycle = testCase.Lifecycle;
@@ -1122,11 +1170,13 @@ internal sealed class TestExecutionEngine
                 var index = 0;
                 for (var level = 0; level < LevelCount(levels); level++)
                 {
+                    budget.CheckTimeout(timeoutCts, cancellationToken);
                     enteredLevels = level + 1;
                     var end = LevelEnd(levels, level, index, before.Count, isBefore: true);
                     for (; index < end; index++)
                     {
                         await before[index](instance, effectiveToken).ConfigureAwait(false);
+                        budget.CheckTimeout(timeoutCts, cancellationToken);
                     }
                 }
 
@@ -1144,6 +1194,8 @@ internal sealed class TestExecutionEngine
                     await testCase.TestMethod!(instance, effectiveToken).ConfigureAwait(false);
                 }
 
+                // A body can observe the timeout and return normally. Teardown uses the run token.
+                budget.CheckTimeout(timeoutCts, cancellationToken);
                 result = AttemptResult.Passed;
             }
             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -1162,10 +1214,10 @@ internal sealed class TestExecutionEngine
                 bodyCancellation = new OperationCanceledException(ex.Message, ex, cancellationToken);
                 result = AttemptResult.Reported;
             }
-            catch (OperationCanceledException) when (timeoutCts?.IsCancellationRequested == true)
+            catch (Exception ex) when (ex is OperationCanceledException or TestTimeoutException && budget.Expired(timeoutCts))
             {
                 // Timeout occurred - do not retry timeouts
-                result = AttemptResult.TimedOut(new TestTimeoutException(testCase.TimeoutMs!.Value));
+                result = AttemptResult.TimedOut(ex as TestTimeoutException ?? new TestTimeoutException(testCase.TimeoutMs!.Value));
             }
             catch (TestSkippedException ex)
             {
@@ -1530,19 +1582,12 @@ internal sealed class TestExecutionEngine
 
         var testClass = testCase.TestClass;
 
-        // Get or create class context (thread-safe)
-        var context = _classContexts.GetOrAdd(testClass, _ =>
+        var context = _classContexts.GetOrAdd(testClass, static (_, test) => new ClassExecutionContext
         {
-            var instance = TestInstanceActivator.Create(testCase, NullTestOutput.Instance, NullTestContext.Instance);
-
-            return new ClassExecutionContext
-            {
-                Instance = instance,
-                Lifecycle = testCase.Lifecycle,
-                RepresentativeTest = testCase,
-                SetupLock = new SemaphoreSlim(1, 1)
-            };
-        });
+            Lifecycle = test.Lifecycle,
+            RepresentativeTest = test,
+            SetupLock = new SemaphoreSlim(1, 1)
+        }, testCase);
 
         if (Volatile.Read(ref context.SetupExecuted))
         {
@@ -1558,9 +1603,11 @@ internal sealed class TestExecutionEngine
             {
                 try
                 {
-                    var before = testCase.Lifecycle.BeforeClassMethods;
+                    // GetOrAdd can run several factories. Only the setup lock's owner creates the fixture.
+                    context.Instance = TestInstanceActivator.Create(context.RepresentativeTest, NullTestOutput.Instance, NullTestContext.Instance);
+                    var before = context.Lifecycle.BeforeClassMethods;
                     var levels = EffectiveLevels(
-                        testCase.Lifecycle.ClassLevels, before.Count, testCase.Lifecycle.AfterClassMethods.Count);
+                        context.Lifecycle.ClassLevels, before.Count, context.Lifecycle.AfterClassMethods.Count);
                     var index = 0;
                     for (var level = 0; level < LevelCount(levels); level++)
                     {
@@ -1639,6 +1686,11 @@ internal sealed class TestExecutionEngine
         foreach (var kvp in _classContexts)
         {
             var context = kvp.Value;
+            if (context.Instance is null)
+            {
+                context.SetupLock.Dispose();
+                continue;
+            }
 
             // Only the levels whose class setup was entered unwind: a class whose base setup failed
             // never ran the derived one, so the derived teardown has nothing to tear down and would be
@@ -1745,7 +1797,7 @@ internal sealed class TestExecutionEngine
     /// </summary>
     private sealed class ClassExecutionContext
     {
-        public object Instance { get; init; } = null!;
+        public object? Instance { get; set; }
         public LifecycleInfo Lifecycle { get; init; } = null!;
         public TestCaseDescriptor RepresentativeTest { get; init; } = null!;
         public bool SetupExecuted;

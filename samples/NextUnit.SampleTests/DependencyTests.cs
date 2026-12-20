@@ -7,6 +7,23 @@ public class DependencyTests
 {
     private static bool _testACompleted;
     private static bool _testBCompleted;
+    private static int _preparedRows;
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public void PrepareRow(int row)
+    {
+        Interlocked.Or(ref _preparedRows, row);
+    }
+
+    [Test]
+    [DependsOn(nameof(PrepareRow))]
+    public void AllRowsAreReady()
+    {
+        Assert.Equal(3, Volatile.Read(ref _preparedRows));
+    }
+
 
     [Test]
     public void TestA_Setup()

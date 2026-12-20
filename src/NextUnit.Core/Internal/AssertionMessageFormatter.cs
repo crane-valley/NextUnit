@@ -91,26 +91,8 @@ internal static class AssertionMessageFormatter
     /// <summary>
     /// Formats a collection comparison failure with detailed item-by-item comparison.
     /// </summary>
-    public static string FormatCollectionDifference<T>(IEnumerable<T>? expected, IEnumerable<T>? actual)
+    public static string FormatCollectionDifference<T>(IReadOnlyList<T> expectedList, IReadOnlyList<T> actualList)
     {
-        if (expected == null && actual == null)
-        {
-            return "Both collections are null";
-        }
-
-        if (expected == null)
-        {
-            return "Expected: <null>; Actual: <non-null collection>";
-        }
-
-        if (actual == null)
-        {
-            return "Expected: <non-null collection>; Actual: <null>";
-        }
-
-        var expectedList = expected.ToList();
-        var actualList = actual.ToList();
-
         var sb = new StringBuilder();
         sb.AppendLine("Collection assertion failed:");
         sb.AppendLine($"Expected count: {expectedList.Count}");
