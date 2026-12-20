@@ -1,0 +1,101 @@
+"""Exercise NuGet build assets outside the repository's MSBuild and test runner defaults."""
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / ".github/NextUnit.PackageSmoke.NuGet.Config"
+VERSION = ET.parse(ROOT / "Directory.Build.props").findtext(".//Version")
+TEST_SDK = ET.parse(ROOT / "Directory.Packages.props").find(
+    ".//PackageVersion[@Include='Microsoft.NET.Test.Sdk']"
+).attrib["Version"]
+TEST = "using NextUnit; public class Calc { [Test] public void Add() => Assert.Equal(4, 2 + 2); }"
+FAILING_TEST = "using NextUnit; public class Calc { [Test] public void Add() => Assert.Equal(5, 2 + 2); }"
+
+
+def dotnet(project, *args, failure=None):
+    result = subprocess.run(
+        ["dotnet", *args], cwd=project, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    if failure is None:
+        if result.returncode:
+            raise RuntimeError(result.stdout)
+    elif result.returncode == 0 or failure not in result.stdout:
+        raise RuntimeError(f"Expected failure containing {failure!r}\n{result.stdout}")
+    return result.stdout
+
+
+def project(root, name, *packages, source=TEST, props="", items=""):
+    directory = root / name
+    directory.mkdir()
+    for package in packages:
+        version = TEST_SDK if package == "Microsoft.NET.Test.Sdk" else VERSION
+        items += f'<PackageReference Include="{package}" Version="{version}" />'
+    (directory / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <WarningsAsErrors>CS9057</WarningsAsErrors>
+    {props}
+  </PropertyGroup>
+  <ItemGroup>{items}</ItemGroup>
+</Project>
+""")
+    (directory / "Calc.cs").write_text(source)
+    return directory
+
+
+def build(directory, failure=None):
+    print(f"Checking {directory.name}", flush=True)
+    dotnet(directory, "restore", "--configfile", CONFIG)
+    dotnet(directory, "build", "--no-restore", failure=failure)
+
+
+def check(root):
+    baseline = project(root, "Baseline", "NextUnit")
+    (baseline / "global.json").write_text(json.dumps({
+        "sdk": {"version": "10.0.100", "rollForward": "latestPatch"}
+    }))
+    build(baseline)
+    dotnet(baseline, "run", "--no-build", "--", "--minimum-expected-tests", "1")
+
+    combined = project(root, "Combined", "NextUnit", "NextUnit.Generator")
+    build(combined)
+    dotnet(combined, "run", "--no-build", "--", "--minimum-expected-tests", "1")
+
+    library = project(root, "Library", source="public class Library {}",
+                      items='<ProjectReference Include="../Combined/Combined.csproj" />')
+    build(library)
+    props = json.loads(dotnet(
+        library, "msbuild", "-getProperty:OutputType,IsTestProject,IsTestingPlatformApplication"
+    ))["Properties"]
+    if props["OutputType"] != "Library" or any(
+        props[key].lower() == "true" for key in ("IsTestProject", "IsTestingPlatformApplication")
+    ):
+        raise RuntimeError(f"Transitive test settings leaked into the library: {props}")
+
+    standalone = ("NextUnit.Core", "NextUnit.Generator")
+    build(project(root, "Registry", *standalone))
+    capped = project(
+        root, "Capped", *standalone,
+        props="<NextUnitMaxTestCasesPerMethod>1</NextUnitMaxTestCasesPerMethod>",
+        source="using NextUnit; public class Calc { [Test, Arguments(1), Arguments(2)] public void Add(int x) {} }",
+    )
+    build(capped, failure="NEXTUNIT013")
+
+    vstest = ("Microsoft.NET.Test.Sdk", "NextUnit.TestAdapter")
+    build(project(root, "MissingGenerator", *vstest), failure="NextUnit.TestAdapter requires")
+    legacy = project(root, "Legacy", *vstest, "NextUnit.Generator", source=FAILING_TEST)
+    build(legacy)
+    dotnet(legacy, "test", "--no-build", "--logger", "trx;LogFileName=legacy.trx", failure="Add")
+    results = ET.parse(legacy / "TestResults/legacy.trx").findall(".//{*}UnitTestResult")
+    if len(results) != 1 or results[0].get("outcome") != "Failed" or "Add" not in results[0].get("testName", ""):
+        raise RuntimeError("VSTest must discover and fail the single incorrect assertion.")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        check(Path(temp))

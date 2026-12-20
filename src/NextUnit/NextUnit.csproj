@@ -35,7 +35,7 @@
     <None Include="..\..\NUGET_README.md" Pack="true" PackagePath="\README.md" />
     <None Include="build/NextUnit.props" Pack="true" PackagePath="build/" />
     <None Include="buildMultiTargeting/NextUnit.props" Pack="true" PackagePath="buildMultiTargeting/" />
-    <None Include="buildTransitive/NextUnit.props" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="buildTransitive/NextUnit.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
   <Target Name="CollectNextUnitAnalyzersForPackage">

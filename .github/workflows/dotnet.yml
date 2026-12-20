@@ -203,7 +203,9 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v6.1.0
       with:
-        dotnet-version: ${{ env.DOTNET_VERSION }}
+        dotnet-version: |
+          10.0.1xx
+          ${{ env.DOTNET_VERSION }}
 
     - name: Verify the package smoke surface switch
       shell: bash
@@ -241,6 +243,11 @@ jobs:
         dotnet pack src/NextUnit.Platform/NextUnit.Platform.csproj --configuration Release --output artifacts/packages
         dotnet pack src/NextUnit.AspNetCore/NextUnit.AspNetCore.csproj --configuration Release --output artifacts/packages
         dotnet pack src/NextUnit/NextUnit.csproj --configuration Release --output artifacts/packages
+        dotnet pack src/NextUnit.Generator/NextUnit.Generator.csproj --configuration Release --output artifacts/packages
+        dotnet pack src/NextUnit.TestAdapter/NextUnit.TestAdapter.csproj --configuration Release --output artifacts/packages
+
+    - name: Verify standalone and combined package consumers
+      run: python3 .github/scripts/test-package-consumers.py
 
     - name: Verify one-package integration
       run: |

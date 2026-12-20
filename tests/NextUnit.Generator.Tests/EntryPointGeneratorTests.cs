@@ -90,5 +90,27 @@ public static class Program
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    // Removed redundant test: GeneratedEntryPoint_CompilesSuccessfullyAsync
+    [Theory]
+    [InlineData(OutputKind.ConsoleApplication)]
+    [InlineData(OutputKind.DynamicallyLinkedLibrary)]
+    public async Task CoreOnly_GeneratesRegistryWithoutPlatformCodeAsync(OutputKind outputKind)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            "public class Tests { [NextUnit.Test] public void Example() {} }", outputKind, token);
+        var platform = compilation.GetTypeByMetadataName("NextUnit.Platform.NextUnitApplicationBuilderExtensions")!;
+        compilation = compilation.RemoveReferences(compilation.GetMetadataReference(platform.ContainingAssembly)!);
+        var result = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
+            .RunGenerators(compilation, token).GetRunResult();
+
+        Assert.Equal("GeneratedTestRegistry.g.cs", Assert.Single(Assert.Single(result.Results).GeneratedSources).HintName);
+        if (outputKind == OutputKind.ConsoleApplication)
+        {
+            Assert.Equal("NEXTUNIT019", Assert.Single(result.Diagnostics).Id);
+        }
+        else
+        {
+            Assert.Empty(result.Diagnostics);
+        }
+    }
 }

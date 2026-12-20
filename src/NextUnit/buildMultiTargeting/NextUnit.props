@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project>
   <PropertyGroup>
+    <_NextUnitPropsImported>true</_NextUnitPropsImported>
     <IsTestProject>true</IsTestProject>
     <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
@@ -15,6 +16,7 @@
        item the generator only ever sees its built-in default, because MSBuild writes nothing about a
        property the compiler was not told to make visible. -->
   <ItemGroup>
+    <CompilerVisibleProperty Remove="NextUnitMaxTestCasesPerMethod" />
     <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
   </ItemGroup>
 
