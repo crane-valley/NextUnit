@@ -136,7 +136,11 @@ internal static class RegressionCommand
             foreach (var part in fullPath[resolved.Length..].Split(Path.DirectorySeparatorChar))
             {
                 resolved = Path.Join(resolved, part);
-                if (Directory.Exists(resolved) || File.Exists(resolved))
+                if (Directory.Exists(resolved))
+                {
+                    resolved = Directory.ResolveLinkTarget(resolved, returnFinalTarget: true)?.FullName ?? resolved;
+                }
+                else if (File.Exists(resolved))
                 {
                     resolved = File.ResolveLinkTarget(resolved, returnFinalTarget: true)?.FullName ?? resolved;
                 }

@@ -71,14 +71,14 @@ packed_projects() {
   local workflow="$1/.github/workflows/release.yml"
   [ -f "$workflow" ] || return 1
   awk '
-    /^[[:space:]]*#/ { next }
-    /dotnet[[:space:]]+pack([[:space:]]|$)/ {
-      if (!match($0, /dotnet[[:space:]]+pack[[:space:]]+src\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.csproj([[:space:]]|$)/)) {
+    { sub(/^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]*/, "") }
+    /^[[:space:]]*dotnet[[:space:]]+pack([[:space:]]|$)/ {
+      if (!match($0, /^[[:space:]]*dotnet[[:space:]]+pack[[:space:]]+src\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.csproj([[:space:]]|$)/)) {
         print "Unrecognized pack command on line " NR > "/dev/stderr"
         exit 1
       }
       project = substr($0, RSTART, RLENGTH)
-      sub(/^dotnet[[:space:]]+pack[[:space:]]+/, "", project)
+      sub(/^[[:space:]]*dotnet[[:space:]]+pack[[:space:]]+/, "", project)
       sub(/[[:space:]]+$/, "", project)
       print project
     }
