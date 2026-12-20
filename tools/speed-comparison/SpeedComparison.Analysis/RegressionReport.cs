@@ -53,7 +53,7 @@ public static class RegressionReport
         builder.AppendLine("The original all-reference ratio is retained below. A shared AOT slowdown can cancel "
             + "against the AOT reference, so investigate this signal even when the primary gate is stable. "
             + "A shift does not establish an SDK regression or a NextUnit code regression. "
-            + "This diagnostic can reuse revision-1 raw samples during revision-2 warm-up; it never reuses their verdicts.");
+            + "Both comparisons use only measurements from the current workload revision.");
         builder.AppendLine();
         builder.AppendLine("- Diagnostic usable runs: " + string.Join(", ", result.CrossModeAssessments.Select(
             assessment => Invariant($"{assessment.Framework}: {assessment.BaselineRunCount}"))));

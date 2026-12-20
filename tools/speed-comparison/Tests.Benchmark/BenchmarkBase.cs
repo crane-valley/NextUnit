@@ -8,7 +8,7 @@ public class BenchmarkBase
 {
     protected readonly Stream OutputStream = Console.OpenStandardOutput();
 
-    protected static readonly string UnifiedPath = GetProjectPath("UnifiedTests");
+    protected static readonly string UnifiedPath = Path.Combine(RoundRobinComparison.FindRepositoryRoot(), "tools", "speed-comparison", "UnifiedTests");
 
     protected static readonly string Framework = GetFramework();
 
@@ -21,18 +21,6 @@ public class BenchmarkBase
     public async Task FlushStreamAsync()
     {
         await OutputStream.FlushAsync();
-    }
-
-    private static string GetProjectPath(string name)
-    {
-        var folder = new DirectoryInfo(Environment.CurrentDirectory);
-
-        while (folder.Name != "speed-comparison")
-        {
-            folder = folder.Parent!;
-        }
-
-        return Path.Combine(folder.FullName, name);
     }
 
     protected string GetExecutableFileName()

@@ -27,14 +27,17 @@ public class ScaleTests
     [Test] public void LargeTest_002() => PerformComputation(2000);
     [Test] public void LargeTest_003() => PerformComputation(3000);
 
-    private void PerformComputation(int iterations)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void PerformComputation(int iterations)
     {
-        var sum = 0;
+        long sum = 0;
         for (int i = 0; i < iterations; i++)
         {
-            sum += i * i;
+            sum += (long)i * i;
         }
-        // Verify computation happened
-        _ = sum > 0;
+        if (sum != (long)iterations * (iterations - 1) * (2 * iterations - 1) / 6)
+        {
+            throw new InvalidOperationException("Incorrect sum of squares.");
+        }
     }
 }

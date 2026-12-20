@@ -16,7 +16,7 @@ env:
 jobs:
   # Test against multiple .NET versions
   multi-version-test:
-    name: Test on .NET ${{ matrix.dotnet-version }}
+    name: Test net10.0 on ${{ matrix.os }} with SDK ${{ matrix.dotnet-version }}
     runs-on: ${{ matrix.os }}
     
     strategy:
@@ -34,8 +34,15 @@ jobs:
       with:
         dotnet-version: ${{ matrix.dotnet-version }}
     
-    - name: Display .NET info
-      run: dotnet --info
+    - name: Select and verify the .NET 10 SDK
+      shell: pwsh
+      run: |
+        $settings = Get-Content global.json -Raw | ConvertFrom-Json -AsHashtable
+        $settings.sdk = @{ version = '10.0.100'; rollForward = 'latestFeature'; allowPrerelease = $false }
+        $settings | ConvertTo-Json | Set-Content global.json
+        $version = dotnet --version
+        if ($LASTEXITCODE -ne 0 -or $version -notlike '10.0.*') { throw "Unexpected SDK $version" }
+        dotnet --info
     
     - name: Restore dependencies
       run: dotnet restore NextUnit.CI.slnx
@@ -44,10 +51,7 @@ jobs:
       run: dotnet build NextUnit.CI.slnx --configuration Release --no-restore
     
     - name: Run NextUnit sample tests
-      # Single line to avoid PowerShell issues with backslash line continuation on Windows
-      run: |
-        echo "Running NextUnit sample tests..."
-        dotnet run --project samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj --configuration Release --no-build -- --minimum-expected-tests 27
+      run: dotnet run -c Release --project benchmarks/NextUnit.Benchmarks -- --sample-suite jit
 
   # Native AOT compilation and execution test
   native-aot-test:
@@ -86,10 +90,7 @@ jobs:
         file ./aot-publish/NextUnit.SampleTests
 
     - name: Run AOT-compiled tests
-      run: |
-        echo "=== Running Native AOT Tests ==="
-        chmod +x ./aot-publish/NextUnit.SampleTests
-        ./aot-publish/NextUnit.SampleTests --minimum-expected-tests 27
+      run: dotnet run -c Release --project benchmarks/NextUnit.Benchmarks -- --sample-suite aot
 
     - name: Report AOT binary size
       run: |
@@ -120,39 +121,8 @@ jobs:
     - name: Build in Release mode
       run: dotnet build NextUnit.CI.slnx --configuration Release --no-restore
 
-    - name: Run performance baseline
-      run: |
-        echo "=== Performance Baseline Test ==="
-        echo "Running sample tests 5 times to get average..."
-        
-        total_time=0
-        runs=5
-        # Kept in step with the --minimum-expected-tests floor used by the sample test job above,
-        # so the reported per-test overhead does not drift as the sample suite grows.
-        expected_tests=27
-
-        for i in $(seq 1 $runs); do
-          echo "Run $i of $runs..."
-          start_time=$(date +%s%N)
-          dotnet run --project samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj --configuration Release --no-build > /dev/null 2>&1
-          end_time=$(date +%s%N)
-          elapsed_ms=$(( (end_time - start_time) / 1000000 ))
-          echo "  Execution time: ${elapsed_ms}ms"
-          total_time=$((total_time + elapsed_ms))
-        done
-        
-        avg_time=$((total_time / runs))
-        echo ""
-        echo "=== Results ==="
-        echo "Average execution time: ${avg_time}ms"
-        echo "Target: < 1000ms for ${expected_tests} tests"
-        echo "Per-test overhead: ~$((avg_time / expected_tests))ms"
-        
-        if [ $avg_time -lt 1000 ]; then
-          echo "✅ Performance target met!"
-        else
-          echo "⚠️ Performance target not met (${avg_time}ms > 1000ms)"
-        fi
+    - name: Measure five full sample runs
+      run: dotnet run -c Release --project benchmarks/NextUnit.Benchmarks -- --sample-suite performance
 
   # Memory usage analysis
   memory-analysis:
@@ -174,18 +144,15 @@ jobs:
     - name: Build in Release mode
       run: dotnet build NextUnit.CI.slnx --configuration Release --no-restore
 
-    - name: Run memory profiling
-      run: |
-        echo "=== Memory Usage Analysis ==="
-        # Run with dotnet-trace if available
-        if command -v dotnet-trace &> /dev/null; then
-          echo "Running with dotnet-trace..."
-          dotnet-trace collect --process-id $(pgrep -f "NextUnit.SampleTests") --providers Microsoft-Windows-DotNETRuntime
-        else
-          echo "dotnet-trace not available, using basic measurement"
-          /usr/bin/time -v dotnet run --project samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj --configuration Release --no-build 2>&1 | grep -i "maximum resident"
-        fi
-      continue-on-error: true
+    - name: Measure peak resident memory of the sample process
+      run: dotnet run -c Release --project benchmarks/NextUnit.Benchmarks -- --sample-suite memory "$RUNNER_TEMP/sample-memory.txt"
+
+    - name: Upload memory measurement
+      uses: actions/upload-artifact@v7
+      with:
+        name: sample-memory
+        path: ${{ runner.temp }}/sample-memory.txt
+        if-no-files-found: error
 
   # Code quality metrics
   code-quality:

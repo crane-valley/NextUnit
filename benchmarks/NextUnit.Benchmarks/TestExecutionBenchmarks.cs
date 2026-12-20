@@ -9,7 +9,7 @@ namespace NextUnit.Benchmarks;
 [MemoryDiagnoser]
 public class TestExecutionBenchmarks
 {
-    private static readonly ITestExecutionSink _sink = new NullSink();
+    private readonly CountingSink _sink = new();
     private TestCaseDescriptor[] _tests = [];
 
     [Params(100, 1_000, 10_000)]
@@ -33,39 +33,56 @@ public class TestExecutionBenchmarks
     }
 
     [Benchmark(Description = "Execute tests through the NextUnit engine")]
-    public Task ExecuteTestsAsync() =>
-        new TestExecutionEngine().RunAsync(_tests, _sink, CancellationToken.None);
+    public async Task ExecuteTestsAsync()
+    {
+        _sink.Passed = 0;
+        _sink.Unexpected = 0;
+        await new TestExecutionEngine().RunAsync(_tests, _sink, CancellationToken.None);
+        if (_sink.Passed != TestCount || _sink.Unexpected != 0)
+        {
+            throw new InvalidOperationException($"Expected {TestCount} passes, got {_sink.Passed} passes and {_sink.Unexpected} other outcomes.");
+        }
+    }
 
     private sealed class BenchmarkTestClass
     {
         public Task Run(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class NullSink : ITestExecutionSink
+    private sealed class CountingSink : ITestExecutionSink
     {
+        public int Passed;
+        public int Unexpected;
+
+        private static Task Count(ref int counter)
+        {
+            Interlocked.Increment(ref counter);
+            return Task.CompletedTask;
+        }
+
         public Task ReportPassedAsync(
             TestCaseDescriptor test,
             string? output = null,
             IReadOnlyList<Artifact>? artifacts = null) =>
-            Task.CompletedTask;
+            Count(ref Passed);
 
         public Task ReportFailedAsync(
             TestCaseDescriptor test,
             AssertionFailedException ex,
             string? output = null,
             IReadOnlyList<Artifact>? artifacts = null) =>
-            Task.CompletedTask;
+            Count(ref Unexpected);
 
         public Task ReportErrorAsync(
             TestCaseDescriptor test,
             Exception ex,
             string? output = null,
             IReadOnlyList<Artifact>? artifacts = null) =>
-            Task.CompletedTask;
+            Count(ref Unexpected);
 
         public Task ReportSkippedAsync(
             TestCaseDescriptor test,
             IReadOnlyList<Artifact>? artifacts = null) =>
-            Task.CompletedTask;
+            Count(ref Unexpected);
     }
 }

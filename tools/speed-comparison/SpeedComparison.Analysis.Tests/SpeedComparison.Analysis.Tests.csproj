@@ -19,4 +19,8 @@
                           ReferenceOutputAssembly="false" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="../../../benchmarks/Shared/TestRunSummary.cs" Link="Shared/%(Filename)%(Extension)" />
+    </ItemGroup>
+
 </Project>

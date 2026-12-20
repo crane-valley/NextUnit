@@ -21,7 +21,10 @@ public class MatrixTests
     {
         var result = ProcessMatrix(number, letter, flag);
         // Simulate validation - benchmark measures matrix parameterization overhead
-        _ = result.Length > 0;
+        if (!result.EndsWith(flag.ToString(), StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Incorrect matrix flag.");
+        }
     }
 
     [DataDrivenTest]
@@ -38,7 +41,10 @@ public class MatrixTests
         var result = x * y * z;
         var sum = x + y + z;
         // Simulate validation - benchmark measures numeric matrix overhead
-        _ = result >= 0;
+        if (result != 1 << (sum - 3))
+        {
+            throw new InvalidOperationException("Incorrect product for factors of one or two.");
+        }
     }
 
     [DataDrivenTest]
@@ -57,9 +63,10 @@ public class MatrixTests
     public void MatrixTest_3x2x2_String(string category, string type, int value)
     {
         var result = $"{category}_{type}_{value}";
-        var length = result.Length;
-        // Simulate validation - benchmark measures string matrix overhead
-        _ = length > 0;
+        if (result.Length != 5)
+        {
+            throw new InvalidOperationException("Incorrect formatted matrix length.");
+        }
     }
 
     private string ProcessMatrix(int number, string letter, bool flag)

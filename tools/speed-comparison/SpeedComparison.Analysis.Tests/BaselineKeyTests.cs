@@ -112,7 +112,7 @@ public class BaselineKeyTests
     public void AShortDispatchCannotDisplaceTheRecordedChain()
     {
         var history = SyntheticRuns.Baseline(10);
-        var shortRun = SyntheticRuns.Result(SyntheticRuns.Samples(seed: 100)) with { Rounds = 7 };
+        var shortRun = SyntheticRuns.Result(SyntheticRuns.Samples(seed: 100, rounds: 7));
 
         var result = RegressionGate.Evaluate(shortRun, history, GateSeries.Baseline);
 
