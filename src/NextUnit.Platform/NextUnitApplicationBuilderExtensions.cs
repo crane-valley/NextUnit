@@ -1,3 +1,4 @@
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 
@@ -34,5 +35,14 @@ internal sealed class NextUnitFrameworkCapabilities : ITestFrameworkCapabilities
     /// <summary>
     /// Gets the collection of test framework capabilities.
     /// </summary>
-    public IReadOnlyCollection<ITestFrameworkCapability> Capabilities { get; } = Array.Empty<ITestFrameworkCapability>();
+    public IReadOnlyCollection<ITestFrameworkCapability> Capabilities { get; } = [new NextUnitTrxCapability()];
+}
+
+internal sealed class NextUnitTrxCapability : ITrxReportCapability
+{
+    public bool IsSupported => true;
+
+    public bool IsEnabled { get; private set; }
+
+    public void Enable() => IsEnabled = true;
 }

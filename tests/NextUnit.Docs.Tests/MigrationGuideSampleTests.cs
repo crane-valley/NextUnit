@@ -123,6 +123,28 @@ public class MigrationGuideSampleTests
             $"Migration guide samples failed to compile:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
     }
 
+    [Theory]
+    [InlineData("README.md", "CalculatorTests", false)]
+    [InlineData("NUGET_README.md", "CalculatorTests", false)]
+    [InlineData("GETTING_STARTED.md", "CalculatorTests", true)]
+    [InlineData("GETTING_STARTED.md", "ExceptionTests", true)]
+    [InlineData("GETTING_STARTED.md", "AttemptTests", true)]
+    [InlineData("BEST_PRACTICES.md", "FileSystemTests", true)]
+    public void StandaloneExampleCompiles(string guide, string className, bool implicitUsings)
+    {
+        var block = Xunit.Assert.Single(LoadBlocks(guide), sample =>
+            sample.Language == "csharp" && sample.Code.Contains($"public class {className}", StringComparison.Ordinal));
+        var imports = implicitUsings ? string.Join('\n', _sampleUsings) + "\n" : string.Empty;
+        var tree = CSharpSyntaxTree.ParseText(
+            imports + block.Code, path: block.Location, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var compilation = CSharpCompilation.Create(
+            "StandaloneSample", [tree], _references.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var diagnostics = compilation.GetDiagnostics(Xunit.TestContext.Current.CancellationToken);
+        Xunit.Assert.DoesNotContain(diagnostics, diagnostic =>
+            diagnostic.Severity == DiagnosticSeverity.Error || diagnostic.Id == "CS4014");
+    }
+
     [Fact]
     public void EveryGuideContributesSamples()
     {

@@ -1,3 +1,4 @@
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using NextUnit.Internal;
 
@@ -7,9 +8,30 @@ internal static class TestNodeFactory
 {
     public static TestNode Create(
         TestCaseDescriptor descriptor,
-        IEnumerable<IProperty>? executionProperties = null)
+        IEnumerable<IProperty>? executionProperties = null,
+        bool includeTrx = false)
     {
         var properties = executionProperties?.ToList() ?? new List<IProperty>();
+
+        if (includeTrx)
+        {
+            properties.Add(new TrxFullyQualifiedTypeNameProperty(descriptor.TestClass.FullName ?? descriptor.TestClass.Name));
+            if (descriptor.Categories.Count > 0)
+            {
+                properties.Add(new TrxCategoriesProperty([.. descriptor.Categories]));
+            }
+
+            var exception = properties.FirstOrDefault() switch
+            {
+                FailedTestNodeStateProperty failed => failed.Exception,
+                ErrorTestNodeStateProperty error => error.Exception,
+                _ => null
+            };
+            if (exception is not null)
+            {
+                properties.Add(new TrxExceptionProperty(exception.Message, exception.StackTrace ?? string.Empty));
+            }
+        }
 
         foreach (var category in descriptor.Categories)
         {

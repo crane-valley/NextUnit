@@ -1,3 +1,4 @@
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
@@ -38,6 +39,7 @@ internal sealed class NextUnitFramework :
     // unfinished build be cancelled once its last waiter leaves without disturbing the others.
     private TestCaseBuild? _currentBuild;
     private readonly TestFilterConfiguration _filterConfig;
+    private readonly NextUnitTrxCapability? _trx;
 
     private readonly SessionLifecycleRunner _sessionHooks = new();
     private volatile string? _discoveryError;
@@ -54,7 +56,7 @@ internal sealed class NextUnitFramework :
         IServiceProvider services)
     {
         _services = services;
-        _ = capabilities; // Suppress unused parameter warning
+        _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
     }
 
@@ -628,7 +630,8 @@ internal sealed class NextUnitFramework :
             // platform -- sees no tests at all.
             var testNode = TestNodeFactory.Create(
                 testCase,
-                [DiscoveredTestNodeStateProperty.CachedInstance]);
+                [DiscoveredTestNodeStateProperty.CachedInstance],
+                includeTrx: _trx?.IsEnabled == true);
 
             await messageBus.PublishAsync(
                 this,
@@ -666,7 +669,7 @@ internal sealed class NextUnitFramework :
         ITestExecutionFilter filter)
     {
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
-        var sink = new MessageBusSink(messageBus, sessionUid, this);
+        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true);
         if (_sessionHooks.SetupFailure is { } failure)
         {
             foreach (var test in testCases)
@@ -718,12 +721,14 @@ internal sealed class NextUnitFramework :
         private readonly IMessageBus _messageBus;
         private readonly SessionUid _sessionUid;
         private readonly IDataProducer _producer;
+        private readonly bool _includeTrx;
 
-        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, IDataProducer producer)
+        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, IDataProducer producer, bool includeTrx)
         {
             _messageBus = messageBus;
             _sessionUid = sessionUid;
             _producer = producer;
+            _includeTrx = includeTrx;
         }
 
         public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
@@ -760,12 +765,17 @@ internal sealed class NextUnitFramework :
             if (!string.IsNullOrEmpty(output))
             {
                 properties.Add(new StandardOutputProperty(output));
+                if (_includeTrx)
+                {
+                    properties.Add(new TrxMessagesProperty([new StandardOutputTrxMessage(output)]));
+                }
+
                 properties.Add(new TestMetadataProperty("TestOutput", output));
             }
 
             AddArtifactProperties(properties, artifacts);
 
-            var testNode = TestNodeFactory.Create(test, properties);
+            var testNode = TestNodeFactory.Create(test, properties, _includeTrx);
 
             await _messageBus.PublishAsync(
                 _producer,

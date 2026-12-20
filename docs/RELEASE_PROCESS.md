@@ -59,18 +59,16 @@ rereading each document for prose that describes something the release does not 
 
 1. **src/NextUnit.Templates/templates/NextUnit-CSharp/Company.TestProject1.csproj.template**
    - Location: `/src/NextUnit.Templates/templates/NextUnit-CSharp/Company.TestProject1.csproj.template`
-   - Update: `<PackageReference Include="NextUnit" Version="X.Y.Z" />`
-   - This file ships as package content and is generated into a project outside this repository, so
-     it cannot resolve its version through `Directory.Packages.props` the way an in-repo project
-     does. The literal is the only place the generated project learns which NextUnit to restore.
+   - Change only the `Version` attribute on the `NextUnit` reference conditioned on
+     `'$(ManagePackageVersionsCentrally)' != 'true'`. Keep both conditions intact.
+   - The second reference takes its version from the consumer's `Directory.Packages.props`
+     when central management is enabled. Adding a version to that branch causes NU1008.
    - The `.template` extension keeps the file off every repository-wide `*.csproj` sweep; the
      template engine renames it on creation. Without it, GitHub's automatic dependency submission
-     restores the file against nuget.org, which fails on `NU1008` under central package management
-     and would fail again on every release PR because the version being released is not published
-     yet.
+     would try to restore the project against nuget.org before the new version is published.
    - The `template-smoke` job in `.github/workflows/dotnet.yml` compares this literal against
      `Directory.Build.props` and fails the build when they diverge, so a forgotten bump surfaces on
-     the release PR rather than in a user's first `dotnet new nextunit`.
+     the release PR. The same job runs generated projects with and without central management.
 
 ### Analyzer Release Files
 
@@ -281,8 +279,8 @@ git status
 # Review the diff
 git diff
 
-# Verify no unintended changes
-git diff | grep -E "^\+.*1\.[0-9]+\.[0-9]+" # Should show all new version references
+# Inspect added version references, including changes already staged
+git diff HEAD --unified=0 | grep -E '^\+.*[0-9]+\.[0-9]+\.[0-9]+'
 ```
 
 ### 5. Build and Test
@@ -985,23 +983,47 @@ When asked to prepare a NuGet release:
 2. **Use the checklist**: Update all twelve version-reference files/locations listed above, promote
    each analyzer release ledger pair whose unshipped file lists any rules, and promote each public
    API pair whose unshipped file lists any entries
-3. **Maintain consistency**: Ensure all version references are identical
-4. **Update dates**: Use current date for CHANGELOG.md and other dated fields
-5. **Preserve formatting**: Match existing formatting in all files
-6. **Verify completeness**: Check that no files were missed using:
+3. **Maintain consistency**: Keep the active pins in sync and preserve historical versions.
+4. **Update dates**: Use the release date for the new changelog entry.
+5. **Verify completeness**: Run the check below, then review the changelog and any ledger updates separately.
 
-   ```bash
-   grep -r "OLD_VERSION" --include="*.md" --include="*.props" --include="*.csproj" --include="*.csproj.template"
-   ```
+### Verify active version references
 
-### Example Commands for Agents
+Run from the repository root after editing the version files. Supply the previous and intended
+versions as strings. This checks the active pins without matching historical release notes.
 
 ```bash
-# Find all version references (replace X.Y.Z with current version)
-grep -r "1\.6\.0" --include="*.md" --include="*.props" --include="*.csproj" --include="*.csproj.template"
+old_version=OLD_VERSION
+new_version=NEW_VERSION
+python3 - "$old_version" "$new_version" <<'PY'
+from pathlib import Path
+import re
+import sys
 
-# Verify no mixed versions exist
-grep -rE "1\.[0-9]+\.[0-9]+" --include="*.md" --include="*.props" --include="*.csproj" --include="*.csproj.template" | grep -v "1.6.1" | grep -v ".git"
+old, new = sys.argv[1:]
+if old == new or not all(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", v) for v in (old, new)):
+    sys.exit("Set old_version and new_version to distinct release versions.")
+
+pins = {
+    "Directory.Build.props": r"<Version>([^<]+)</Version>",
+    "Directory.Packages.props": r"<NextUnitVersion>([^<]+)</NextUnitVersion>",
+    "PLANS.md": r"[*][*]Current version[*][*]: (\S+)",
+}
+for path in (
+    "src/NextUnit.Templates/templates/NextUnit-CSharp/Company.TestProject1.csproj.template",
+    "README.md", "NUGET_README.md", "docs/GETTING_STARTED.md",
+    "docs/MIGRATION_FROM_XUNIT.md", "docs/MIGRATION_FROM_NUNIT.md",
+    "docs/MIGRATION_FROM_MSTEST.md", "samples/ClassLibrary.Sample.Tests/README.md",
+):
+    pins[path] = r'<PackageReference Include="NextUnit" Version="([^"]+)"'
+
+for path, pattern in pins.items():
+    values = re.findall(pattern, Path(path).read_text(encoding="utf-8"))
+    if old in values:
+        sys.exit(f"{path}: still pinned to {old}")
+    if values != [new]:
+        sys.exit(f"{path}: expected one {new} pin, found {values}")
+PY
 ```
 
 ## Summary

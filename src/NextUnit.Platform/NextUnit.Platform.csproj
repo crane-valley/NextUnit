@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\NextUnit.Core\NextUnit.Core.csproj" />
     <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>

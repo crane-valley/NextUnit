@@ -31,7 +31,13 @@ dotnet run --project tests/MyProject.Tests/MyProject.Tests.csproj
 
 ## TRX reports
 
-The main package includes `Microsoft.Testing.Extensions.TrxReport`:
+The main package includes `Microsoft.Testing.Extensions.TrxReport`. The following examples
+require the TRX capability implemented on `main`. If your package reports a missing
+`ITrxReportCapability` after the tests finish, omit the report options and the upload step
+until you upgrade to a build with that capability.
+
+For one project, choose a filename explicitly. For a solution, let each test host generate
+its own filename to avoid overwriting reports.
 
 ```bash
 dotnet test --project tests/MyProject.Tests/MyProject.Tests.csproj \
@@ -120,10 +126,14 @@ steps:
 NextUnit supports command-line filters for direct project execution:
 
 ```bash
-dotnet run --project tests/MyProject.Tests -- --test-name "*Calculator*"
+dotnet run --project tests/MyProject.Tests -- --test-name "Add_*"
 dotnet run --project tests/MyProject.Tests -- --category Integration
 dotnet run --project tests/MyProject.Tests -- --exclude-category Slow
 ```
+
+`--test-name` matches the display name, which defaults to the method name. The `Add_*` example
+selects four cases from the [calculator example](GETTING_STARTED.md#writing-your-first-test).
+The category examples require tests with matching metadata.
 
 Environment variables work in local shells and CI systems:
 
@@ -131,6 +141,11 @@ Environment variables work in local shells and CI systems:
 NEXTUNIT_INCLUDE_CATEGORIES=Unit dotnet run --project tests/MyProject.Tests
 NEXTUNIT_EXCLUDE_TAGS=Flaky dotnet run --project tests/MyProject.Tests
 ```
+
+CLI options replace environment defaults only for the same filter. Include filters combine with
+OR, and exclusions take precedence. For example, with `NEXTUNIT_INCLUDE_CATEGORIES=Unit`,
+`--test-name "Add_*"` also runs every Unit test. Unset the category variable before running
+by name alone.
 
 ## Dependency vulnerability gate
 
@@ -198,6 +213,6 @@ Expiry is what keeps the list honest:
 
 - Restore once, then use `--no-restore` for deterministic test jobs.
 - Keep `global.json` at the solution root so local and CI runner selection match.
-- Use `--minimum-expected-tests N` when an empty discovery result must fail the job.
+- Use `--minimum-expected-tests N` to enforce a minimum count per test host.
 - Upload TRX files under `if: always()` so failures retain diagnostics.
 - Run Release builds for performance-sensitive suites.

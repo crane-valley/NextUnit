@@ -76,7 +76,8 @@ Update your `.csproj` file:
 ```
 
 **Note**: The `NextUnit` meta-package automatically includes all required dependencies
-(runtime, platform integration, source generator, analyzers, and TRX reporting).
+(runtime, platform integration, source generator, analyzers, and the TRX reporter).
+Check [TRX compatibility](CI_CD_INTEGRATION.md#trx-reports) before enabling reports.
 No `OutputType=Exe`, `Program.cs`, or separate analyzer reference is needed.
 
 ## Writing Your First Test
@@ -100,7 +101,8 @@ public class CalculatorTests
     [Test]
     public void Divide_ByZero_ThrowsException()
     {
-        Assert.Throws<DivideByZeroException>(() => 10 / 0);
+        int divisor = 0;
+        Assert.Throws<DivideByZeroException>(() => { _ = 10 / divisor; });
     }
 
     [Test]
@@ -420,16 +422,25 @@ Assert.NotInRange(value, min, max);    // Value outside range [min, max]; min an
 ### Exception Assertions
 
 ```csharp
-Assert.Throws<Exception>(() => { ... });              // Sync code throws
-Assert.ThrowsAsync<Exception>(async () => { ... });   // Async code throws
+using NextUnit;
 
-// The second string argument is a custom failure message, not an expected exception message.
-Assert.Throws<Exception>(() => { ... }, "Custom failure message");
+public class ExceptionTests
+{
+    [Test]
+    public async Task InvalidInput_Throws()
+    {
+        var ex = Assert.Throws<ArgumentException>(
+            () => ArgumentException.ThrowIfNullOrEmpty(""), "Expected invalid input");
+        Assert.NotNull(ex);
 
-// To check the exception message, assert on the returned exception.
-var ex = Assert.Throws<ArgumentException>(() => { ... });
-Assert.Equal("Expected message", ex.Message);
+        await Assert.ThrowsAsync<FormatException>(
+            () => Task.FromException(new FormatException("Invalid number")));
+    }
+}
 ```
+
+The optional message is shown when the assertion fails. Check the returned exception to verify
+its message. Always await `ThrowsAsync` so its failure reaches the test runner.
 
 ### Approximate Equality Assertions (New in v1.6)
 
@@ -605,7 +616,7 @@ Rules worth knowing before you rely on it:
   annotated one is a second hook and both run.
 - **`LifecycleScope.Class` hooks run once per derived class**, not once for the whole hierarchy.
 - **`LifecycleScope.Assembly` and `LifecycleScope.Session` hooks are not inherited.** They already run
-  once for the whole run, and running them once per derived class would be a different thing. A base
+  once per assembly or host session. One solution run can start several hosts. A base
   class in a *referenced* assembly contributes its Test and Class hooks, but its assembly and session
   hooks belong to the assembly that declared them.
 - **Order within one class is declaration order.** Across the parts of a `partial` class, or for a
@@ -721,12 +732,15 @@ reports an error for each affected test and marks the remaining runnable cases a
 
 ## Execution Priority
 
-Control test execution order within the same dependency level:
+Higher priorities are scheduled first within a batch of ready tests. Parallel groups, serial
+constraints and concurrency limits can split a dependency level into separate batches. A lower
+priority in an earlier batch can run first, and parallel tests can finish in any order.
+Use `[DependsOn]` when one test must finish before another starts.
 
 ```csharp
 public class PriorityTests
 {
-    // Higher priority values run first
+    // Higher priority within this batch
     [Test]
     [ExecutionPriority(100)]
     public void HighPriorityTest() { }
@@ -891,15 +905,24 @@ before answering. Rules worth knowing:
 first attempt of every test, whether or not `[Retry]` is applied:
 
 ```csharp
-[Test]
-[Retry(3)]
-public async Task ReadsFromTheApi()
+using NextUnit;
+using NextUnit.Core;
+
+public class AttemptTests
 {
-    TestContext.Current!.Output.WriteLine($"Attempt {TestContext.Current.RetryAttempt}");
+    [Test]
+    [Retry(3)]
+    public void RecordsAttemptNumber()
+    {
+        var context = TestContext.Current!;
+        context.Output.WriteLine($"Attempt {context.RetryAttempt}");
+        Assert.True(context.RetryAttempt >= 2);
+    }
 }
 ```
 
-When a retried test ultimately fails, its output ends with a line recording how many attempts ran:
+The first attempt fails and the second passes. When a retried test ultimately fails, its output ends
+with a line recording how many attempts ran:
 
 ```text
 [NextUnit] Test failed after 2 of 5 attempts.
