@@ -117,6 +117,19 @@ With the .NET 10 SDK, `dotnet test` selects Microsoft.Testing.Platform at reposi
 NextUnit repositories can copy the checked-in `global.json`; `dotnet run` needs no repository-level
 configuration.
 
+### Individual packages and legacy VSTest
+
+For a legacy VSTest project, reference `Microsoft.NET.Test.Sdk`, `NextUnit.TestAdapter`, and
+`NextUnit.Generator`. Use matching NextUnit package versions and select VSTest for this project.
+The adapter supplies Core and discovers tests through the registry generated at compile time.
+For the Microsoft.Testing.Platform runner, use the single `NextUnit` reference shown above.
+
+Core supplies the runtime. The standalone Generator emits a registry for a library and requires
+`NextUnit.Platform` to generate an executable entry point. Only the `NextUnit` meta-package ships
+the validation analyzers. It also includes the generator, so remove a separate generator reference
+when migrating. A project referencing a NextUnit test project stays a regular project by default.
+To run tests there, reference `NextUnit` directly or set `NextUnitEnableTestProject` to `true`.
+
 ## Assertions
 
 | Category | Methods |

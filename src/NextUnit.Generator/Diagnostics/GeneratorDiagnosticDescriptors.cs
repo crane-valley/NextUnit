@@ -201,6 +201,11 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
+    public static readonly DiagnosticDescriptor MissingPlatform = Error(
+        "NEXTUNIT019",
+        "Missing test application dependencies",
+        "Reference NextUnit.Platform to generate a test entry point, or provide your own Main method.");
+
     private static DiagnosticDescriptor Error(string id, string title, string messageFormat) =>
         Create(id, title, messageFormat, DiagnosticSeverity.Error);
 

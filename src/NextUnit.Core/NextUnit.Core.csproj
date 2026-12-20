@@ -35,7 +35,7 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
-  <!-- Include analyzers in the package -->
+  <!-- Run analyzers on Core itself. The NextUnit meta-package distributes them to consumers. -->
   <ItemGroup>
     <ProjectReference Include="..\NextUnit.Analyzers\NextUnit.Analyzers.csproj"
                       PrivateAssets="all"

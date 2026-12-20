@@ -68,17 +68,38 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases);
         });
 
-        var requiresEntryPoint = context.CompilationProvider
-            .Select(static (compilation, cancellationToken) =>
-                compilation.GetEntryPoint(cancellationToken) is null);
-
-        context.RegisterSourceOutput(requiresEntryPoint, static (spc, shouldEmit) =>
+        var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
         {
-            if (shouldEmit)
+            if (compilation.Options.OutputKind is not (OutputKind.ConsoleApplication or OutputKind.WindowsApplication)
+                || compilation.GetEntryPoint(cancellationToken) is not null)
+            {
+                return EntryPoint.None;
+            }
+
+            return compilation.GetTypeByMetadataName("NextUnit.Platform.NextUnitApplicationBuilderExtensions") is not null
+                && compilation.GetTypeByMetadataName("Microsoft.Testing.Platform.Builder.TestApplication") is not null
+                ? EntryPoint.Generate
+                : EntryPoint.MissingPlatform;
+        });
+
+        context.RegisterSourceOutput(entryPoint, static (spc, action) =>
+        {
+            if (action == EntryPoint.Generate)
             {
                 EmitEntryPoint(spc);
             }
+            else if (action == EntryPoint.MissingPlatform)
+            {
+                spc.ReportDiagnostic(Diagnostic.Create(GeneratorDiagnosticDescriptors.MissingPlatform, Location.None));
+            }
         });
+    }
+
+    private enum EntryPoint
+    {
+        None,
+        Generate,
+        MissingPlatform,
     }
 
     private static bool IsCandidate(SyntaxNode node)

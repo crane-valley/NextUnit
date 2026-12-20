@@ -31,7 +31,10 @@
          the template engine renames it on creation - see the rename modifier in template.json. A
          repository-wide *.csproj sweep would otherwise pick it up, and GitHub's automatic dependency
          submission is exactly such a sweep. -->
-    <Content Include="templates\**\*" Exclude="templates\**\bin\**;templates\**\obj\**" />
+    <Content Include="templates/NextUnit-CSharp/Company.TestProject1.csproj.template" />
+    <Content Include="templates/NextUnit-CSharp/UnitTest1.cs" />
+    <Content Include="templates/NextUnit-CSharp/.template.config/template.json" />
+    <Content Include="templates/NextUnit-CSharp/.template.config/dotnetcli.host.json" />
     <Compile Remove="**\*" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>

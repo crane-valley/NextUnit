@@ -1,0 +1,25 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)../buildMultiTargeting/NextUnit.props"
+          Condition="'$(NextUnitEnableTestProject)' == 'true' and '$(_NextUnitPropsImported)' != 'true'" />
+
+  <!-- MTP defaults this flag to true even for libraries that only reference a test project. -->
+  <PropertyGroup Condition="'$(IsTestProject)' != 'true' and '$(_NextUnitPropsImported)' != 'true'">
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <!-- Check before SDK conflict resolution can silently pick the higher-version DLL. -->
+  <Target Name="ResolveNextUnitGenerator" AfterTargets="ResolveLockFileAnalyzers">
+    <ItemGroup>
+      <_NextUnitBundled Include="@(Analyzer)"
+                        Condition="'%(Analyzer.Filename)' == 'NextUnit.Generator' and '%(Analyzer.NuGetPackageId)' == 'NextUnit'" />
+      <_NextUnitStandalone Include="@(Analyzer)"
+                           Condition="'%(Analyzer.Filename)' == 'NextUnit.Generator' and '%(Analyzer.NuGetPackageId)' == 'NextUnit.Generator'" />
+    </ItemGroup>
+    <Error Condition="'@(_NextUnitBundled)' != '' and '@(_NextUnitStandalone)' != ''
+                      and '@(_NextUnitBundled->'%(NuGetPackageVersion)')' != '@(_NextUnitStandalone->'%(NuGetPackageVersion)')'"
+           Text="NextUnit includes a different version of NextUnit.Generator. Remove the separate NextUnit.Generator reference or match the NextUnit version." />
+    <ItemGroup Condition="'@(_NextUnitBundled)' != ''">
+      <Analyzer Remove="@(_NextUnitStandalone)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -44,6 +44,15 @@ This meta-package includes everything you need:
 **Note**: No `OutputType=Exe`, `Program.cs`, or separate analyzer reference is needed. The package
 configures Microsoft.Testing.Platform and registers NextUnit automatically.
 
+When migrating from individual packages, remove the standalone `NextUnit.Generator` reference.
+Only this meta-package supplies the NextUnit validation analyzers. Referencing a test project
+does not make the referencing project a test application. Reference `NextUnit` directly there
+or set `NextUnitEnableTestProject` to `true` to opt in.
+
+For legacy VSTest, use `Microsoft.NET.Test.Sdk`, `NextUnit.TestAdapter`, and `NextUnit.Generator`
+together with the VSTest runner. Match the two NextUnit versions. The adapter reads the
+registry emitted by the generator.
+
 ### Write Your First Test
 
 ```csharp

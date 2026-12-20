@@ -122,16 +122,14 @@ public class GeneratorSnapshotTests
                 "Program.g.cs",
                 ReadSnapshot("Program.g.cs.txt")));
         }
-        else
+
+        test.SolutionTransforms.Add(static (solution, projectId) =>
         {
-            test.SolutionTransforms.Add(static (solution, projectId) =>
-            {
-                var project = solution.GetProject(projectId)!;
-                return solution.WithProjectCompilationOptions(
-                    projectId,
-                    project.CompilationOptions!.WithOutputKind(OutputKind.ConsoleApplication));
-            });
-        }
+            var project = solution.GetProject(projectId)!;
+            return solution.WithProjectCompilationOptions(
+                projectId,
+                project.CompilationOptions!.WithOutputKind(OutputKind.ConsoleApplication));
+        });
 
         await test.RunAsync(TestContext.Current.CancellationToken);
     }

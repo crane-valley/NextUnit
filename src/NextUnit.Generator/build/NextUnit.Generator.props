@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <CompilerVisibleProperty Remove="NextUnitMaxTestCasesPerMethod" />
+    <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
+  </ItemGroup>
+</Project>
