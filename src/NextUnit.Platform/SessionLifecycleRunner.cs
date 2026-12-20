@@ -84,6 +84,9 @@ internal sealed class SessionLifecycleRunner
     private int _teardownClaimed;
     private int _setupEntered;
     private string? _skipReason;
+    private Exception? _setupFailure;
+
+    public Exception? SetupFailure => Volatile.Read(ref _setupFailure);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionLifecycleRunner"/> class.
@@ -408,5 +411,15 @@ internal sealed class SessionLifecycleRunner
             // The reason is replayed onto every test by TryReportSessionSkipAsync.
             Volatile.Write(ref _skipReason, ex.Message);
         }
+        catch (Exception ex) when (!IsRunCancellation(ex, cancellationToken) && !ExceptionHelper.IsCriticalFailure(ex))
+        {
+            // Record the outcome inside the gate so an earlier caller cannot overwrite
+            // the outcome of a later successful retry.
+            Volatile.Write(ref _setupFailure, RunCancellationClassifier.ToFailure(ex,
+                "A session setup method threw OperationCanceledException that does not represent run cancellation."));
+            throw;
+        }
+
+        Volatile.Write(ref _setupFailure, null);
     }
 }

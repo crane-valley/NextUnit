@@ -701,9 +701,10 @@ public sealed class TestExecutionEngineTests
 
         // The run token is never cancelled, so a setup hook's own OCE must surface as a failure, not be
         // misread as run cancellation (which downstream adapters silently swallow, running zero tests).
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => engine.RunAsync([test], sink, CancellationToken.None));
+        await engine.RunAsync([test], sink, CancellationToken.None);
 
+        var error = Assert.Single(sink.Errors).Exception;
+        Assert.True(error is InvalidOperationException);
         Assert.True(error.InnerException is OperationCanceledException);
     }
 

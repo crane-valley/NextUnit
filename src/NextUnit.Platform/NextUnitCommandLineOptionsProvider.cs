@@ -98,8 +98,9 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateOptionArgumentsAsync(CommandLineOption commandOption, string[] arguments)
     {
-        // All arguments are valid strings, no special validation needed
-        return ValidationResult.ValidTask;
+        return commandOption.Name == TestNameRegexOption
+            ? ValidatePatterns(arguments)
+            : ValidationResult.ValidTask;
     }
 
     /// <summary>
@@ -107,7 +108,19 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
-        // No cross-option validation needed
-        return ValidationResult.ValidTask;
+        return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    private static Task<ValidationResult> ValidatePatterns(IReadOnlyList<string> patterns)
+    {
+        try
+        {
+            TestFilterConfigurationLoader.CompileRegexPatterns(patterns, compile: false);
+            return ValidationResult.ValidTask;
+        }
+        catch (ArgumentException ex)
+        {
+            return ValidationResult.InvalidTask(ex.Message);
+        }
     }
 }

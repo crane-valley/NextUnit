@@ -40,6 +40,7 @@ internal sealed class NextUnitFramework :
     private readonly TestFilterConfiguration _filterConfig;
 
     private readonly SessionLifecycleRunner _sessionHooks = new();
+    private volatile string? _discoveryError;
     private bool _assemblyLifecycleInitialized;
     private bool _disposed;
 
@@ -120,8 +121,27 @@ internal sealed class NextUnitFramework :
         // and only refuse it at the close that follows.
         _sessionHooks.ThrowIfSessionClosed();
 
-        // Ensure test cases and global lifecycle methods are loaded
-        var testCases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+        // The host can still send a request after a failed create. Do not re-enumerate
+        // a failed source in that request or run tests against a partial registry.
+        if (_discoveryError is not null)
+        {
+            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
+        }
+
+        IReadOnlyList<TestCaseDescriptor> testCases;
+        try
+        {
+            testCases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!IsCriticalFailure(ex) &&
+            !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
+        {
+            var failure = RunCancellationClassifier.ToFailure(ex,
+                "Test discovery threw OperationCanceledException that does not represent run cancellation.");
+            _discoveryError = $"Test discovery failed: {failure}";
+            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
+        }
+
         if (testCases.Count == 0)
         {
             // Returning without running session setup is what makes the close skip the
@@ -623,6 +643,11 @@ internal sealed class NextUnitFramework :
     private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(
         ITestExecutionFilter? filter, CancellationToken cancellationToken)
     {
+        if (_discoveryError is not null)
+        {
+            return [];
+        }
+
         var cases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
         if (filter is not TestNodeUidListFilter selected)
         {
@@ -642,6 +667,23 @@ internal sealed class NextUnitFramework :
     {
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
         var sink = new MessageBusSink(messageBus, sessionUid, this);
+        if (_sessionHooks.SetupFailure is { } failure)
+        {
+            foreach (var test in testCases)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (test.IsSkipped)
+                {
+                    await sink.ReportSkippedAsync(test).ConfigureAwait(false);
+                }
+                else
+                {
+                    await sink.ReportErrorAsync(test, failure).ConfigureAwait(false);
+                }
+            }
+
+            return;
+        }
 
         // A session setup hook that requested a skip disqualifies every test in the session, so the
         // reason is reported per test instead of the tests running.
@@ -688,7 +730,7 @@ internal sealed class NextUnitFramework :
             PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, output, artifacts);
 
         public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, new FailedTestNodeStateProperty(ex.Message), output, artifacts);
+            PublishStateAsync(test, new FailedTestNodeStateProperty(ex, ex.Message), output, artifacts);
 
         public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
             PublishStateAsync(test, new ErrorTestNodeStateProperty(ex), output, artifacts);
@@ -717,6 +759,7 @@ internal sealed class NextUnitFramework :
 
             if (!string.IsNullOrEmpty(output))
             {
+                properties.Add(new StandardOutputProperty(output));
                 properties.Add(new TestMetadataProperty("TestOutput", output));
             }
 
@@ -738,12 +781,17 @@ internal sealed class NextUnitFramework :
                 return;
             }
 
-            // Add artifact file paths as metadata
-            // Microsoft.Testing.Platform's TestFileArtifact requires specific API version
-            // For now, add as metadata properties
+            // Keep the indexed metadata for consumers of earlier NextUnit versions.
             for (var i = 0; i < artifacts.Count; i++)
             {
                 var artifact = artifacts[i];
+                // AttachArtifact normalizes existing files, but teardown may have deleted one.
+                if (File.Exists(artifact.FilePath))
+                {
+                    var file = new FileInfo(artifact.FilePath);
+                    properties.Add(new FileArtifactProperty(file, file.Name, artifact.Description));
+                }
+
                 properties.Add(new TestMetadataProperty($"Artifact[{i}].FilePath", artifact.FilePath));
                 if (artifact.Description is not null)
                 {
