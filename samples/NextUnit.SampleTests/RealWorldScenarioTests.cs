@@ -58,12 +58,12 @@ public class RealWorldScenarioTests
 
     [Test]
     [Arguments(null, true)]
-    [Arguments("", false)]
+    [Arguments("", true)]
     [Arguments("  ", false)]
     [Arguments("hello", false)]
     public void String_IsNullOrEmpty_ReturnsCorrectResult(string? input, bool expected)
     {
-        var result = input == null;
+        var result = string.IsNullOrEmpty(input);
         Assert.Equal(expected, result);
     }
 }

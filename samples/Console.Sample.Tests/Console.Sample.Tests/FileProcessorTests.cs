@@ -10,6 +10,24 @@ public class FileProcessorTests
     private readonly FileProcessor _processor = new();
 
     [Test]
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    [Arguments("\r")]
+    public void LineOperations_AgreeOnBlankLinesAndTerminators(string newline)
+    {
+        var text = $"a{newline}{newline}b\u3000c{newline}";
+        var stats = _processor.AnalyzeFile(text);
+
+        Assert.Equal(3, stats.LineCount);
+        Assert.Equal(3, stats.WordCount);
+        Assert.Equal(1.0, stats.AverageWordsPerLine);
+        Assert.Equal("a", _processor.FilterLines(text, line => line == "a").Single());
+        var match = _processor.SearchLines(text, "b").Single();
+        Assert.Equal(3, match.LineNumber);
+        Assert.Equal("b\u3000c", match.Content);
+    }
+
+    [Test]
     public void AnalyzeFile_EmptyContent_ReturnsZeroStatistics()
     {
         var result = _processor.AnalyzeFile("");

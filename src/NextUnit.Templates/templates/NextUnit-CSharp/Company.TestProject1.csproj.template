@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <RootNamespace>NextUnitProjectNamespace</RootNamespace>
 
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -11,7 +12,8 @@
   <ItemGroup>
     <!-- The NextUnit meta-package brings the runtime, the source generator, the analyzers, and the
          Microsoft.Testing.Platform entry point, so no other package reference is needed. -->
-    <PackageReference Include="NextUnit" Version="4.0.1" />
+    <PackageReference Include="NextUnit" Version="4.0.1" Condition="'$(ManagePackageVersionsCentrally)' != 'true'" />
+    <PackageReference Include="NextUnit" Condition="'$(ManagePackageVersionsCentrally)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>

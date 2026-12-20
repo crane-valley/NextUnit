@@ -417,6 +417,27 @@ jobs:
           exit 1
         fi
 
+    - name: Test central package management and namespace collisions
+      shell: bash
+      run: |
+        mkdir -p "$TEMPLATE_OUTPUT_DIR/central"
+        cp "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" "$TEMPLATE_OUTPUT_DIR/central/"
+        cat > "$TEMPLATE_OUTPUT_DIR/central/Directory.Packages.props" <<EOF
+        <Project>
+          <PropertyGroup>
+            <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="NextUnit" Version="$PACKAGE_VERSION" />
+          </ItemGroup>
+        </Project>
+        EOF
+        for name in class.Tests sample.event.Tests Acme.Assert.Tests Acme.TestAttribute.Tests; do
+          project="$TEMPLATE_OUTPUT_DIR/central/$name"
+          dotnet new nextunit --name "$name" --output "$project" --no-restore
+          dotnet run --project "$project" --configuration Release -- --minimum-expected-tests 1
+        done
+
     - name: Uninstall the template
       shell: bash
       run: |

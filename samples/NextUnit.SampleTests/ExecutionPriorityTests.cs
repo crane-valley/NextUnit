@@ -9,6 +9,12 @@ public class ExecutionPriorityTests
 {
     private static readonly List<string> _executionOrder = new();
 
+    [Before(LifecycleScope.Class)]
+    public static void ResetExecutionOrder()
+    {
+        _executionOrder.Clear();
+    }
+
     /// <summary>
     /// Runs first (highest priority in this class).
     /// </summary>

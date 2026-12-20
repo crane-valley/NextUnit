@@ -25,8 +25,8 @@ WebApi.Sample.Tests/        # Integration tests
 ### 1. Basic Integration Testing
 
 `WeatherApiTests.cs` shows basic HTTP testing. It derives from the shared `WebApiTestBase`, which
-derives from `WebApplicationTest<Program>` and points the host at the sample application's content
-root:
+derives from `WebApplicationTest<Program>`. The test project sets `WebApplicationFactoryContentRootAttribute`
+relative to the project directory so the host can find the application even with a custom build output path.
 
 ```csharp
 [NotInParallel("WebApplicationFactory")]

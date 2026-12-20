@@ -1,10 +1,10 @@
-namespace Company.TestProject1;
+namespace NextUnitProjectNamespace;
 
 public class UnitTest1
 {
-    [Test]
+    [global::NextUnit.TestAttribute]
     public void AddsTwoNumbers()
     {
-        Assert.Equal(4, 2 + 2);
+        global::NextUnit.Assert.Equal(4, 2 + 2);
     }
 }

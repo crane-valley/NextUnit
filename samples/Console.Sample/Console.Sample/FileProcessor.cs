@@ -15,16 +15,16 @@ public class FileProcessor
             return new FileStatistics();
         }
 
-        var lines = content.Split('\n');
-        var words = content.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        var lineCount = ReadLines(content).Count();
+        var words = content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
         return new FileStatistics
         {
-            LineCount = lines.Length,
+            LineCount = lineCount,
             WordCount = words.Length,
             CharacterCount = content.Length,
             NonWhitespaceCharacterCount = content.Count(c => !char.IsWhiteSpace(c)),
-            AverageWordsPerLine = lines.Length > 0 ? (double)words.Length / lines.Length : 0
+            AverageWordsPerLine = lineCount > 0 ? (double)words.Length / lineCount : 0
         };
     }
 
@@ -38,7 +38,7 @@ public class FileProcessor
             return Enumerable.Empty<string>();
         }
 
-        return content.Split('\n').Where(predicate);
+        return ReadLines(content).Where(predicate);
     }
 
     /// <summary>
@@ -52,23 +52,33 @@ public class FileProcessor
         }
 
         var comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        var lines = content.Split('\n');
+        var lineNumber = 0;
         var matches = new List<LineMatch>();
 
-        for (int i = 0; i < lines.Length; i++)
+        foreach (var line in ReadLines(content))
         {
-            if (lines[i].Contains(searchTerm, comparison))
+            lineNumber++;
+            if (line.Contains(searchTerm, comparison))
             {
                 matches.Add(new LineMatch
                 {
-                    LineNumber = i + 1,
-                    Content = lines[i],
-                    MatchCount = CountOccurrences(lines[i], searchTerm, comparison)
+                    LineNumber = lineNumber,
+                    Content = line,
+                    MatchCount = CountOccurrences(line, searchTerm, comparison)
                 });
             }
         }
 
         return matches;
+    }
+
+    private static IEnumerable<string> ReadLines(string content)
+    {
+        using var reader = new StringReader(content);
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
     }
 
     private static int CountOccurrences(string text, string searchTerm, StringComparison comparison)

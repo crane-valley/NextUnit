@@ -9,10 +9,12 @@ and other console application patterns.
 ```text
 Console.Sample/                # The console application being tested
 ├── Program.cs                 # Main entry point
+├── FileAnalyzer.cs            # Report generation, output and exit codes
 ├── ArgumentParser.cs          # Command-line argument parsing
 └── FileProcessor.cs           # File analysis and text processing
 
 Console.Sample.Tests/          # NextUnit test project
+├── FileAnalyzerTests.cs       # Report and error handling tests
 ├── ArgumentParserTests.cs     # Tests for command-line parsing
 └── FileProcessorTests.cs      # Tests for file processing logic
 ```
@@ -109,22 +111,29 @@ public void Parse_VariousFlags_SetsCorrectProperty(
 ### Build and Run All Tests
 
 ```bash
-# From the Console.Sample.Tests directory
+# From the repository root
+cd samples/Console.Sample.Tests/Console.Sample.Tests
 dotnet test
 ```
 
 ### Run the Console Application
 
 ```bash
-# From the Console.Sample directory
+# From the repository root
+cd samples/Console.Sample/Console.Sample
 dotnet run -- --help
 dotnet run -- --verbose example.txt
 dotnet run -- -o output.txt input1.txt input2.txt
+dotnet run -- --format json --output report.json input1.txt input2.txt
 ```
+
+The default format is `text`. JSON reports contain an array of files with their statistics.
+Output files must be new. Use `./-name` for filenames starting with a dash.
+Progress and errors go to stderr. An unreadable input causes a nonzero exit even if other files succeed.
 
 ## Test Categories
 
-### ArgumentParserTests (11 tests)
+### ArgumentParserTests
 
 - Empty arguments handling
 - Help flag parsing (short and long forms)
@@ -136,7 +145,7 @@ dotnet run -- -o output.txt input1.txt input2.txt
 - Mixed options parsing
 - Parameterized flag variations
 
-### FileProcessorTests (14 tests)
+### FileProcessorTests
 
 - Empty content handling
 - Single and multi-line statistics
@@ -161,9 +170,8 @@ Assert.True(options.Verbose);
 Use collection assertions:
 
 ```csharp
-Assert.Empty(result);
 Assert.Equal(expectedCount, result.Count());
-Assert.All(result, item => /* validation */);
+Assert.All(result, line => Assert.True(line.Length > 0));
 ```
 
 ### 3. Testing Error Conditions
@@ -204,55 +212,29 @@ dotnet new console -n Console.Sample -f net10.0
 
 ### 2. Create the Test Project
 
+In the same parent directory, create a test project with the NextUnit template.
+It enables `ImplicitUsings` and `Nullable` and supplies the test entry point.
+Keep `Program.cs` out of the test project. If you started from `dotnet new console`,
+delete its generated `Program.cs` or the application may just print `Hello, World!` and exit successfully.
+
 ```bash
-dotnet new console -n Console.Sample.Tests -f net10.0
+dotnet new install NextUnit.Templates
+dotnet new nextunit -n Console.Sample.Tests
+dotnet add Console.Sample.Tests reference Console.Sample/Console.Sample.csproj
 ```
 
-### 3. Update Test Project Configuration
+### 3. Run the Sample Tests
 
-Edit `Console.Sample.Tests.csproj`:
+Copy the C# files from [the application](../Console.Sample/Console.Sample/) into `Console.Sample/`,
+replacing any generated application code. Replace `Console.Sample.Tests/UnitTest1.cs` with the
+[test files](Console.Sample.Tests/) in this sample. Keep the generated project files.
 
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <IsPackable>false</IsPackable>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="../Console.Sample/Console.Sample.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="NextUnit" />
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-  </ItemGroup>
-</Project>
+```bash
+dotnet run --project Console.Sample.Tests -- --list-tests
+dotnet run --project Console.Sample.Tests -- --minimum-expected-tests 1
 ```
 
-### 4. No Program.cs Required
-
-Delete the `Program.cs` that `dotnet new console` created in step 2. It is dead code once the
-project is a test project, and it is the only file from the template you do not want.
-
-Nothing replaces it. The `NextUnit` package's MSBuild props mark the project as a
-Microsoft.Testing.Platform application and register `NextUnit.Platform.TestingPlatformBuilderHook`,
-so `Microsoft.Testing.Platform.MSBuild` generates the entry point and the hook adds NextUnit to the
-builder. That is why this sample contains only test files. The equivalent hand-written file would be:
-
-```csharp
-using Microsoft.Testing.Platform.Builder;
-using NextUnit.Platform;
-
-var builder = await TestApplication.CreateBuilderAsync(args);
-builder.AddNextUnit();
-using var app = await builder.BuildAsync();
-return await app.RunAsync();
-```
-
-Write that only if you need an entry point of your own; otherwise leave it out.
+Check that the list includes `Parse_HelpFlag_SetsShowHelp` and that the test summary reports passing tests.
 
 ## Advanced Testing Scenarios
 
@@ -282,19 +264,16 @@ public void ProcessFile_ValidFile_ReturnsStatistics()
 
 ### Testing Console Output
 
-For testing actual console output, consider using `ITestOutput` or capturing stdout/stderr:
+Pass a writer to the application so the test can inspect output without redirecting the process console.
 
 ```csharp
-// Redirect console output for testing
-using var sw = new StringWriter();
-Console.SetOut(sw);
-
-// Run console code
-ShowHelp();
-
-// Verify output
-var output = sw.ToString();
-Assert.Contains("Usage:", output);
+[Test]
+public void Help_WritesUsageToProvidedWriter()
+{
+    using var output = new StringWriter();
+    Assert.Equal(0, FileAnalyzer.Run(["--help"], output, TextWriter.Null));
+    Assert.Contains("Usage:", output.ToString());
+}
 ```
 
 ## Common NextUnit Assertions for Console Apps
@@ -305,7 +284,7 @@ Assert.Contains("Usage:", output);
 | `Assert.Equal(expected, actual)` | Value comparison | `Assert.Equal(3, result.Count())` |
 | `Assert.Empty(collection)` | Empty collection | `Assert.Empty(errors)` |
 | `Assert.Contains(item, collection)` | Collection membership | `Assert.Contains("error", messages)` |
-| `Assert.All(collection, predicate)` | All items match | `Assert.All(lines, l => l.Length > 0)` |
+| `Assert.All(collection, action)` | All items match | `Assert.All(lines, l => Assert.True(l.Length > 0))` |
 
 ## Learn More
 

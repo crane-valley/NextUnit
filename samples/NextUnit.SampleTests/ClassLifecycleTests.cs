@@ -7,53 +7,45 @@ namespace NextUnit.SampleTests;
 public class ClassLifecycleTests
 {
     private static int _classSetupCount;
-    private static int _classTeardownCount;
-    private static int _testExecutionCount;
+    private int _testSetupCount;
 
     [Before(LifecycleScope.Class)]
     public static void ClassSetup()
     {
         _classSetupCount++;
-        _testExecutionCount = 0;
     }
 
     [After(LifecycleScope.Class)]
     public static void ClassTeardown()
     {
-        _classTeardownCount++;
+        _classSetupCount = 0;
     }
 
     [Before(LifecycleScope.Test)]
     public void TestSetup()
     {
-        _testExecutionCount++;
+        _testSetupCount++;
     }
 
     [Test]
     public void FirstTest()
     {
-        // ClassSetup should have run once before this test
         Assert.Equal(1, _classSetupCount);
-        // This is the first test execution
-        Assert.Equal(1, _testExecutionCount);
+        Assert.Equal(1, _testSetupCount);
     }
 
     [Test]
     public void SecondTest()
     {
-        // ClassSetup should still be 1 (runs once per class)
         Assert.Equal(1, _classSetupCount);
-        // This is the second test execution
-        Assert.Equal(2, _testExecutionCount);
+        Assert.Equal(1, _testSetupCount);
     }
 
     [Test]
     public void ThirdTest()
     {
-        // ClassSetup should still be 1 (runs once per class)
         Assert.Equal(1, _classSetupCount);
-        // This is the third test execution
-        Assert.Equal(3, _testExecutionCount);
+        Assert.Equal(1, _testSetupCount);
     }
 }
 
@@ -68,6 +60,12 @@ public class SecondClassLifecycleTests
     public void Setup()
     {
         _setupCount++;
+    }
+
+    [After(LifecycleScope.Class)]
+    public static void Teardown()
+    {
+        _setupCount = 0;
     }
 
     [Test]

@@ -60,6 +60,26 @@ public class ArgumentParserTests
     }
 
     [Test]
+    public void Parse_OptionValueCannotSwallowAFlag()
+    {
+        var output = _parser.Parse(["--output", "--verbose", "input.txt"]);
+        Assert.False(output.IsValid);
+        Assert.True(output.Verbose);
+        Assert.Null(output.OutputPath);
+
+        var format = _parser.Parse(["-f", "--help", "input.txt"]);
+        Assert.False(format.IsValid);
+        Assert.True(format.ShowHelp);
+        Assert.Null(format.Format);
+    }
+
+    [Test]
+    public void Parse_UnsupportedFormat_AddsError()
+    {
+        Assert.False(_parser.Parse(["-f", "xml"]).IsValid);
+    }
+
+    [Test]
     public void Parse_FormatOption_SetsFormat()
     {
         var result = _parser.Parse(new[] { "--format", "json" });

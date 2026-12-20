@@ -9,6 +9,14 @@ public class DependencyTests
     private static bool _testBCompleted;
     private static int _preparedRows;
 
+    [Before(LifecycleScope.Class)]
+    public static void ResetState()
+    {
+        _testACompleted = false;
+        _testBCompleted = false;
+        _preparedRows = 0;
+    }
+
     [Test]
     [Arguments(1)]
     [Arguments(2)]

@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace ClassLibrary.Sample;
 
 /// <summary>
@@ -15,9 +18,16 @@ public static class StringHelpers
             return input;
         }
 
-        char[] chars = input.ToCharArray();
-        Array.Reverse(chars);
-        return new string(chars);
+        var starts = StringInfo.ParseCombiningCharacters(input);
+        var result = new StringBuilder(input.Length);
+        var end = input.Length;
+        for (var i = starts.Length - 1; i >= 0; i--)
+        {
+            result.Append(input, starts[i], end - starts[i]);
+            end = starts[i];
+        }
+
+        return result.ToString();
     }
 
     /// <summary>
@@ -44,19 +54,21 @@ public static class StringHelpers
             return 0;
         }
 
-        return input.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        return input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
     }
 
     /// <summary>
-    /// Truncates a string to a specified length.
+    /// Keeps up to maxLength text elements and appends the suffix only when shortened.
     /// </summary>
     public static string Truncate(string input, int maxLength, string suffix = "...")
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxLength);
         if (string.IsNullOrEmpty(input) || input.Length <= maxLength)
         {
             return input;
         }
 
-        return input.Substring(0, maxLength) + suffix;
+        var starts = StringInfo.ParseCombiningCharacters(input);
+        return starts.Length <= maxLength ? input : input[..starts[maxLength]] + suffix;
     }
 }

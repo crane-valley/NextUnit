@@ -48,24 +48,26 @@ public class ParallelTests
 [NotInParallel]
 public class SerialTests
 {
-    private int _runningTests;
+    private static int _runningTests;
 
     [Test]
-    public async Task SerialTest1Async()
-    {
-        _runningTests++;
-        Assert.Equal(1, _runningTests);
-        await Task.Delay(50);
-        _runningTests--;
-    }
+    public async Task SerialTest1Async() => await RunSeriallyAsync();
 
     [Test]
-    public async Task SerialTest2Async()
+    public async Task SerialTest2Async() => await RunSeriallyAsync();
+
+    private static async Task RunSeriallyAsync()
     {
-        _runningTests++;
-        Assert.Equal(1, _runningTests);
-        await Task.Delay(50);
-        _runningTests--;
+        var active = Interlocked.Increment(ref _runningTests);
+        try
+        {
+            Assert.Equal(1, active);
+            await Task.Delay(50);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _runningTests);
+        }
     }
 }
 
@@ -75,15 +77,31 @@ public class SerialTests
 [ParallelLimit(2)]
 public class LimitedParallelTests
 {
-    [Test]
-    public async Task LimitedTest1Async() => await Task.Delay(50);
+    private static int _runningTests;
 
     [Test]
-    public async Task LimitedTest2Async() => await Task.Delay(50);
+    public async Task LimitedTest1Async() => await RunLimitedAsync();
 
     [Test]
-    public async Task LimitedTest3Async() => await Task.Delay(50);
+    public async Task LimitedTest2Async() => await RunLimitedAsync();
 
     [Test]
-    public async Task LimitedTest4Async() => await Task.Delay(50);
+    public async Task LimitedTest3Async() => await RunLimitedAsync();
+
+    [Test]
+    public async Task LimitedTest4Async() => await RunLimitedAsync();
+
+    private static async Task RunLimitedAsync()
+    {
+        var active = Interlocked.Increment(ref _runningTests);
+        try
+        {
+            Assert.True(active <= 2, $"Expected at most two concurrent tests, got {active}.");
+            await Task.Delay(50);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _runningTests);
+        }
+    }
 }
