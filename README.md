@@ -299,6 +299,10 @@ and [raw timings](tools/speed-comparison/results/runtime-comparison.json).
 - [Framework Tests](samples/NextUnit.SampleTests/) - All NextUnit features demonstrated
 - [Web API Testing](samples/WebApi.Sample.Tests/) - ASP.NET Core integration testing with `WebApplicationTest<T>`
 
+## Security
+
+[Report a vulnerability privately and review the security policy](SECURITY.md).
+
 ## Contributing
 
 1. Open an issue to discuss your idea

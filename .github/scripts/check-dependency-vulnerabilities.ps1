@@ -9,7 +9,7 @@
 # Without -BaselinePath the check covers everything the targets resolve. That is the standing scan
 # for packages already on the base branch.
 #
-# Every .csproj under -Root has to be reachable from -Target, so a project that belongs to no
+# Unless -RestoredOnly is set, every .csproj under -Root has to be reachable from -Target, so a project that belongs to no
 # scanned solution fails the run instead of going unscanned.
 #
 # Exit codes: 0 clean, 1 findings, 2 bad usage, an unscanned project, or a malformed allowlist.
@@ -27,6 +27,9 @@ param(
     [string] $Root = '.',
 
     [string] $BaselinePath,
+
+    # Audit the exact assets from an earlier restore, scoped to these targets only.
+    [switch] $RestoredOnly,
 
     [ValidateSet('warn', 'fail')]
     [string] $ExpiredEntryAction = 'warn',
@@ -212,10 +215,12 @@ function Get-TargetVulnerability {
     }
 
     try {
-        Write-Host "Restoring $Label target $Path$suffix"
-        & dotnet restore $Path | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet restore failed for $Path$suffix with exit code $LASTEXITCODE."
+        if (-not $RestoredOnly) {
+            Write-Host "Restoring $Label target $Path$suffix"
+            & dotnet restore $Path | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                throw "dotnet restore failed for $Path$suffix with exit code $LASTEXITCODE."
+            }
         }
 
         # --no-restore matters beyond saving a second restore: the .NET 10 listing restores on its
@@ -301,6 +306,24 @@ function Get-TargetVulnerability {
                         })
                 }
             }
+        }
+    }
+
+    if ($RestoredOnly) {
+        $expected = switch ([IO.Path]::GetExtension($Path)) {
+            '.csproj' { $Path }
+            '.slnx' {
+                $solution = [xml](Get-Content -LiteralPath $Path -Raw)
+                foreach ($node in $solution.SelectNodes('//Project[@Path]')) {
+                    Join-Path (Split-Path $Path) $node.Path
+                }
+            }
+            default { throw "Unsupported restored target: $Path" }
+        }
+        if (-not $expected) { throw "No projects in $Path." }
+        foreach ($file in $expected) {
+            $relative = ConvertTo-RepositoryPath -Path $file -RootPath $RootPath
+            if ($relative -notin $scanned) { throw "Missing audit result for $relative." }
         }
     }
 
@@ -417,6 +440,7 @@ try {
     $baselineFull = ''
     $excludePath = ''
     if ($hasBaseline) {
+        if ($RestoredOnly) { throw 'A restored graph requires a full audit without a baseline.' }
         $baselineFull = (Resolve-Path -LiteralPath $BaselinePath).Path
         $relativeBaseline = ConvertTo-RepositoryPath -Path $baselineFull -RootPath $rootPath
         if ($relativeBaseline -eq '.') {
@@ -430,7 +454,10 @@ try {
     $current = Get-ScanResult -Targets $targets -RootPath $rootPath -Label 'head'
 
     # A single returned path would arrive unrolled as a bare string, which has no Count.
-    $unscanned = @(Get-UnscannedProject -RootPath $rootPath -Scanned $current.Scanned -ExcludePath $excludePath)
+    $unscanned = @()
+    if (-not $RestoredOnly) {
+        $unscanned = @(Get-UnscannedProject -RootPath $rootPath -Scanned $current.Scanned -ExcludePath $excludePath)
+    }
     if ($unscanned.Count -gt 0) {
         foreach ($project in $unscanned) {
             Write-Annotation -Level 'error' -Message "$project is not covered by the vulnerability scan; add it to a scanned solution."
@@ -516,7 +543,7 @@ if ($suppressed.Count -gt 0) {
 }
 
 $unusedEntries = @()
-if (-not $hasBaseline) {
+if (-not $hasBaseline -and -not $RestoredOnly) {
     # Only meaningful for a full scan, where the current set is everything the repository resolves.
     $seenExceptions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($item in $current.Vulnerabilities) {
@@ -547,7 +574,7 @@ if ($expired.Count -gt 0) {
 }
 
 if ($script:OnActions -and $env:GITHUB_STEP_SUMMARY) {
-    Set-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $script:Summary -Encoding utf8
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $script:Summary -Encoding utf8
 }
 
 if ($findings.Count -gt 0) {

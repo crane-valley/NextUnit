@@ -226,9 +226,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # No step here talks to git, and this workflow uploads an artifact, so
-          # the checkout must not leave a credential in .git/config.
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Resolve the source commit for the requested version
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse --verify "refs/tags/v${PACKAGE_VERSION}^{commit}")
+          if [ "$SMOKE_MODE" = FULL ] && [ "$commit" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Release checkout differs from the version tag."
+            exit 1
+          fi
+          echo "SOURCE_COMMIT=$commit" >> "$GITHUB_ENV"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -376,20 +386,7 @@ jobs:
             dotnet "$verify_tool_dir/NextUnit.ReleaseVerify.dll" verify-repository-signature \
               --package "$file" \
               --expected-service-index "$NUGET_SOURCE"
-            nuspec_dir="$workdir/nuspec-$id_lower"
-            mkdir -p "$nuspec_dir"
-            unzip -o -q -j "$file" '*.nuspec' -d "$nuspec_dir"
-            mapfile -t nuspec_files < <(find "$nuspec_dir" -maxdepth 1 -type f -name '*.nuspec' | LC_ALL=C sort)
-            if [ "${#nuspec_files[@]}" -ne 1 ]; then
-              echo "::error::$package $PACKAGE_VERSION contains ${#nuspec_files[@]} .nuspec entries, expected exactly 1"
-              exit 1
-            fi
-            nuspec_id=$(sed -n 's|.*<id>\([^<]*\)</id>.*|\1|p' "${nuspec_files[0]}")
-            nuspec_version=$(sed -n 's|.*<version>\([^<]*\)</version>.*|\1|p' "${nuspec_files[0]}")
-            if [ "$nuspec_id" != "$package" ] || [ "$nuspec_version" != "$PACKAGE_VERSION" ]; then
-              echo "::error::$package $PACKAGE_VERSION has nuspec id '$nuspec_id' version '$nuspec_version'"
-              exit 1
-            fi
+            python3 .github/scripts/verify-package-metadata.py "$file" "$package" "$PACKAGE_VERSION" "$SOURCE_COMMIT"
             echo "Verified $package $PACKAGE_VERSION: repository signature and nuspec metadata."
           done
           # Symbol packages cannot be verified here: nuget.org validates and indexes

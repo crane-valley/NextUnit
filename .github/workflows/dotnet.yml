@@ -24,17 +24,18 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        persist-credentials: false
         fetch-depth: 0
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
     - name: Cache NuGet packages
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Packages.props') }}
@@ -48,7 +49,7 @@ jobs:
       run: dotnet build NextUnit.CI.slnx --configuration Release --no-restore -p:EmitCompilerGeneratedFiles=true
 
     - name: Upload generated sample registry
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: sample-registry
         path: samples/NextUnit.SampleTests/obj/Release/net10.0/generated/NextUnit.Generator/NextUnit.Generator.NextUnitGenerator/GeneratedTestRegistry.g.cs
@@ -63,15 +64,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
     - name: Cache NuGet packages
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Packages.props') }}
@@ -94,10 +97,12 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -138,15 +143,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 
     - name: Cache NuGet packages
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Packages.props') }}
@@ -156,8 +163,9 @@ jobs:
     # After the cache step on purpose: a second copy of the repository inside the workspace would
     # otherwise feed the hashFiles globs above and give this job a cache key no other job shares.
     - name: Checkout base revision
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        persist-credentials: false
         ref: ${{ github.event.pull_request.base.sha }}
         path: base-revision
 
@@ -168,7 +176,7 @@ jobs:
     - name: Fail on newly introduced vulnerable packages
       run: >
         pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1
-        -Target NextUnit.slnx,tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj,tests/NextUnit.AspNetCore.PackageSmoke/NextUnit.AspNetCore.PackageSmoke.csproj
+        -Target 'NextUnit.slnx,tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj,tests/NextUnit.AspNetCore.PackageSmoke/NextUnit.AspNetCore.PackageSmoke.csproj,tools/speed-comparison/UnifiedTests/UnifiedTests.csproj|TestFramework=TUNIT,tools/speed-comparison/UnifiedTests/UnifiedTests.csproj|TestFramework=XUNIT,tools/speed-comparison/UnifiedTests/UnifiedTests.csproj|TestFramework=NUNIT,tools/speed-comparison/UnifiedTests/UnifiedTests.csproj|TestFramework=MSTEST'
         -Allowlist .github/vulnerability-allowlist.txt
         -BaselinePath base-revision
 
@@ -180,7 +188,7 @@ jobs:
 
     steps:
     - name: Download generated sample registry
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: sample-registry
 
@@ -198,14 +206,19 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: |
           10.0.1xx
           ${{ env.DOTNET_VERSION }}
+
+    - name: Test release graph and package metadata checks
+      run: python3 .github/scripts/test-release-gates.py
 
     - name: Verify the package smoke surface switch
       shell: bash
@@ -300,6 +313,8 @@ jobs:
           --runtime linux-x64 \
           -p:UseLocalNextUnitPackage=true \
           -p:PublishAotPackageSmoke=true
+        RuntimeIdentifier=linux-x64 UseLocalNextUnitPackage=true PublishAotPackageSmoke=true \
+          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj
         dotnet publish tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj \
           --configuration Release \
           --runtime linux-x64 \
@@ -329,10 +344,12 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6.1.0
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ env.DOTNET_VERSION }}
 

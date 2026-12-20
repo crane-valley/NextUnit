@@ -19,7 +19,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 # Runs that append to the history branch must not race each other, so runs on the same ref queue.
 # A superseded pull-request run has nothing to publish, so cancelling it only saves runner minutes.
@@ -44,6 +43,9 @@ jobs:
       # Whether a record exists to hand to publish-history. Read from the file rather than inferred from
       # the job's conclusion, because a confirmed regression fails the job after writing one.
       history-record-produced: ${{ steps.history-record.outputs.produced }}
+      history-before: ${{ steps.prepare.outputs.before }}
+      history-after: ${{ steps.prepare.outputs.after }}
+      measured: ${{ steps.round-robin.outcome == 'success' }}
       # The attempt that actually produced the artifacts. "Re-run failed jobs" bumps run_attempt without
       # re-running this job, so a consumer that recomputed the attempt itself would look for an artifact
       # nobody uploaded. Reading it from here pins the consumer to the producer.
@@ -51,12 +53,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6.1.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -149,7 +152,7 @@ jobs:
           fi
 
       - name: Upload benchmark results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           # Bound to the attempt, not just the run. A re-run keeps the previous attempt's artifacts, so a
           # shared name would let a later attempt that produced nothing silently consume an earlier one.
@@ -164,125 +167,137 @@ jobs:
         # today's timestamp. Publishing after the analysis step fails is intended and still happens.
         if: ${{ !cancelled() && steps.round-robin.outcome == 'success' }}
 
-      - name: Upload the history record
-        uses: actions/upload-artifact@v7
+      - name: Validate and append the record without write access
+        id: prepare
+        if: >-
+          ${{ !cancelled() && steps.history-record.outputs.produced == 'true' &&
+              github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum "$HISTORY_FILE" | awk '{print "before=" $1}' >> "$GITHUB_OUTPUT"
+          dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- \
+            --append-history --history "$HISTORY_FILE" --record tools/speed-comparison/results/history-record.json
+          sha256sum "$HISTORY_FILE" | awk '{print "after=" $1}' >> "$GITHUB_OUTPUT"
+
+      - name: Upload the prepared history
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: speed-comparison-history-${{ github.run_attempt }}
-          path: tools/speed-comparison/results/history-record.json
+          path: ${{ env.HISTORY_FILE }}
+          if-no-files-found: error
           retention-days: 7
-        if: ${{ !cancelled() && steps.round-robin.outcome == 'success' && github.event_name != 'pull_request' }}
 
-      - name: Comment PR with results (on pull requests)
-        if: ${{ !cancelled() && steps.round-robin.outcome == 'success' && github.event_name == 'pull_request' }}
-        uses: actions/github-script@v9
+  comment:
+    name: Comment on the pull request
+    runs-on: ubuntu-latest
+    needs: benchmark
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.benchmark.outputs.measured == 'true' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    permissions:
+      pull-requests: write
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: speed-comparison-results-${{ needs.benchmark.outputs.artifact-attempt }}
+          path: results
+
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            const fs = require('fs');
-            const read = (path) => (fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : null);
-            const results = read('tools/speed-comparison/results/RUNTIME_COMPARISON.md');
-            if (!results) {
-              console.log('Round-robin result file not found');
-              return;
+            const fs = require('node:fs');
+            const reports = [
+              ['RUNTIME_COMPARISON.md', '# Round-robin runtime comparison'],
+              ['REGRESSION_REPORT.md', '## Performance regression check']
+            ];
+            const sections = ['## Speed Comparison Results (round-robin)'];
+            for (const [name, header] of reports) {
+              const path = 'results/' + name;
+              if (name === 'REGRESSION_REPORT.md' && !fs.existsSync(path)) continue;
+              const stat = fs.lstatSync(path);
+              if (!stat.isFile() || stat.size > 30000) throw Error('Invalid report file');
+              const report = fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+              if (!report.startsWith(header + '\n') || report.includes('~~~~')) throw Error('Invalid report format');
+              // Render PR-controlled text literally, including links and mentions.
+              sections.push('~~~~text\n' + report + '\n~~~~');
             }
-            const regression = read('tools/speed-comparison/results/REGRESSION_REPORT.md');
-            const sections = [`## Speed Comparison Results (round-robin)\n\n${results}`];
-            if (regression) {
-              sections.push(regression);
-            }
-            sections.push(`---\n*Benchmarks run on ${new Date().toISOString()}*`);
-
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
+              ...context.repo,
               issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
               body: sections.join('\n\n')
             });
-        continue-on-error: true
 
-  # Appends the measured run to the rolling history. Kept apart from the benchmark job so the token
-  # that can write to a branch is never held by a job that builds and runs pull-request code.
   publish-history:
     name: Publish Benchmark History
     runs-on: ubuntu-latest
     needs: benchmark
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          needs.benchmark.outputs.history-record-produced == 'true' }}
     permissions:
       contents: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Download the history record
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: speed-comparison-history-${{ needs.benchmark.outputs.artifact-attempt }}
-          path: history-record
-        # Tolerated only when the benchmark never got far enough to write a record. Once one exists,
-        # losing it here would leave a gap in the history and silently break the confirmation chain,
-        # so the transfer has to fail loudly instead.
-        continue-on-error: ${{ needs.benchmark.outputs.history-record-produced != 'true' }}
+          path: prepared
 
-      - name: Append the run to the history branch
+      - name: Commit only the validated history if its baseline still matches
         shell: bash
         env:
-          GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RECORD_PRODUCED: ${{ needs.benchmark.outputs.history-record-produced }}
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ needs.benchmark.outputs.history-before }}
+          AFTER: ${{ needs.benchmark.outputs.history-after }}
         run: |
           set -euo pipefail
-          record="$GITHUB_WORKSPACE/history-record/history-record.json"
-          if [ ! -f "$record" ]; then
-            if [ "$RECORD_PRODUCED" = "true" ]; then
-              echo "The benchmark job produced a history record but it did not arrive here."
-              echo "Refusing to pass silently: a missing run breaks the repeated-regression chain."
+          prepared="$GITHUB_WORKSPACE/prepared/round-robin-runtime.jsonl"
+          [[ -f "$prepared" && ! -L "$prepared" && "$AFTER" =~ ^[0-9a-f]{64}$ && "$BEFORE" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(sha256sum < "$prepared" | cut -d' ' -f1)" == "$AFTER" ]]
+
+          # Build the index from the remote tree without checking out or executing any of its files.
+          for attempt in 1 2 3; do
+            cd "$(mktemp -d)"
+            git init -q
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config credential.helper '!gh auth git-credential'
+            git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+            parents=()
+            : > current
+            probe=0
+            git ls-remote --exit-code --heads origin "$HISTORY_BRANCH" >/dev/null || probe=$?
+            if [ "$probe" -eq 0 ]; then
+              git fetch --no-tags origin "$HISTORY_BRANCH"
+              git read-tree FETCH_HEAD
+              parents=(-p FETCH_HEAD)
+              if git cat-file -e "FETCH_HEAD:$HISTORY_PATH" 2>/dev/null; then
+                git show "FETCH_HEAD:$HISTORY_PATH" > current
+              fi
+            elif [ "$probe" -ne 2 ]; then
+              exit "$probe"
+            fi
+            digest=$(sha256sum < current | cut -d' ' -f1)
+            if [ "$digest" = "$AFTER" ]; then
+              echo "This run is already recorded."
+              exit 0
+            fi
+            if [ "$digest" != "$BEFORE" ]; then
+              echo "::error::History changed after measurement. Re-run the benchmark against the new baseline."
               exit 1
             fi
-            echo "The benchmark job produced no history record, so there is nothing to publish."
-            exit 0
-          fi
-
-          dotnet build tools/speed-comparison/Tests.Benchmark/Tests.Benchmark.csproj --configuration Release
-
-          work="$RUNNER_TEMP/benchmark-history"
-          remote="https://x-access-token:${GIT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          # A rejected push means another run appended first, so the retry refetches and reapplies this
-          # run's record on top of theirs instead of overwriting it.
-          for attempt in 1 2 3; do
-            rm -rf "$work"
-            mkdir -p "$work"
-            git -C "$work" init -q -b "$HISTORY_BRANCH"
-            git -C "$work" config user.name "github-actions[bot]"
-            git -C "$work" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git -C "$work" remote add origin "$remote"
-            if git -C "$work" fetch -q --no-tags origin "$HISTORY_BRANCH" 2>/dev/null; then
-              git -C "$work" reset -q --hard FETCH_HEAD
-            fi
-
-            dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- \
-              --append-history --history "$work/$HISTORY_PATH" --record "$record"
-
-            git -C "$work" add "$HISTORY_PATH"
-            if git -C "$work" diff --cached --quiet; then
-              echo "The history already contains this run."
+            blob=$(git hash-object -w "$prepared")
+            git update-index --add --cacheinfo 100644,"$blob","$HISTORY_PATH"
+            tree=$(git write-tree)
+            commit=$(git commit-tree "$tree" "${parents[@]}" -m "chore: record speed comparison run $GITHUB_RUN_ID")
+            if git push origin "$commit:refs/heads/$HISTORY_BRANCH"; then
               exit 0
             fi
-
-            git -C "$work" commit -q -m "chore: record speed comparison run $GITHUB_RUN_ID"
-            if git -C "$work" push -q origin "HEAD:refs/heads/$HISTORY_BRANCH"; then
-              echo "Recorded the run on $HISTORY_BRANCH."
-              exit 0
-            fi
-
-            echo "Push rejected on attempt $attempt; refetching and retrying."
+            echo "Push rejected on attempt $attempt. Refetching before retry."
             sleep 5
           done
-
-          echo "Could not record the run on $HISTORY_BRANCH after 3 attempts."
           exit 1
 
   summary:
@@ -293,7 +308,7 @@ jobs:
 
     steps:
       - name: Download results
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: speed-comparison-results-${{ needs.benchmark.outputs.artifact-attempt }}
           path: results

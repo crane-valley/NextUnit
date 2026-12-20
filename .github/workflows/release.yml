@@ -51,6 +51,8 @@ jobs:
     env:
       NUGET_PACKAGES: ${{ github.workspace }}/artifacts/packages-cache
     outputs:
+      sdk: ${{ steps.restore.outputs.sdk }}
+      digest: ${{ steps.restore.outputs.digest }}
       package_version: ${{ steps.version.outputs.package_version }}
       files_sha256: ${{ steps.seal.outputs.files_sha256 }}
 
@@ -100,8 +102,12 @@ jobs:
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> "$GITHUB_ENV"
           echo "package_version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Restore dependencies
-        run: dotnet restore NextUnit.slnx
+      - name: Pin SDK and resolve the release graph
+        id: restore
+        run: python3 .github/scripts/release-restore.py
+
+      - name: Audit the release graph
+        run: pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target NextUnit.slnx
 
       - name: Build
         run: dotnet build NextUnit.slnx --configuration Release --no-restore
@@ -243,10 +249,13 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: ${{ needs.build.outputs.sdk }}
 
-      - name: Restore dependencies
-        run: dotnet restore NextUnit.slnx
+      - name: Match the release SDK and resolved package hashes
+        env:
+          SDK: ${{ needs.build.outputs.sdk }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: python3 .github/scripts/release-restore.py "$SDK" "$DIGEST"
 
       - name: Build
         run: dotnet build NextUnit.slnx --configuration Release --no-restore
@@ -283,6 +292,9 @@ jobs:
             exit 1
           fi
           echo "Package artifact matches the sealed digest manifest ($EXPECTED_PACKAGE_FILE_COUNT files)."
+
+      - name: Audit and verify the VSTest package consumer
+        run: python3 .github/scripts/test-package-consumers.py --vstest-only
 
       - name: Verify one-package integration
         run: |
@@ -351,8 +363,16 @@ jobs:
           EOF
           project="$TEMPLATE_OUTPUT_DIR/TemplateSmoke/TemplateSmoke.csproj"
           dotnet restore "$project"
+          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt \
+            -Root "$TEMPLATE_OUTPUT_DIR/TemplateSmoke" -Target TemplateSmoke.csproj
           dotnet build "$project" --configuration Release --no-restore
           dotnet run --project "$project" --configuration Release --no-build -- --minimum-expected-tests 1
+
+      - name: Audit the release and package smoke assets before publishing
+        run: |
+          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target NextUnit.slnx
+          UseLocalNextUnitPackage=true pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt \
+            -Target tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj,tests/NextUnit.AspNetCore.PackageSmoke/NextUnit.AspNetCore.PackageSmoke.csproj
 
   # The only job that can mint an OIDC token, and the only one that never runs
   # repository or package code: no checkout, no setup-dotnet, no restore/build/
