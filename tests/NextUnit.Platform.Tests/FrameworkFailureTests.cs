@@ -17,10 +17,12 @@ public sealed class FrameworkFailureTests
     public void TrxReporting_PreservesAnErrorAfterOtherProperties()
     {
         var test = Case("Error", () => { });
-        var error = new ErrorTestNodeStateProperty(new InvalidOperationException("bad input"));
+        var error = new ErrorTestNodeStateProperty(new InvalidOperationException("bad input", new FormatException("invalid date")));
         var node = TestNodeFactory.Create(test, [new StandardOutputProperty("trace"), error], includeTrx: true);
 
-        Assert.Equal("bad input", Assert.Single(node.Properties.OfType<TrxExceptionProperty>()).Message);
+        var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
+        Assert.Equal("bad input", exception.Message);
+        Assert.Contains("invalid date", exception.StackTrace!);
     }
 
     [Test]

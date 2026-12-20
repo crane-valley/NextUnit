@@ -1002,10 +1002,22 @@ python3 - "$old_version" "$new_version" <<'PY'
 from pathlib import Path
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 old, new = sys.argv[1:]
-if old == new or not all(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", v) for v in (old, new)):
+number = r"(?:0|[1-9][0-9]*)"
+version = rf"{number}[.]{number}[.]{number}(?:-(?:alpha|beta|rc|preview)(?:[.]{number})?)?"
+if old == new or not all(re.fullmatch(version, v) for v in (old, new)):
     sys.exit("Set old_version and new_version to distinct release versions.")
+
+template = "src/NextUnit.Templates/templates/NextUnit-CSharp/Company.TestProject1.csproj.template"
+refs = ET.parse(template).findall(".//PackageReference[@Include='NextUnit']")
+central = "'$(ManagePackageVersionsCentrally)'"
+if len(refs) != 2 or {ref.get("Condition"): ref.get("Version") for ref in refs} != {
+    f"{central} != 'true'": new,
+    f"{central} == 'true'": None,
+}:
+    sys.exit(f"{template}: check both conditions and pin only the non-central reference to {new}")
 
 pins = {
     "Directory.Build.props": r"<Version>([^<]+)</Version>",
@@ -1013,7 +1025,6 @@ pins = {
     "PLANS.md": r"[*][*]Current version[*][*]: (\S+)",
 }
 for path in (
-    "src/NextUnit.Templates/templates/NextUnit-CSharp/Company.TestProject1.csproj.template",
     "README.md", "NUGET_README.md", "docs/GETTING_STARTED.md",
     "docs/MIGRATION_FROM_XUNIT.md", "docs/MIGRATION_FROM_NUNIT.md",
     "docs/MIGRATION_FROM_MSTEST.md", "samples/ClassLibrary.Sample.Tests/README.md",

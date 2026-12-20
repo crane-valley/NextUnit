@@ -29,7 +29,8 @@ internal static class TestNodeFactory
             };
             if (exception is not null)
             {
-                properties.Add(new TrxExceptionProperty(exception.Message, exception.StackTrace ?? string.Empty));
+                var trace = exception.InnerException is null ? exception.StackTrace : exception.ToString();
+                properties.Add(new TrxExceptionProperty(exception.Message, trace ?? string.Empty));
             }
         }
 
