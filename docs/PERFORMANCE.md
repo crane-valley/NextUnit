@@ -125,11 +125,11 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 
 ## Reproducing results
 
-Run the published round-robin comparison:
+Start each Bash block at the repository root. The cross-framework commands use a subshell so the
+working directory is restored after each run.
 
 ```bash
-cd tools/speed-comparison
-dotnet run -c Release --project Tests.Benchmark -- --round-robin 21
+(cd tools/speed-comparison && dotnet run -c Release --project Tests.Benchmark -- --round-robin 21)
 ```
 
 The round count must be a positive multiple of seven so each participant occupies every execution
@@ -150,7 +150,7 @@ BenchmarkDotNet also remains available for cross-framework distribution analysis
 benchmarks:
 
 ```bash
-dotnet run -c Release --project Tests.Benchmark -- --filter "*RuntimeBenchmarks*"
+(cd tools/speed-comparison && dotnet run -c Release --project Tests.Benchmark -- --filter "*RuntimeBenchmarks*")
 ```
 
 Set `AUTOBUILD_AOT=true` to include Native AOT NextUnit and TUnit in BenchmarkDotNet diagnostic runs.

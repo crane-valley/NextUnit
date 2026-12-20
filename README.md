@@ -69,6 +69,7 @@ dotnet add package NextUnit
 ### Writing Tests
 
 ```csharp
+using System;
 using NextUnit;
 
 public class CalculatorTests
@@ -82,7 +83,8 @@ public class CalculatorTests
     [Test]
     public void Divide_ThrowsOnZero()
     {
-        Assert.Throws<DivideByZeroException>(() => { var x = 1 / 0; });
+        int divisor = 0;
+        Assert.Throws<DivideByZeroException>(() => { _ = 1 / divisor; });
     }
 
     [Test]
@@ -222,26 +224,24 @@ Raise the cap for the project, which raises it in both places:
 </PropertyGroup>
 ```
 
-Override it for one run, without rebuilding:
+For data expanded at runtime, override the discovery limit for a single run:
 
 ```bash
-NEXTUNIT_MAX_TEST_CASES_PER_METHOD=70000 dotnet run --project MyProject.Tests
+NEXTUNIT_MAX_TEST_CASES_PER_METHOD=70000 dotnet run --no-build --project MyProject.Tests
 ```
 
-The two settings have a precedence, and it is `NEXTUNIT_MAX_TEST_CASES_PER_METHOD` over
-`NextUnitMaxTestCasesPerMethod` over the 10000 default. The generator writes the project's cap into
-the registry it emits, so discovery starts from the number the build enforced instead of from the
-default: raising the property alone raises both caps. The environment variable sits above it, and
-overrides in both directions -- it can narrow a project that raised its cap as well as widen one that
-did not -- because it is the per-run escape hatch, and a run that has to widen the cap should not
-need a rebuild to do it.
+| Stage | Limit | Example |
+| --- | --- | --- |
+| Compilation | `NextUnitMaxTestCasesPerMethod` or 10000 | Three `[Arguments]` rows with a project limit of 1 fail with `NEXTUNIT013`. |
+| Runtime expansion | `NEXTUNIT_MAX_TEST_CASES_PER_METHOD`, then the compiled project limit, then 10000 | Setting the variable to 1 rejects three `[Values]` combinations at discovery. |
 
-Leave both unset and the default applies. Set either one to anything that is not a positive 32-bit
-integer -- `100O` for `1000`, a `0`, a negative -- and NextUnit refuses it instead of falling back:
-the generator reports `NEXTUNIT014` and the build fails, and discovery throws before it resolves a
-single data source. A typo in a cap is always looser than the value you typed, so accepting the
-default in its place would quietly grant more than you asked for. Each value is still validated
-where it is read, so a usable environment variable does not rescue an unusable property.
+The environment variable cannot rescue a build that exceeds the generator limit or reduce the set
+of fixed cases already compiled into the registry. Change the project property and rebuild for those.
+A combination of literal `[Values]` is checked at both stages.
+
+Use a positive 32-bit integer. An invalid project property fails compilation with `NEXTUNIT014`.
+An invalid environment value fails when a runtime expander reads it. A run containing only fixed
+cases can succeed without reading the variable.
 
 A test project built by an earlier NextUnit carries no cap in its registry, and discovery reads the
 10000 default for it. Rebuild it to have the property propagate.

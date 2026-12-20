@@ -25,7 +25,7 @@ This meta-package includes everything you need:
 - NextUnit.Generator - Source generator for zero-reflection discovery
 - NextUnit.Analyzers - Compile-time validation
 - Microsoft.Testing.Platform.MSBuild - `dotnet test`, `dotnet run`, and IDE entry point generation
-- Microsoft.Testing.Extensions.TrxReport - CI-friendly TRX result files
+- Microsoft.Testing.Extensions.TrxReport - reporter for the optional `--report-trx` flag
 
 ### Configure Your Test Project
 

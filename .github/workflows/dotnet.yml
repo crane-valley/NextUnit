@@ -262,7 +262,23 @@ jobs:
           --configuration Release \
           --no-restore \
           -p:UseLocalNextUnitPackage=true \
-          -- --minimum-expected-tests 8
+          -- --minimum-expected-tests 8 --report-trx \
+          --results-directory "$RUNNER_TEMP" --report-trx-filename nextunit-smoke.trx
+        python3 - "$RUNNER_TEMP/nextunit-smoke.trx" <<'PY'
+        import sys
+        import xml.etree.ElementTree as ET
+
+        report = ET.parse(sys.argv[1])
+        results = report.findall(".//{*}UnitTestResult")
+        if len(results) != 8 or any(result.get("outcome") != "Passed" for result in results):
+            sys.exit("Expected all eight package smoke cases to pass in the TRX report.")
+        methods = report.findall(".//{*}TestMethod")
+        if len(methods) != 8 or any(method.get("className") != "NextUnit.PackageSmoke.BasicTests" for method in methods):
+            sys.exit("Missing or incorrect TRX test class names.")
+        rows = report.findall(".//{*}UnitTest[@name='package typed row']")
+        if len(rows) != 2 or any(row.find(".//{*}TestCategoryItem[@TestCategory='PackageSmoke']") is None for row in rows):
+            sys.exit("Expected both typed rows to have the PackageSmoke category in the TRX report.")
+        PY
         # Discovery is checked separately from the run because the two report different totals and
         # only the run total was ever verified: a discovery request that publishes nodes the platform
         # does not count reports an empty assembly while the run still passes every test. Seven, not

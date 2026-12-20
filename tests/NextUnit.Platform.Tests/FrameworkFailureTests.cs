@@ -1,3 +1,4 @@
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Requests;
@@ -11,6 +12,85 @@ namespace NextUnit.Platform.Tests;
 public sealed class FrameworkFailureTests
 {
     private static readonly SessionUid _session = new("failure-probe");
+
+    [Test]
+    public void TrxReporting_PreservesAnErrorAfterOtherProperties()
+    {
+        var test = Case("Error", () => { });
+        var error = new ErrorTestNodeStateProperty(new InvalidOperationException("bad input", new FormatException("invalid date")));
+        var node = TestNodeFactory.Create(test, [new StandardOutputProperty("trace"), error], includeTrx: true);
+
+        var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
+        Assert.Equal("bad input", exception.Message);
+        Assert.Contains("invalid date", exception.StackTrace!);
+    }
+
+    [Test]
+    public async Task TrxReporting_EnrichesResultsOnlyWhenEnabledAsync()
+    {
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("Failure", () =>
+            {
+                TestContext.Current!.Output.WriteLine("trace");
+                Assert.True(false, "check failed");
+            }), Case("Error", () => throw new InvalidOperationException("bad input"))]
+        });
+        var capabilities = new NextUnitFrameworkCapabilities();
+        using var framework = new NextUnitFramework(capabilities, new NullServiceProvider());
+        var trx = Assert.Single(capabilities.Capabilities.OfType<ITrxReportCapability>());
+        Assert.True(trx.IsSupported);
+        var discovery = new RecordingMessageBus();
+        await framework.DiscoverAsync(_session, discovery, CancellationToken.None);
+        Assert.Equal(2, discovery.TestNodeUpdates.Count);
+        foreach (var update in discovery.TestNodeUpdates)
+        {
+            Assert.Empty(update.TestNode.Properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+        }
+
+        var plain = new RecordingMessageBus();
+        await framework.RunAsync(_session, plain, CancellationToken.None, new NopFilter());
+        Assert.Equal(2, plain.TestNodeUpdates.Count);
+        foreach (var update in plain.TestNodeUpdates)
+        {
+            var properties = update.TestNode.Properties;
+            Assert.Empty(properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+            Assert.Empty(properties.OfType<TrxExceptionProperty>());
+            Assert.Empty(properties.OfType<TrxMessagesProperty>());
+        }
+
+        trx.Enable();
+        var enabledDiscovery = new RecordingMessageBus();
+        await framework.DiscoverAsync(_session, enabledDiscovery, CancellationToken.None);
+        Assert.Equal(2, enabledDiscovery.TestNodeUpdates.Count);
+        foreach (var update in enabledDiscovery.TestNodeUpdates)
+        {
+            Assert.Single(update.TestNode.Properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+            Assert.Empty(update.TestNode.Properties.OfType<TrxExceptionProperty>());
+        }
+
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+        Assert.Equal(2, bus.TestNodeUpdates.Count);
+        foreach (var update in bus.TestNodeUpdates)
+        {
+            var node = update.TestNode;
+            var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
+            Assert.Equal(typeof(object).FullName, Assert.Single(node.Properties.OfType<TrxFullyQualifiedTypeNameProperty>()).FullyQualifiedTypeName);
+            Assert.Equal(node.Uid.Value == "Failure" ? "check failed" : "bad input", exception.Message);
+            Assert.False(string.IsNullOrEmpty(exception.StackTrace));
+            if (node.Uid.Value == "Failure")
+            {
+                var messages = Assert.Single(node.Properties.OfType<TrxMessagesProperty>());
+                var output = Assert.Single(messages.Messages.OfType<StandardOutputTrxMessage>());
+                Assert.Equal("trace", output.Message?.TrimEnd());
+            }
+            else
+            {
+                Assert.Empty(node.Properties.OfType<TrxMessagesProperty>());
+            }
+        }
+    }
 
     [Test]
     public async Task FailedSessionSetup_BlocksSelectedBodiesUntilSuccessfulRetryAsync()

@@ -78,7 +78,8 @@ dotnet add package NextUnit
 ```
 
 **Note**: The `NextUnit` meta-package automatically includes all required dependencies
-(runtime, Microsoft.Testing.Platform integration, source generator, analyzers, and TRX reporting).
+(runtime, Microsoft.Testing.Platform integration, source generator, analyzers, and the TRX reporter).
+Check [TRX compatibility](CI_CD_INTEGRATION.md#trx-reports) before enabling reports.
 No `OutputType=Exe`, `Program.cs`, or separate analyzer reference is needed.
 
 For repository-wide `dotnet test` on the .NET 10 SDK, select Microsoft.Testing.Platform in
@@ -667,6 +668,10 @@ value alone does not cap them.
 
 ## Step 6: Test Ordering
 
+Use `[DependsOn]` to require completion of a prerequisite. `[ExecutionPriority]` influences scheduling
+within a batch. Separate batches at the same dependency level can run in a different order, and
+tests in a parallel batch can overlap.
+
 ### xUnit Test Ordering
 
 **xUnit**:
@@ -710,15 +715,15 @@ public class OrderedTests
 public class PriorityOrderedTests
 {
     [Test]
-    [ExecutionPriority(3)]  // Runs first (higher = first)
+    [ExecutionPriority(3)]
     public void Test1() { }
 
     [Test]
-    [ExecutionPriority(2)]  // Runs second
+    [ExecutionPriority(2)]
     public void Test2() { }
 
     [Test]
-    [ExecutionPriority(1)]  // Runs third
+    [ExecutionPriority(1)]
     public void Test3() { }
 }
 ```

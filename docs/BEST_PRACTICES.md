@@ -202,13 +202,13 @@ public class SharedResourceTests
     private static ExpensiveResource? _resource;
 
     [Before(LifecycleScope.Class)]
-    public void ClassSetup()
+    public static void ClassSetup()
     {
         _resource = new ExpensiveResource(); // Once per class
     }
 
     [After(LifecycleScope.Class)]
-    public void ClassTeardown()
+    public static void ClassTeardown()
     {
         _resource?.Dispose();
     }
@@ -221,21 +221,29 @@ public class SharedResourceTests
 }
 ```
 
+Instance class hooks run on a separate instance from each test. Use a static field for the shared
+resource above and dispose it in class teardown. If concurrent access is unsafe, serialize
+the consumers with `[NotInParallel]` or use a separate resource per test.
+
 ### Prefer Test Scope for Isolation
 
 ```csharp
 // ✅ Good - Tests are independent
+private List<int> _list = [];
+
 [Before(LifecycleScope.Test)]
 public void Setup()
 {
     _list = new List<int>();
 }
 
-// ⚠️ Risky - Tests might interfere
+// ⚠️ Risky - concurrent tests can modify the same list
+private static List<int> _sharedList = [];
+
 [Before(LifecycleScope.Class)]
-public void ClassSetup()
+public static void ClassSetup()
 {
-    _list = new List<int>(); // Shared between tests!
+    _sharedList = [];
 }
 ```
 
@@ -267,11 +275,13 @@ scope dropped from the generated registry, and nothing reports it, so check the 
 global setup appears not to have happened; the method's own `Test` and `Class` scopes are unaffected
 and still run. The two scopes differ in reach: an `Assembly` hook runs once for the tests of its own
 test assembly, so a run covering several assemblies runs each assembly's hooks, while a `Session`
-hook wraps the run. Use `Session` scope for setup that must happen exactly once across assemblies
-under Microsoft.Testing.Platform. Under the optional legacy `NextUnit.TestAdapter`, which runs
+hook wraps the run. A Microsoft.Testing.Platform session belongs to a test host.
+A single `dotnet test --solution` can start multiple processes, each with its own session.
+Move setup that must run once for the entire solution to a separate CI step.
+Under the optional legacy `NextUnit.TestAdapter`, which runs
 assembly-scoped hooks only because VSTest has no session boundary, a `Session` hook does not run at
 all, so a suite on that adapter has to put the setup in `Assembly` scope. `Test` and `Class` hooks
-may be instance methods, as shown above, and both scopes are inherited from a base test class;
+can be instance methods. Both scopes are inherited from a base test class.
 `Assembly` and `Session` hooks are not inherited, and stay with the assembly that declared them.
 
 ## Parallel Execution
@@ -293,25 +303,35 @@ public class FastTests
 ### Use [NotInParallel] for State-Dependent Tests
 
 ```csharp
-// ✅ Prevent parallel execution when tests share state
+using NextUnit;
+
 [NotInParallel]
 public class FileSystemTests
 {
     [Test]
-    public void CreateFile_CreatesFileOnDisk()
-    {
-        File.WriteAllText("test.txt", "content");
-        Assert.True(File.Exists("test.txt"));
-    }
-
-    [Test]
     public void DeleteFile_RemovesFileFromDisk()
     {
-        File.Delete("test.txt");
-        Assert.False(File.Exists("test.txt"));
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Join(directory.FullName, "test.txt");
+            File.WriteAllText(path, "content");
+            Assert.True(File.Exists(path));
+
+            File.Delete(path);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 }
 ```
+
+Use `[NotInParallel]` for shared resources that require exclusive access. This example can
+also run safely without the attribute because each invocation owns its temporary directory.
+Serialization alone cannot protect an existing file or coordinate other processes.
 
 ### Use [ParallelLimit] for Resource Constraints
 
@@ -471,21 +491,24 @@ public class CheckoutWorkflowTests
 }
 ```
 
-### Use Execution Priority for Test Ordering
+### Prioritize Tests Within a Batch
+
+Priority influences scheduling within one batch. It cannot order different batches or guarantee
+completion order. Use dependencies for prerequisites.
 
 ```csharp
-// ✅ Higher priority tests run first within the same dependency level
+// ✅ Schedule the most important check first in this batch
 public class StartupTests
 {
     [Test]
-    [ExecutionPriority(100)]  // Runs first in this class
+    [ExecutionPriority(100)]
     public void CriticalSystemCheck() { }
 
     [Test]
-    [ExecutionPriority(50)]   // Runs second in this class
+    [ExecutionPriority(50)]
     public void ImportantValidation() { }
 
-    [Test]  // Default priority is 0, runs last in this class
+    [Test]  // Default priority is 0
     public void NormalTest() { }
 }
 
@@ -502,21 +525,8 @@ public class LowPriorityTests
 
 ### Minimize Setup/Teardown Work
 
-```csharp
-// ✅ Use class scope for expensive setup
-[Before(LifecycleScope.Class)]
-public void ClassSetup()
-{
-    _heavyResource = new ExpensiveResource(); // Once
-}
-
-// ❌ Don't repeat expensive work
-[Before(LifecycleScope.Test)]
-public void TestSetup()
-{
-    _heavyResource = new ExpensiveResource(); // Every test!
-}
-```
+Use the [class-scoped resource example](#choose-the-right-scope) for expensive resources
+that can be reused safely. Keep mutable per-test state on the test instance.
 
 ### Keep Tests Fast
 

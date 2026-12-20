@@ -4,13 +4,38 @@ This guide covers how to write integration tests for ASP.NET Core applications u
 
 ## Installation
 
-Install the `NextUnit.AspNetCore` package:
+Start with a NextUnit test project. The `NextUnit` package supplies the runner and generator.
+`NextUnit.AspNetCore` adds the web testing helpers. This example assumes the application is in
+`WebApi.Sample/` next to the new test project and targets .NET 10.
 
 ```bash
+dotnet new install NextUnit.Templates
+dotnet new nextunit -n WebApi.Sample.Tests
+cd WebApi.Sample.Tests
 dotnet add package NextUnit.AspNetCore
+dotnet add reference ../WebApi.Sample/WebApi.Sample.csproj
 ```
 
-This package provides:
+If the application uses top-level statements, make its entry point accessible to the tests.
+Add `public partial class Program { }` at the end of the application's `Program.cs`, as in
+[the sample app](../samples/WebApi.Sample/Program.cs). Do not add an entry point to the test project.
+
+To support custom output paths or a solution that nests the application under `samples/`,
+add the following item group inside the test project's `Project` element. Adjust the assembly
+name, path relative to the test project, and project filename to match your application.
+
+```xml
+<ItemGroup>
+  <AssemblyAttribute Include="Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryContentRootAttribute">
+    <_Parameter1>WebApi.Sample</_Parameter1>
+    <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../WebApi.Sample'))</_Parameter2>
+    <_Parameter3>WebApi.Sample.csproj</_Parameter3>
+    <_Parameter4>0</_Parameter4>
+  </AssemblyAttribute>
+</ItemGroup>
+```
+
+`NextUnit.AspNetCore` provides:
 
 - `WebApplicationTest<TEntryPoint>` - Base class for integration tests
 - `TestWebApplicationFactory<TEntryPoint>` - Enhanced WebApplicationFactory
@@ -19,6 +44,9 @@ This package provides:
 ## Quick Start
 
 ### Basic Integration Test
+
+Replace `UnitTest1.cs` with this example and run `dotnet run -- --minimum-expected-tests 1`.
+The sample application exposes `/weatherforecast`.
 
 ```csharp
 using System.Net;
@@ -51,7 +79,7 @@ The `WebApplicationTest<TEntryPoint>` base class provides:
 ### Properties
 
 | Property | Description |
-|----------|-------------|
+| ---------- | ------------- |
 | `Factory` | The `TestWebApplicationFactory<TEntryPoint>` instance (lazily initialized) |
 | `Client` | Pre-configured `HttpClient` (lazily initialized) |
 | `IsFactoryInitialized` | Whether the factory has been created |
@@ -130,7 +158,14 @@ protected override void ConfigureTestServices(IServiceCollection services)
 
 ### Complete Mock Example
 
+Save this in a separate file alongside the basic test.
+
 ```csharp
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using NextUnit;
+using NextUnit.AspNetCore;
+
 [NotInParallel("WebApplicationFactory")]
 public class WeatherApiWithMockTests : WebApplicationTest<Program>
 {
@@ -152,10 +187,12 @@ public class WeatherApiWithMockTests : WebApplicationTest<Program>
 
 public class MockWeatherService : IWeatherService
 {
-    public IEnumerable<WeatherForecast> GetForecast()
-    {
-        return [new WeatherForecast("MockCity", new DateOnly(2026, 1, 25), 25, "Sunny")];
-    }
+    private static readonly WeatherForecast _forecast = new("MockCity", new DateOnly(2026, 1, 25), 25, "Sunny");
+
+    public IEnumerable<WeatherForecast> GetForecast() => [_forecast];
+
+    public WeatherForecast? GetForecastForCity(string city) =>
+        string.Equals(city, _forecast.City, StringComparison.OrdinalIgnoreCase) ? _forecast : null;
 }
 ```
 
@@ -191,7 +228,7 @@ public class AdvancedTests
 ### Fluent API
 
 | Method | Description |
-|--------|-------------|
+| -------- | ------------- |
 | `WithWebHostBuilder(Action<IWebHostBuilder>)` | Configure the web host |
 | `WithTestServices(Action<IServiceCollection>)` | Configure test services |
 | `GetRequiredService<T>()` | Get a required service |
@@ -235,14 +272,15 @@ The `Factory` and `Client` properties are lazily initialized on first access. Th
 
 ### Disposal
 
-`WebApplicationTest<TEntryPoint>` implements both `IDisposable` and `IAsyncDisposable`. NextUnit handles disposal automatically after each test.
+`WebApplicationTest<TEntryPoint>` implements both `IDisposable` and `IAsyncDisposable`. NextUnit handles
+disposal automatically after each test.
 
 ## Best Practices
 
 1. **Use `[NotInParallel]` consistently** - All tests sharing the same `WebApplicationFactory` constraint key run serially
 2. **Mock external dependencies** - Replace services that make network calls or access databases
 3. **Use scopes for scoped services** - Create a scope when resolving scoped services
-4. **Keep tests isolated** - Each test class gets its own factory instance
+4. **Keep tests isolated** - Each test instance gets its own lazy factory
 
 ## Sample Project
 

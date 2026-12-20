@@ -102,7 +102,9 @@ After:
 ```
 
 The `NextUnit` package brings the runtime, the source generator, the analyzers, the
-Microsoft.Testing.Platform integration, and TRX reporting. You do not add `OutputType`, a
+Microsoft.Testing.Platform integration, and the TRX reporter. Check
+[TRX compatibility](CI_CD_INTEGRATION.md#trx-reports) before enabling reports.
+You do not add `OutputType`, a
 `Program.cs`, or a separate analyzer reference.
 
 To run a whole repository with `dotnet test` on the .NET 10 SDK, select Microsoft.Testing.Platform in
@@ -221,7 +223,8 @@ public class OrderTests
 ```
 
 `LifecycleScope` has four values you will use: `Test`, `Class`, `Assembly`, and `Session`. Session
-scope is the outermost: it wraps the whole run under Microsoft.Testing.Platform.
+scope is the outermost: it wraps one Microsoft.Testing.Platform session.
+A solution can start several test hosts.
 
 `[SetUpFixture]` is the one mapping that loses precision. NUnit scopes it to the namespace it is
 declared in and that namespace's descendants, and NextUnit has no namespace scope, so an
@@ -647,7 +650,7 @@ each option may be repeated:
 ```bash
 dotnet run -- --category Integration
 dotnet run -- --exclude-tag Slow
-dotnet run -- --test-name "*Database*"
+dotnet run -- --test-name "Reads*"
 dotnet run -- --test-name-regex "Reads.*Rows"
 dotnet run -- --explicit
 ```
@@ -655,8 +658,14 @@ dotnet run -- --explicit
 Every option has an environment variable, which is what a CI job usually sets once:
 `NEXTUNIT_INCLUDE_CATEGORIES`, `NEXTUNIT_EXCLUDE_CATEGORIES`, `NEXTUNIT_INCLUDE_TAGS`,
 `NEXTUNIT_EXCLUDE_TAGS`, `NEXTUNIT_TEST_NAME`, `NEXTUNIT_TEST_NAME_REGEX`, and
-`NEXTUNIT_INCLUDE_EXPLICIT`. The comma-separated environment values are the ambient default, and a
-command-line option overrides them for a single run.
+`NEXTUNIT_INCLUDE_EXPLICIT`. Use comma-separated values for lists. A CLI filter replaces the environment
+value for that option alone. Include filters combine with OR. Exclusions take precedence.
+
+`--test-name` matches the display name, normally the method name. In the example above,
+`--test-name "Reads*"` selects `ReadsRows`, unless another include filter is active.
+With `NEXTUNIT_INCLUDE_CATEGORIES=Integration` it selects both tests. Unset that variable
+before selecting only by name. Likewise, `--category Integration --tag Slow` selects both tests,
+while `--tag Slow` alone selects only `ReadsRows`.
 
 Skipping and explicit selection:
 
@@ -768,9 +777,10 @@ public class PipelineTests
 }
 ```
 
-Higher `[ExecutionPriority]` values run first, which is the reverse of NUnit's `[Order]`. Priority
-only orders tests at the same dependency level; `[DependsOn]` is the hard constraint, and it takes
-`ProceedOnFailure` when a dependent should still run after its prerequisite fails.
+Higher `[ExecutionPriority]` values are scheduled first within a batch. This reverses NUnit’s `[Order]`.
+Tests at the same dependency level can run in separate batches or overlap. Use `[DependsOn]`
+when a prerequisite must finish first and set `ProceedOnFailure` if the dependent should
+still run after a failure.
 
 ## Retry, repeat, timeout, and culture
 
