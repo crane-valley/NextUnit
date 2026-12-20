@@ -1,10 +1,7 @@
-using System.IO.Compression;
-
 namespace NextUnit.ReleaseVerify.Tests;
 
 /// <summary>
-/// Pins the exit codes the release workflow reads: 1 is a package that failed the check, 2 is a bad
-/// invocation.
+/// Pins the release workflow exit codes for success (0), verification failure (1) and usage errors (2).
 /// </summary>
 /// <remarks>
 /// The workflow only needs non-zero to fail the release, so these cases matter for what an operator
@@ -57,14 +54,16 @@ public sealed class ProgramExitCodeTests
         Assert.Equal(2, Program.Main(["verify-repository-signature", "--package", "first.nupkg"]));
     }
 
-    [Fact]
-    public void AnUnsignedPackageIsAVerificationFailure()
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void PublishedSignatureSucceedsAndUnsignedPackageFails(bool signed, int expectedExitCode)
     {
-        string package = CreateUnsignedPackage();
+        string package = PackageFixture.CreatePackage(signed ? PackageFixture.ReadPublishedSignature() : null);
         try
         {
             Assert.Equal(
-                1,
+                expectedExitCode,
                 Program.Main([
                     "verify-repository-signature",
                     "--package", package,
@@ -94,17 +93,5 @@ public sealed class ProgramExitCodeTests
         {
             File.Delete(package);
         }
-    }
-
-    private static string CreateUnsignedPackage()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"nextunit-release-verify-{Guid.NewGuid():N}.nupkg");
-        using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
-        {
-            using Stream nuspec = archive.CreateEntry("NextUnit.nuspec").Open();
-            nuspec.Write("<package />"u8);
-        }
-
-        return path;
     }
 }

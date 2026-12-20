@@ -19,7 +19,7 @@ public sealed class FrameworkDiscoveryTests
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public async Task UidSelection_IsExactAndScopedToOneRequestAsync()
     {
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var session = new SessionUid("selection");
         var all = new RecordingMessageBus();
         await framework.DiscoverAsync(session, all, CancellationToken.None);
@@ -47,7 +47,7 @@ public sealed class FrameworkDiscoveryTests
     {
         // The registry belongs to this test assembly, so the nodes under assertion are the ones a
         // real --list-tests run over this project would produce.
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var messageBus = new RecordingMessageBus();
 
         await framework.DiscoverAsync(new SessionUid("discovery-test"), messageBus, CancellationToken.None);
@@ -66,7 +66,7 @@ public sealed class FrameworkDiscoveryTests
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public async Task Discovery_PublishesEveryNodeUnderTheGivenSessionAsync()
     {
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var messageBus = new RecordingMessageBus();
         var sessionUid = new SessionUid("session-under-test");
 

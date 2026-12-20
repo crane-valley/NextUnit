@@ -14,8 +14,7 @@ public abstract class InheritedLifecycleBase
     protected List<string> Steps { get; } = new();
 
     /// <summary>
-    /// Set by the base hook and cleared by an override that opts out, which is the escape hatch a
-    /// suite reaches for when an inherited setup must not run for one derived class.
+    /// Records whether the non-virtual base setup ran for this instance.
     /// </summary>
     protected bool BaseSetupRan { get; private set; }
 
@@ -37,6 +36,10 @@ public abstract class InheritedLifecycleBase
 
 public class InheritedLifecycleTests : InheritedLifecycleBase
 {
+    private int _derivedSetupCount;
+
+    public override void CountableSetup() => _derivedSetupCount++;
+
     [Before(LifecycleScope.Test)]
     public void DerivedBefore() => Steps.Add("derived-before");
 
@@ -50,9 +53,8 @@ public class InheritedLifecycleTests : InheritedLifecycleBase
     [Test]
     public void OverriddenHook_RunsOnceAtTheMostDerivedOverride()
     {
-        // The base declaration is the one the registry emits, and it dispatches virtually, so an
-        // override neither doubles the hook nor loses it.
-        Assert.Equal(1, SetupCount);
+        Assert.Equal(1, _derivedSetupCount);
+        Assert.Equal(0, SetupCount);
     }
 }
 

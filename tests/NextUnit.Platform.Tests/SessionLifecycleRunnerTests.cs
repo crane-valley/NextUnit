@@ -573,8 +573,7 @@ public sealed class SessionLifecycleRunnerTests
         // A filter matching nothing is what makes the placement of the check observable: with no test
         // case left, the session is created without ever reaching session setup, so a check that lived
         // only in setup would let this second session open and fail at its close instead.
-        using var filter = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME", "nextunit.no.such.test");
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework(namePattern: "nextunit.no.such.test");
 
         // Asserted rather than assumed: if this filter ever stopped emptying the list, the test would
         // still pass while covering the ordinary path instead of the one under test.

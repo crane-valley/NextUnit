@@ -19,14 +19,14 @@ public sealed class RepositorySignatureVerifierTests
     [Fact]
     public void PublishedSignatureNamesTheNuGetOrgServiceIndex()
     {
-        RepositorySignatureVerifier.VerifySignatureBlob(ReadPublishedSignature(), NuGetServiceIndex);
+        RepositorySignatureVerifier.VerifySignatureBlob(PackageFixture.ReadPublishedSignature(), NuGetServiceIndex);
     }
 
     [Fact]
     public void PublishedSignatureIsRejectedForAnotherServiceIndex()
     {
         ReleaseVerifyException exception = Assert.Throws<ReleaseVerifyException>(
-            () => RepositorySignatureVerifier.VerifySignatureBlob(ReadPublishedSignature(), OtherServiceIndex));
+            () => RepositorySignatureVerifier.VerifySignatureBlob(PackageFixture.ReadPublishedSignature(), OtherServiceIndex));
 
         Assert.Contains(NuGetServiceIndex, exception.Message);
         Assert.Contains(OtherServiceIndex, exception.Message);
@@ -35,7 +35,7 @@ public sealed class RepositorySignatureVerifierTests
     [Fact]
     public void PackageCarryingThePublishedSignaturePasses()
     {
-        string package = CreatePackage(ReadPublishedSignature());
+        string package = PackageFixture.CreatePackage(PackageFixture.ReadPublishedSignature());
         try
         {
             RepositorySignatureVerifier.Verify(package, NuGetServiceIndex);
@@ -49,7 +49,7 @@ public sealed class RepositorySignatureVerifierTests
     [Fact]
     public void PackageWithoutASignatureEntryFails()
     {
-        string package = CreatePackage(signatureBlob: null);
+        string package = PackageFixture.CreatePackage(signatureBlob: null);
         try
         {
             ReleaseVerifyException exception = Assert.Throws<ReleaseVerifyException>(
@@ -184,12 +184,6 @@ public sealed class RepositorySignatureVerifierTests
         Assert.Contains("2 repository countersignatures", exception.Message);
     }
 
-    private static byte[] ReadPublishedSignature()
-    {
-        return File.ReadAllBytes(
-            Path.Combine(AppContext.BaseDirectory, "Fixtures", "nextunit.3.0.0.signature.p7s"));
-    }
-
     /// <summary>
     /// Builds a package that opens cleanly but whose signature entry cannot be read.
     /// </summary>
@@ -222,26 +216,6 @@ public sealed class RepositorySignatureVerifierTests
         // on what the compressor happened to emit for this input on this runtime.
         bytes[payloadStart] |= 0b0000_0110;
         File.WriteAllBytes(path, bytes);
-        return path;
-    }
-
-    private static string CreatePackage(byte[]? signatureBlob)
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"nextunit-release-verify-{Guid.NewGuid():N}.nupkg");
-        using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
-        {
-            using (Stream nuspec = archive.CreateEntry("NextUnit.nuspec").Open())
-            {
-                nuspec.Write("<package />"u8);
-            }
-
-            if (signatureBlob is not null)
-            {
-                using Stream signature = archive.CreateEntry(RepositorySignatureVerifier.SignatureEntryName).Open();
-                signature.Write(signatureBlob);
-            }
-        }
-
         return path;
     }
 }

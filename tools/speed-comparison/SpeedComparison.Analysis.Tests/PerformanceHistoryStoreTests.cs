@@ -171,13 +171,4 @@ public class PerformanceHistoryStoreTests
         SyntheticRuns.Samples(seed: index + 1),
         runId: $"run-{index}",
         generatedAtUtc: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddDays(index));
-
-    private sealed class TemporaryDirectory : IDisposable
-    {
-        private readonly string _root = Directory.CreateTempSubdirectory("nextunit-history-").FullName;
-
-        public string Resolve(string name) => Path.Join(_root, name);
-
-        public void Dispose() => Directory.Delete(_root, recursive: true);
-    }
 }

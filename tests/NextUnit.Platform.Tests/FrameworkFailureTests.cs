@@ -37,7 +37,7 @@ public sealed class FrameworkFailureTests
             }), Case("Error", () => throw new InvalidOperationException("bad input"))]
         });
         var capabilities = new NextUnitFrameworkCapabilities();
-        using var framework = new NextUnitFramework(capabilities, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework(capabilities);
         var trx = Assert.Single(capabilities.Capabilities.OfType<ITrxReportCapability>());
         Assert.True(trx.IsSupported);
         var discovery = new RecordingMessageBus();
@@ -106,7 +106,7 @@ public sealed class FrameworkFailureTests
             GlobalAfterSessionMethods = [(_, _) => { closed++; return Task.CompletedTask; }]
         };
         using var scope = new RegistryScope(registry);
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var filter = new TestNodeUidListFilter([new TestNodeUid("First")]);
         Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
         var bus = new RecordingMessageBus();
@@ -148,7 +148,7 @@ public sealed class FrameworkFailureTests
             GlobalAfterSessionMethods = [(_, _) => { cleanup.Add("session"); return Task.CompletedTask; }]
         };
         using var scope = new RegistryScope(registry);
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
         var bus = new RecordingMessageBus();
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
@@ -172,7 +172,7 @@ public sealed class FrameworkFailureTests
             GlobalBeforeAssemblyMethods = [static (_, _) => throw new InvalidOperationException("assembly failed")]
         };
         using var scope = new RegistryScope(registry);
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
         var bus = new RecordingMessageBus();
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
@@ -200,7 +200,7 @@ public sealed class FrameworkFailureTests
             GlobalAfterSessionMethods = [static (_, _) => throw new InvalidOperationException("unpaired teardown")]
         };
         using var scope = new RegistryScope(registry);
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var result = await framework.CreateTestSessionAsync(CancellationToken.None);
         Assert.False(result.IsSuccess);
         Assert.Contains("enumeration failed", result.ErrorMessage!);
@@ -234,7 +234,7 @@ public sealed class FrameworkFailureTests
             Assert.True(false);
         });
         using var scope = new RegistryScope(new Registry { TestCases = [test] });
-        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
         var bus = new RecordingMessageBus();
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
         var properties = Assert.Single(bus.TestNodeUpdates).TestNode.Properties;

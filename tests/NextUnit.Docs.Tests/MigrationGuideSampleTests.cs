@@ -9,7 +9,7 @@ using NextUnit.Generator;
 namespace NextUnit.Docs.Tests;
 
 /// <summary>
-/// Compiles every NextUnit code sample in the migration guides.
+/// Compiles the NextUnit migration guide samples and standalone documentation examples.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -91,6 +91,11 @@ public class MigrationGuideSampleTests
                 OutputKind.ConsoleApplication,
                 nullableContextOptions: NullableContextOptions.Enable));
 
+        await VerifySamplesAsync(compilation, _sampleUsings.Length + 3, cancellationToken);
+    }
+
+    private static async Task VerifySamplesAsync(CSharpCompilation compilation, int prefixLines, CancellationToken cancellationToken)
+    {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new NextUnitGenerator().AsSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(
             compilation,
@@ -114,13 +119,13 @@ public class MigrationGuideSampleTests
             generated.GetDiagnostics(cancellationToken)
                 .AddRange(driverDiagnostics)
                 .AddRange(analyzerDiagnostics)
-                .Where(IsFailure)
-                .Select(Describe))
+                .Where(diagnostic => IsFailure(diagnostic) || diagnostic.Id == "CS4014")
+                .Select(diagnostic => Describe(diagnostic, prefixLines)))
             .ToArray();
 
         Xunit.Assert.True(
             failures.Length == 0,
-            $"Migration guide samples failed to compile:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+            $"Documentation samples failed to compile:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
     }
 
     [Theory]
@@ -130,19 +135,17 @@ public class MigrationGuideSampleTests
     [InlineData("GETTING_STARTED.md", "ExceptionTests", true)]
     [InlineData("GETTING_STARTED.md", "AttemptTests", true)]
     [InlineData("BEST_PRACTICES.md", "FileSystemTests", true)]
-    public void StandaloneExampleCompiles(string guide, string className, bool implicitUsings)
+    public async Task StandaloneExampleCompilesAsync(string guide, string className, bool implicitUsings)
     {
         var block = Xunit.Assert.Single(LoadBlocks(guide), sample =>
             sample.Language == "csharp" && sample.Code.Contains($"public class {className}", StringComparison.Ordinal));
         var imports = implicitUsings ? string.Join('\n', _sampleUsings) + "\n" : string.Empty;
         var tree = CSharpSyntaxTree.ParseText(
-            imports + block.Code, path: block.Location, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+            imports + block.Code, path: SamplePath(block), cancellationToken: Xunit.TestContext.Current.CancellationToken);
         var compilation = CSharpCompilation.Create(
             "StandaloneSample", [tree], _references.Value,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var diagnostics = compilation.GetDiagnostics(Xunit.TestContext.Current.CancellationToken);
-        Xunit.Assert.DoesNotContain(diagnostics, diagnostic =>
-            diagnostic.Severity == DiagnosticSeverity.Error || diagnostic.Id == "CS4014");
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        await VerifySamplesAsync(compilation, implicitUsings ? _sampleUsings.Length : 0, Xunit.TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -244,7 +247,7 @@ public class MigrationGuideSampleTests
             cancellationToken: cancellationToken);
     }
 
-    private static string Describe(Diagnostic diagnostic)
+    private static string Describe(Diagnostic diagnostic, int prefixLines)
     {
         var span = diagnostic.Location.GetLineSpan();
         var sample = ParseSamplePath(span.Path);
@@ -255,7 +258,6 @@ public class MigrationGuideSampleTests
         }
 
         // Map the position back to the document so the failure names a line the author can open.
-        var prefixLines = $"{string.Join('\n', _sampleUsings)}\n\nnamespace x\n{{\n".Count(character => character == '\n');
         var documentLine = sample.Value.FenceLine + 1 + (span.StartLinePosition.Line - prefixLines);
 
         return $"{sample.Value.DocumentName} line {documentLine}: {diagnostic.Id}: {diagnostic.GetMessage()}";
