@@ -365,7 +365,7 @@ jobs:
     name: Publish to NuGet.org
     needs: [build, smoke]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     environment: release
     permissions:
       # Deliberately the ONLY permission granted anywhere in this workflow: the
@@ -491,6 +491,7 @@ jobs:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Publish to NuGet.org
+        timeout-minutes: 55
         shell: bash
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
@@ -506,13 +507,13 @@ jobs:
             NextUnit
             NextUnit.Templates
           )
-          # Server acceptance precedes indexing. Check the exact dependency payloads
-          # before publishing the packages that make them the default install.
+          # Share the indexing budget across dependencies so a slow first package
+          # can use spare time without exhausting the one-hour publishing credential.
+          download_deadline=$((SECONDS + 45 * 60))
           wait_for_download() {
             local id=${1,,} version=${PACKAGE_VERSION,,} status
             local url="$NUGET_FLATCONTAINER_BASE/$id/$version/$id.$version.nupkg"
-            local deadline=$((SECONDS + 600))
-            while (( SECONDS < deadline )); do
+            while (( SECONDS < download_deadline )); do
               status=$(curl --silent --show-error --location --max-time 30 --output /dev/null --write-out '%{http_code}' "$url") || status=000
               case "$status" in
                 200) echo "DOWNLOADABLE: $1 $PACKAGE_VERSION"; return 0 ;;

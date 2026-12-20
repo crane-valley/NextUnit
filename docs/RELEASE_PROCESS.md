@@ -347,8 +347,10 @@ nuget.org publishing credential.
    It re-verifies the manifest and rejects any existing version, including unlisted versions.
    Core and Generator go first. The job waits for Core to be downloadable before pushing Platform,
    TestAdapter and AspNetCore, waits for Platform before pushing NextUnit, and waits for NextUnit
-   before pushing Templates. Each dependency has a ten-minute polling budget. A timeout stops
-   publication and requires the partial publish runbook. The four symbol packages go last.
+   before pushing Templates. The four symbol packages go last. The three download checks share
+   a deadline 45 minutes after the push step starts. The step stops after 55 minutes to stay inside
+   the [one-hour credential lifetime](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing).
+   Indexing can outlast that budget. A timeout stops publication and requires the partial publish runbook.
 4. `verify-published` - checks exact downloads and the NuGet registration `listed` flag separately.
    Once all seven packages are downloadable and listed, it checks each package's repository
    signature and nuspec metadata and runs the consumer smokes against nuget.org from an empty cache. No

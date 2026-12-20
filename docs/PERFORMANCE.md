@@ -128,7 +128,8 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 Start each Bash block at the repository root. Metric revision 3 checks the shared computation
 results so optimized builds retain the workload. The historical tables above predate that change.
 The sample-suite measurement now runs the built executable directly and validates all 410 tests
-including platform-specific skips. Keep earlier `dotnet run` timings separate.
+including platform-specific skips. The engine microbenchmark also counts each reported outcome.
+Keep earlier `dotnet run` timings and engine timings without outcome tracking separate.
 
 ```bash
 dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --round-robin 21

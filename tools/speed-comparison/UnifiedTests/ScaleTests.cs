@@ -33,7 +33,7 @@ public class ScaleTests
         long sum = 0;
         for (int i = 0; i < iterations; i++)
         {
-            sum += i * i;
+            sum += (long)i * i;
         }
         if (sum != (long)iterations * (iterations - 1) * (2 * iterations - 1) / 6)
         {

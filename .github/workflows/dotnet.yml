@@ -84,6 +84,9 @@ jobs:
     - name: Run full solution tests
       run: dotnet test --solution NextUnit.slnx --configuration Release --no-restore
 
+    - name: Verify the full sample workload used by Nightly
+      run: dotnet run -c Release --no-restore --project benchmarks/NextUnit.Benchmarks -- --sample-suite jit
+
   # Job 3: Code quality checks (lightweight, no build needed)
   code-quality:
     name: Code Quality

@@ -255,7 +255,10 @@ jobs:
           # A flat-container index includes unlisted versions. Fetch the exact
           # payload and check its SemVer 2 registration independently.
           query() {
-            status=$(curl --compressed --silent --show-error --location --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 --write-out '%{http_code}' --output "$2" "$1")
+            status=$(curl --compressed --silent --show-error --location --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 --write-out '%{http_code}' --output "$2" "$1") || {
+              echo "::error::Network error querying $1"
+              exit 1
+            }
             case "$status" in
               200|404) ;;
               *) echo "::error::Query for $1 returned HTTP $status"; exit 1 ;;
@@ -290,7 +293,8 @@ jobs:
             done
             incomplete=$(( ${#missing[@]} + ${#pending[@]} + ${#unlisted[@]} ))
             echo "Attempt $attempt/$attempts: unavailable [${missing[*]}], registration pending [${pending[*]}], unlisted [${unlisted[*]}]"
-            if [ "$incomplete" -eq 0 ]; then
+            # A registration explicitly marked unlisted is conclusive for this inventory.
+            if (( ${#missing[@]} + ${#pending[@]} == 0 )); then
               break
             fi
             if [ "$attempt" -lt "$attempts" ]; then
@@ -325,7 +329,7 @@ jobs:
           fi
           echo "complete=false" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH_RESULT" = success ]; then
-            echo "::error::publish succeeded but the package inventory is incomplete after the polling budget"
+            echo "::error::publish succeeded but verification failed. Unavailable [${missing[*]}], registration pending [${pending[*]}], unlisted [${unlisted[*]}]"
             exit 1
           fi
           echo "Publish did not succeed ($PUBLISH_RESULT); stopping after the inventory report."
