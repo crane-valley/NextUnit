@@ -10,8 +10,10 @@ public class AsyncTests
     {
         var result = await ComputeAsync(10);
         var text = await ProcessTextAsync("hello");
-        // Simulate realistic async work - benchmark measures overhead
-        _ = result + text.Length;
+        if (result != 100 || text != "HELLO")
+        {
+            throw new InvalidOperationException("Unexpected async results.");
+        }
     }
 
     [Test]
@@ -23,8 +25,10 @@ public class AsyncTests
 
         var results = await Task.WhenAll(tasks);
         var sum = results.Sum();
-        // Simulate data processing - benchmark measures parallel overhead
-        _ = sum / results.Length;
+        if (sum != 285)
+        {
+            throw new InvalidOperationException("Incorrect async sum.");
+        }
     }
 
     [Test]
@@ -35,10 +39,12 @@ public class AsyncTests
 
         await Task.WhenAll(task1, task2);
 
-        // Simulate result combination - benchmark measures async coordination
         var result1 = await task1;
         var result2 = await task2;
-        _ = result1 + result2.Length;
+        if (result1 != 25 || result2 != "WORLD")
+        {
+            throw new InvalidOperationException("Incorrect combined results.");
+        }
     }
 
     private async Task<int> ComputeAsync(int value)
@@ -50,6 +56,6 @@ public class AsyncTests
     private async Task<string> ProcessTextAsync(string text)
     {
         await Task.Delay(1);
-        return text.ToUpper();
+        return text.ToUpperInvariant();
     }
 }

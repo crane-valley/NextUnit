@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
+using BenchmarkSupport;
 
 namespace Tests.Benchmark;
 
@@ -34,11 +35,6 @@ public class RuntimeBenchmarks : BenchmarkBase
         _msTestPath = GetExecutablePath("MSTEST", exeName);
         _xUnitPath = GetExecutablePath("XUNIT", exeName);
 
-        var aotExeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "UnifiedTests.exe" : "UnifiedTests";
-        var rid = GetRuntimeIdentifier();
-        _nextUnitAotPath = GetAotExecutablePath("NEXTUNIT", rid, aotExeName);
-        _tUnitAotPath = GetAotExecutablePath("TUNIT", rid, aotExeName);
-
         // Incremental builds prevent stale binaries from being measured after package or source changes.
         await BuildExecutableAsync("NEXTUNIT", _nextUnitPath);
         await BuildExecutableAsync("TUNIT", _tUnitPath);
@@ -46,37 +42,33 @@ public class RuntimeBenchmarks : BenchmarkBase
         await BuildExecutableAsync("MSTEST", _msTestPath);
         await BuildExecutableAsync("XUNIT", _xUnitPath);
 
-        await VerifyTestCountAsync("NextUnit", _nextUnitPath);
-        await VerifyTestCountAsync("TUnit", _tUnitPath);
-        await VerifyTestCountAsync("NUnit", _nunitPath);
-        await VerifyTestCountAsync("MSTest", _msTestPath);
-        await VerifyTestCountAsync("xUnit", _xUnitPath);
+        await RunTestProcessAsync(_nextUnitPath);
+        await RunTestProcessAsync(_tUnitPath);
+        await RunTestProcessAsync(_nunitPath);
+        await RunTestProcessAsync(_msTestPath);
+        await RunTestProcessAsync(_xUnitPath);
 
-        var autoBuildAot = string.Equals(
-            Environment.GetEnvironmentVariable("AUTOBUILD_AOT"),
-            "true",
-            StringComparison.OrdinalIgnoreCase);
-        foreach (var (framework, displayName, executablePath) in new[]
+        if (!IncludeAot)
         {
-            ("NEXTUNIT", "NextUnit (AOT)", _nextUnitAotPath),
-            ("TUNIT", "TUnit (AOT)", _tUnitAotPath)
+            return;
+        }
+
+        var rid = GetRuntimeIdentifier();
+        _nextUnitAotPath = GetAotExecutablePath("NEXTUNIT", rid, exeName);
+        _tUnitAotPath = GetAotExecutablePath("TUNIT", rid, exeName);
+        foreach (var (framework, executablePath) in new[]
+        {
+            ("NEXTUNIT", _nextUnitAotPath),
+            ("TUNIT", _tUnitAotPath)
         })
         {
-            if (!File.Exists(executablePath) && autoBuildAot)
-            {
-                await TryBuildAotAsync(framework, executablePath, rid);
-            }
-
-            if (File.Exists(executablePath))
-            {
-                await VerifyTestCountAsync(displayName, executablePath);
-                continue;
-            }
-
-            Console.WriteLine($"{displayName} executable not found at {executablePath}.");
-            Console.WriteLine("Set AUTOBUILD_AOT=true or publish it with -p:Aot=true to include this benchmark.");
+            await BuildAotAsync(framework, executablePath, rid);
+            await RunTestProcessAsync(executablePath);
         }
     }
+
+    internal static bool IncludeAot => string.Equals(
+        Environment.GetEnvironmentVariable("AUTOBUILD_AOT"), "true", StringComparison.OrdinalIgnoreCase);
 
     private string GetRuntimeIdentifier()
     {
@@ -173,7 +165,7 @@ public class RuntimeBenchmarks : BenchmarkBase
         }
     }
 
-    private static async Task TryBuildAotAsync(string framework, string executablePath, string rid)
+    private static async Task BuildAotAsync(string framework, string executablePath, string rid)
     {
         Console.WriteLine($"Building {framework} Native AOT executable...");
 
@@ -191,11 +183,11 @@ public class RuntimeBenchmarks : BenchmarkBase
             "quiet");
         if (exitCode != 0)
         {
-            Console.WriteLine($"Warning: {framework} AOT publish failed with exit code {exitCode}.");
+            throw new InvalidOperationException($"{framework} AOT publish failed with exit code {exitCode}.");
         }
         else if (!File.Exists(executablePath))
         {
-            Console.WriteLine($"Warning: {framework} AOT executable not found at {executablePath} after publish.");
+            throw new InvalidOperationException($"{framework} AOT executable not found at {executablePath} after publish.");
         }
     }
 
@@ -226,19 +218,7 @@ public class RuntimeBenchmarks : BenchmarkBase
         return process.ExitCode;
     }
 
-    private static async Task VerifyTestCountAsync(string framework, string executablePath)
-    {
-        var result = await RunTestProcessAsync(executablePath, captureOutput: true);
-        if (!result.Output.Contains("total: 127", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException(
-                $"{framework} did not report the expected 127 tests. Output:{Environment.NewLine}{result.Output}");
-        }
-    }
-
-    private static async Task<(int ExitCode, string Output)> RunTestProcessAsync(
-        string executablePath,
-        bool captureOutput = false)
+    private static async Task RunTestProcessAsync(string executablePath)
     {
         var startInfo = new System.Diagnostics.ProcessStartInfo(executablePath)
         {
@@ -249,10 +229,7 @@ public class RuntimeBenchmarks : BenchmarkBase
         };
         startInfo.ArgumentList.Add("--no-progress");
         startInfo.ArgumentList.Add("--no-ansi");
-        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
-        startInfo.Environment["TESTINGPLATFORM_UI_LANGUAGE"] = "en-us";
-        startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
-        startInfo.Environment["TUNIT_DISABLE_HTML_REPORTER"] = "true";
+        TestRunSummary.Configure(startInfo);
 
         using var process = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Failed to start {executablePath}.");
@@ -260,25 +237,21 @@ public class RuntimeBenchmarks : BenchmarkBase
         var standardError = process.StandardError.ReadToEndAsync();
 
         await process.WaitForExitAsync();
-        var output = (await standardOutput) + (await standardError);
+        var output = await standardOutput;
+        var error = await standardError;
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Test process exited with code {process.ExitCode}: {executablePath}{Environment.NewLine}{output}");
+                $"Test process exited with code {process.ExitCode}: {executablePath}{Environment.NewLine}{output}{error}");
         }
 
-        return (process.ExitCode, captureOutput ? output : string.Empty);
+        TestRunSummary.Verify(output, 127);
     }
 
     [Benchmark]
     [BenchmarkCategory("Runtime", "AOT")]
     public async Task NextUnitAOTAsync()
     {
-        if (!File.Exists(_nextUnitAotPath))
-        {
-            throw new InvalidOperationException($"AOT executable not found at {_nextUnitAotPath}. Set AUTOBUILD_AOT=true or build manually to include this benchmark.");
-        }
-
         await RunTestProcessAsync(_nextUnitAotPath);
     }
 
@@ -286,11 +259,6 @@ public class RuntimeBenchmarks : BenchmarkBase
     [BenchmarkCategory("Runtime", "AOT")]
     public async Task TUnitAOTAsync()
     {
-        if (!File.Exists(_tUnitAotPath))
-        {
-            throw new InvalidOperationException($"AOT executable not found at {_tUnitAotPath}. Set AUTOBUILD_AOT=true or build manually to include this benchmark.");
-        }
-
         await RunTestProcessAsync(_tUnitAotPath);
     }
 

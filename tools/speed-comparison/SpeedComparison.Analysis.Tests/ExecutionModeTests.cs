@@ -51,9 +51,8 @@ public class ExecutionModeTests
         var history = History();
         var partial = Samples(subjectFactor: 1.25);
         partial["TUnit (AOT)"] = partial["TUnit (AOT)"][..^1];
-        var result = RegressionGate.Evaluate(SyntheticRuns.Result(partial), history, GateSeries.Baseline);
-        Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
-        Assert.Equal(RegressionVerdict.Stable, result.Assessments.Single(x => x.Framework == "NextUnit").Verdict);
+        Assert.Throws<ArgumentException>(() =>
+            RegressionGate.Evaluate(SyntheticRuns.Result(partial), history, GateSeries.Baseline));
 
         history.Add(SyntheticRuns.Record(partial, "short", DateTimeOffset.UnixEpoch.AddDays(11), RegressionVerdict.Suspected));
         var next = RegressionGate.Evaluate(Current(subjectFactor: 1.25), history, GateSeries.Baseline);
@@ -114,19 +113,14 @@ public class ExecutionModeTests
     }
 
     [Test]
-    public void InvalidAotReference_DoesNotPoisonManagedAssessment()
+    public void InvalidCurrentSample_IsRejectedBeforeRecording()
     {
         foreach (var invalid in new[] { 0.0, double.NaN, double.PositiveInfinity })
         {
             var samples = Samples();
             samples["TUnit (AOT)"][0] = invalid;
-            var result = RegressionGate.Evaluate(SyntheticRuns.Result(samples), History(), GateSeries.Baseline);
-            Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
-            Assert.Equal(RegressionVerdict.Stable, result.Assessments.Single(x => x.Framework == "NextUnit").Verdict);
-            var report = RegressionReport.Render(result);
-            Assert.Contains("some participants have insufficient evidence", report);
-            Assert.Contains("| NextUnit (AOT) | - | - | - | - | - | No valid samples |", report);
-            Assert.False(report.Contains("Baseline warming up", StringComparison.Ordinal));
+            Assert.Throws<ArgumentException>(() =>
+                RegressionGate.Evaluate(SyntheticRuns.Result(samples), History(), GateSeries.Baseline));
         }
     }
 
@@ -138,29 +132,19 @@ public class ExecutionModeTests
         Assert.Equal(0, result.BaselineRunCount);
         Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
         Assert.False(result.HasConfirmedRegression);
-        Assert.Equal(RegressionVerdict.Suspected, result.CrossModeAssessments.Single(x => x.Framework == "NextUnit (AOT)").Verdict);
-        Assert.Contains("Cross-mode movement warrants investigation", RegressionReport.Render(result));
-        Assert.True(result.CrossModeAssessments.All(x => x.PreviousVerdict == RegressionVerdict.NotEvaluated));
-        Assert.Contains("NextUnit (AOT): 10", RegressionReport.Render(result));
+        Assert.True(result.CrossModeAssessments.All(x => x.BaselineRunCount == 0));
     }
 
     [Test]
-    public void ReferenceVersionChanges_AreVisibleDuringPrimaryWarmup()
+    public void PreviousWorkload_DoesNotFeedTheDiagnosticOrVersionChanges()
     {
-        var history = History().Select(x => x with { MetricRevision = 1 }).ToArray();
+        var history = History().Select(x => x with { MetricRevision = 2 }).ToArray();
         var current = Current();
-        current = current with { Summaries = [.. current.Summaries.Select(s => s.Framework == "TUnit (AOT)" ? s with { Version = "2.0.0" } : s)] };
+        current = current with { Summaries = [.. current.Summaries.Select(s => s with { Version = "2.0.0" })] };
         var result = RegressionGate.Evaluate(current, history, GateSeries.Baseline);
         Assert.Equal(0, result.BaselineRunCount);
-        Assert.Contains("TUnit (AOT) 1.0.0 -> 2.0.0", RegressionReport.Render(result));
-    }
-
-    [Test]
-    public void UnrelatedMetricRevisions_DoNotFeedTheDiagnostic()
-    {
-        var history = History().Select(x => x with { MetricRevision = 99 }).ToArray();
-        var result = RegressionGate.Evaluate(Current(subjectFactor: 1.25), history, GateSeries.Baseline);
-        Assert.Equal(RegressionVerdict.InsufficientBaseline, result.CrossModeAssessments.Single(x => x.Framework == "NextUnit (AOT)").Verdict);
+        Assert.True(result.CrossModeAssessments.All(x => x.BaselineRunCount == 0));
+        Assert.Equal(0, result.ReferenceVersionChanges.Count);
     }
 
     [Test]

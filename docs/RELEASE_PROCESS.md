@@ -344,9 +344,13 @@ nuget.org publishing credential.
    permission.
 3. `publish` - the only job that can mint an OIDC token, and the only one that never runs repository or
    package code: no checkout, no `setup-dotnet`, only a SHA-pinned artifact download and `NuGet/login`.
-   It re-verifies the manifest, hard-fails if any of the seven package IDs already lists this version,
-   then pushes all seven primary packages followed by the four symbol packages.
-4. `verify-published` - polls nuget.org for the published set, then checks each package's repository
+   It re-verifies the manifest and rejects any existing version, including unlisted versions.
+   Core and Generator go first. The job waits for Core to be downloadable before pushing Platform,
+   TestAdapter and AspNetCore, waits for Platform before pushing NextUnit, and waits for NextUnit
+   before pushing Templates. Each dependency has a ten-minute polling budget. A timeout stops
+   publication and requires the partial publish runbook. The four symbol packages go last.
+4. `verify-published` - checks exact downloads and the NuGet registration `listed` flag separately.
+   Once all seven packages are downloadable and listed, it checks each package's repository
    signature and nuspec metadata and runs the consumer smokes against nuget.org from an empty cache. No
    OIDC permission. Its body lives in `.github/workflows/verify-published.yml`, which `release.yml`
    calls; that workflow also takes a manual dispatch, so the checks can be run again on their own. See
@@ -548,7 +552,7 @@ keep the release and fix symbols forward in the next one.
 
 Wait out asynchronous validation, which takes about an hour. Indexing is usually under 15 minutes but
 can take considerably longer. Then inspect the version in the nuget.org owner UI, which shows
-validating and unlisted packages that the public index does not.
+validation status and listing decisions. Exact-version downloads can still succeed for unlisted packages.
 
 Use the logs from every attempt (GitHub keeps per-attempt logs) and the job outcomes as hints for where
 to look, and for nothing more than that.

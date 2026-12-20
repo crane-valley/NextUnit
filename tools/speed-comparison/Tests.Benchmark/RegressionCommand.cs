@@ -14,18 +14,18 @@ internal static class RegressionCommand
 
     /// <summary>
     /// Compares the run in the result file against the rolling history and writes the report, the verdict,
-    /// and the record the history would receive. Returns a non-zero exit code only for a confirmed
-    /// regression, so a single flagged run reports without failing anything.
+    /// and the record the history would receive. Invalid input and confirmed regressions fail the command.
     /// </summary>
     public static async Task<int> AnalyzeAsync(string[] args)
     {
+        var options = ParseOptions(args, HistoryOption, RecordOption, ResultOption, ReportOption, SeriesOption);
         var repositoryRoot = RoundRobinComparison.FindRepositoryRoot();
         var resultsDirectory = Path.Join(repositoryRoot, "tools", "speed-comparison", "results");
-        var resultPath = OptionValue(args, ResultOption) ?? Path.Join(resultsDirectory, "runtime-comparison.json");
-        var historyPath = OptionValue(args, HistoryOption);
-        var recordPath = OptionValue(args, RecordOption) ?? Path.Join(resultsDirectory, "history-record.json");
-        var reportPath = OptionValue(args, ReportOption) ?? Path.Join(resultsDirectory, "REGRESSION_REPORT.md");
-        var series = ParseSeries(OptionValue(args, SeriesOption));
+        var resultPath = options.GetValueOrDefault(ResultOption) ?? Path.Join(resultsDirectory, "runtime-comparison.json");
+        var historyPath = options.GetValueOrDefault(HistoryOption);
+        var recordPath = options.GetValueOrDefault(RecordOption) ?? Path.Join(resultsDirectory, "history-record.json");
+        var reportPath = options.GetValueOrDefault(ReportOption) ?? Path.Join(resultsDirectory, "REGRESSION_REPORT.md");
+        var series = ParseSeries(options.GetValueOrDefault(SeriesOption));
 
         if (!File.Exists(resultPath))
         {
@@ -46,6 +46,12 @@ internal static class RegressionCommand
             Console.Error.WriteLine(
                 $"{resultPath} is missing fields the regression gate requires. "
                 + $"Re-run --round-robin to produce a current result. ({exception.Message})");
+            return 1;
+        }
+
+        if (historyPath is not null && !File.Exists(historyPath))
+        {
+            Console.Error.WriteLine($"History file {historyPath} was not found. Omit --history to start with an empty baseline.");
             return 1;
         }
 
@@ -80,8 +86,9 @@ internal static class RegressionCommand
     /// <summary>Appends a record produced by <see cref="AnalyzeAsync"/> to the rolling history file.</summary>
     public static async Task<int> AppendAsync(string[] args)
     {
-        var historyPath = OptionValue(args, HistoryOption);
-        var recordPath = OptionValue(args, RecordOption);
+        var options = ParseOptions(args, HistoryOption, RecordOption);
+        var historyPath = options.GetValueOrDefault(HistoryOption);
+        var recordPath = options.GetValueOrDefault(RecordOption);
         if (historyPath is null || recordPath is null)
         {
             Console.Error.WriteLine($"--append-history requires {HistoryOption} and {RecordOption}.");
@@ -117,9 +124,25 @@ internal static class RegressionCommand
         }
     }
 
-    private static string? OptionValue(string[] args, string option)
+    private static Dictionary<string, string> ParseOptions(string[] args, params string[] allowed)
     {
-        var index = Array.IndexOf(args, option);
-        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 1; i < args.Length; i += 2)
+        {
+            var option = args[i];
+            if (!allowed.Contains(option, StringComparer.Ordinal))
+            {
+                throw new ArgumentException($"Unknown option {option}.");
+            }
+
+            if (i + 1 == args.Length || string.IsNullOrWhiteSpace(args[i + 1])
+                || args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                || !options.TryAdd(option, args[i + 1]))
+            {
+                throw new ArgumentException($"Expected exactly one value for {option}.");
+            }
+        }
+
+        return options;
     }
 }

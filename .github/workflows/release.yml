@@ -365,7 +365,7 @@ jobs:
     name: Publish to NuGet.org
     needs: [build, smoke]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: release
     permissions:
       # Deliberately the ONLY permission granted anywhere in this workflow: the
@@ -498,14 +498,31 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           packages=(
-            NextUnit
             NextUnit.Core
             NextUnit.Generator
             NextUnit.Platform
             NextUnit.TestAdapter
             NextUnit.AspNetCore
+            NextUnit
             NextUnit.Templates
           )
+          # Server acceptance precedes indexing. Check the exact dependency payloads
+          # before publishing the packages that make them the default install.
+          wait_for_download() {
+            local id=${1,,} version=${PACKAGE_VERSION,,} status
+            local url="$NUGET_FLATCONTAINER_BASE/$id/$version/$id.$version.nupkg"
+            local deadline=$((SECONDS + 600))
+            while (( SECONDS < deadline )); do
+              status=$(curl --silent --show-error --location --max-time 30 --output /dev/null --write-out '%{http_code}' "$url") || status=000
+              case "$status" in
+                200) echo "DOWNLOADABLE: $1 $PACKAGE_VERSION"; return 0 ;;
+                000|404|408|429|5??) sleep 15 ;;
+                *) echo "::error::Unexpected HTTP $status fetching $1 $PACKAGE_VERSION"; return 1 ;;
+              esac
+            done
+            echo "::error::Timed out waiting for $1 $PACKAGE_VERSION. Follow the Partial Publish Runbook."
+            return 1
+          }
           # Log lines are named for what they prove. ATTEMPTING: means the push was
           # started and its outcome is unknown unless a later line resolves it.
           # PUSHED: means accepted-by-server; nuget.org validation is asynchronous
@@ -517,6 +534,11 @@ jobs:
           # this job has no checkout and therefore no configured DefaultPushSource.
           # No --skip-duplicate: a duplicate must be a hard failure.
           for package in "${packages[@]}"; do
+            case "$package" in
+              NextUnit.Platform) wait_for_download NextUnit.Core ;;
+              NextUnit) wait_for_download NextUnit.Platform ;;
+              NextUnit.Templates) wait_for_download NextUnit ;;
+            esac
             path="./artifacts/packages/$package.$PACKAGE_VERSION.nupkg"
             echo "ATTEMPTING: $package $PACKAGE_VERSION"
             dotnet nuget push "$path" \

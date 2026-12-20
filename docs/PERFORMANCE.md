@@ -125,11 +125,13 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 
 ## Reproducing results
 
-Start each Bash block at the repository root. The cross-framework commands use a subshell so the
-working directory is restored after each run.
+Start each Bash block at the repository root. Metric revision 3 checks the shared computation
+results so optimized builds retain the workload. The historical tables above predate that change.
+The sample-suite measurement now runs the built executable directly and validates all 410 tests
+including platform-specific skips. Keep earlier `dotnet run` timings separate.
 
 ```bash
-(cd tools/speed-comparison && dotnet run -c Release --project Tests.Benchmark -- --round-robin 21)
+dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --round-robin 21
 ```
 
 The round count must be a positive multiple of seven so each participant occupies every execution
@@ -150,7 +152,7 @@ BenchmarkDotNet also remains available for cross-framework distribution analysis
 benchmarks:
 
 ```bash
-(cd tools/speed-comparison && dotnet run -c Release --project Tests.Benchmark -- --filter "*RuntimeBenchmarks*")
+dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --filter "*RuntimeBenchmarks*"
 ```
 
 Set `AUTOBUILD_AOT=true` to include Native AOT NextUnit and TUnit in BenchmarkDotNet diagnostic runs.

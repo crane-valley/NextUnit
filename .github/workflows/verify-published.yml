@@ -250,75 +250,64 @@ jobs:
             NextUnit.Templates
           )
           VERSION_LOWER=$(printf '%s' "$PACKAGE_VERSION" | tr '[:upper:]' '[:lower:]')
-          # Query rules: HTTP 200 -> parse the version index (a parse failure is a
-          # hard failure); HTTP 404 -> not published; anything else -> hard failure.
-          # A failed query is NEVER read as "version absent".
-          flatcontainer_has_version() {
-            local id_lower=$1
-            local body status matches
-            HAS_VERSION=no
-            body=$(mktemp)
-            status=$(curl --silent --show-error --location --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 --write-out '%{http_code}' --output "$body" "$NUGET_FLATCONTAINER_BASE/$id_lower/index.json") || {
-              echo "::error::flat-container query for $id_lower failed at the network level"
-              exit 1
-            }
+          registration=$(curl --fail --silent --show-error --location --retry 5 --max-time 30 "$NUGET_SOURCE" |
+            jq -er 'first(.resources[] | select(."@type" == "RegistrationsBaseUrl/3.6.0") | ."@id")')
+          # A flat-container index includes unlisted versions. Fetch the exact
+          # payload and check its SemVer 2 registration independently.
+          query() {
+            status=$(curl --compressed --silent --show-error --location --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 --write-out '%{http_code}' --output "$2" "$1")
             case "$status" in
-              200)
-                jq -e 'has("versions") and (.versions | type == "array")' "$body" > /dev/null || {
-                  echo "::error::flat-container index for $id_lower is not a valid version index (HTTP 200)"
-                  exit 1
-                }
-                matches=$(jq --arg v "$VERSION_LOWER" '[.versions[] | ascii_downcase | select(. == $v)] | length' "$body")
-                case "$matches" in
-                  '' | *[!0-9]*)
-                    echo "::error::flat-container index for $id_lower produced a non-numeric match count"
-                    exit 1
-                    ;;
-                esac
-                if [ "$matches" -gt 0 ]; then
-                  HAS_VERSION=yes
-                fi
-                ;;
-              404)
-                ;;
-              *)
-                echo "::error::flat-container query for $id_lower returned HTTP $status"
-                exit 1
-                ;;
+              200|404) ;;
+              *) echo "::error::Query for $1 returned HTTP $status"; exit 1 ;;
             esac
-            rm -f "$body"
           }
+          leaf=$(mktemp)
           attempts=40
           sleep_seconds=30
-          missing=()
           for ((attempt = 1; attempt <= attempts; attempt++)); do
             missing=()
+            pending=()
+            unlisted=()
             for package in "${packages[@]}"; do
-              id_lower=$(printf '%s' "$package" | tr '[:upper:]' '[:lower:]')
-              flatcontainer_has_version "$id_lower"
-              if [ "$HAS_VERSION" != yes ]; then
+              id=${package,,}
+              query "$NUGET_FLATCONTAINER_BASE/$id/$VERSION_LOWER/$id.$VERSION_LOWER.nupkg" /dev/null
+              if [ "$status" = 404 ]; then
                 missing+=("$package")
+                continue
+              fi
+              query "${registration%/}/$id/$VERSION_LOWER.json" "$leaf"
+              if [ "$status" = 404 ]; then
+                pending+=("$package")
+                continue
+              fi
+              listed=$(jq -er '
+                if (.packageContent | type) != "string" then error("Invalid registration leaf")
+                elif has("listed") and (.listed | type) != "boolean" then error("Invalid listed flag")
+                elif .listed == false then "no" else "yes" end' "$leaf")
+              if [ "$listed" = no ]; then
+                unlisted+=("$package")
               fi
             done
-            if [ "${#missing[@]}" -eq 0 ]; then
-              echo "All ${#packages[@]} primary packages list $PACKAGE_VERSION after $attempt attempt(s)."
+            incomplete=$(( ${#missing[@]} + ${#pending[@]} + ${#unlisted[@]} ))
+            echo "Attempt $attempt/$attempts: unavailable [${missing[*]}], registration pending [${pending[*]}], unlisted [${unlisted[*]}]"
+            if [ "$incomplete" -eq 0 ]; then
               break
             fi
-            echo "Attempt $attempt/$attempts: still unlisted: ${missing[*]}"
             if [ "$attempt" -lt "$attempts" ]; then
               sleep "$sleep_seconds"
             fi
           done
+          rm -f "$leaf"
           {
             echo "## Published package inventory for $PACKAGE_VERSION"
             echo
             echo "Publish job result: \`$PUBLISH_RESULT\`."
             echo
-            if [ "${#missing[@]}" -eq 0 ]; then
-              echo "All ${#packages[@]} primary packages are listed on nuget.org."
-            else
-              echo "Not listed after the polling budget: \`${missing[*]}\`."
-            fi
+            echo "- Downloadable: $(( ${#packages[@]} - ${#missing[@]} ))/${#packages[@]}"
+            echo "- Unavailable: ${missing[*]:-none}"
+            echo "- Downloadable, registration pending: ${pending[*]:-none}"
+            echo "- Downloadable, unlisted: ${unlisted[*]:-none}"
+            echo "- Downloadable and listed: $(( ${#packages[@]} - incomplete ))/${#packages[@]}"
             echo
             echo "Read this as evidence, not as a decision:"
             echo
@@ -330,13 +319,13 @@ jobs:
             echo "- Before unlisting anything, re-check the nuget.org owner UI after about an hour,"
             echo "  per the Partial Publish Runbook in docs/RELEASE_PROCESS.md."
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "${#missing[@]}" -eq 0 ]; then
+          if [ "$incomplete" -eq 0 ]; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "complete=false" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH_RESULT" = success ]; then
-            echo "::error::publish succeeded but these packages are still unlisted after the polling budget: ${missing[*]}"
+            echo "::error::publish succeeded but the package inventory is incomplete after the polling budget"
             exit 1
           fi
           echo "Publish did not succeed ($PUBLISH_RESULT); stopping after the inventory report."

@@ -1,4 +1,9 @@
-using BenchmarkDotNet.Running;
+using BenchmarkSupport;
 
-BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
+if (args is ["--sample-suite", ..])
+{
+    await NextUnit.Benchmarks.TestSuiteExecutionBenchmarks.RunNightlyAsync(args);
+    return 0;
+}
 
+return BenchmarkCommand.Run(args);

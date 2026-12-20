@@ -13,8 +13,10 @@ public class DataDrivenTests
     public void ParameterizedAdditionTest(int a, int b, int expected)
     {
         var result = a + b;
-        // Simulate data processing - benchmark measures parameterization overhead
-        _ = result * 2 + expected;
+        if (result != expected)
+        {
+            throw new InvalidOperationException("Incorrect addition.");
+        }
     }
 
     [DataDrivenTest]
@@ -25,9 +27,10 @@ public class DataDrivenTests
     [TestData("Framework", "FRAMEWORK")]
     public void ParameterizedStringTest(string input, string expected)
     {
-        var upper = input.ToUpper();
-        // Simulate string processing - benchmark measures parameterization overhead
-        _ = input.Length + expected.Length;
+        if (input.ToUpperInvariant() != expected)
+        {
+            throw new InvalidOperationException("Incorrect case conversion.");
+        }
     }
 
     [DataDrivenTest]
@@ -35,8 +38,10 @@ public class DataDrivenTests
     public void DataSourceTest(TestData data)
     {
         var result = ProcessTestData(data);
-        // Simulate data processing - benchmark measures data source overhead
-        _ = result.ProcessedValue + data.Value;
+        if (!result.IsValid || result.Id != data.Id || result.ProcessedValue != 20 * data.Id)
+        {
+            throw new InvalidOperationException("Invalid processed row.");
+        }
     }
 
 #if NEXTUNIT

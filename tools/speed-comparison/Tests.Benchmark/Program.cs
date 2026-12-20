@@ -1,34 +1,32 @@
-using BenchmarkDotNet.Running;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Filters;
+using BenchmarkSupport;
 using Tests.Benchmark;
 
-if (args.Length > 0)
+try
 {
-    switch (args[0])
+    if (args.Length > 0)
     {
-        case "--round-robin":
-            await RoundRobinComparison.RunAsync(args.Length > 1 ? int.Parse(args[1]) : 21);
-            return 0;
-        case "--analyze-regression":
-            return await RegressionCommand.AnalyzeAsync(args);
-        case "--append-history":
-            return await RegressionCommand.AppendAsync(args);
-        default:
-            break;
+        switch (args[0])
+        {
+            case "--round-robin":
+                await RoundRobinComparison.RunAsync(args.Length > 1 ? int.Parse(args[1]) : 21);
+                return 0;
+            case "--analyze-regression":
+                return await RegressionCommand.AnalyzeAsync(args);
+            case "--append-history":
+                return await RegressionCommand.AppendAsync(args);
+            default:
+                break;
+        }
     }
 }
-
-BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
-
-var output = new DirectoryInfo(Environment.CurrentDirectory)
-    .GetFiles("*.md", SearchOption.AllDirectories)
-    .OrderByDescending(x => x.LastWriteTime)
-    .FirstOrDefault();
-
-var file = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
-
-if (!string.IsNullOrEmpty(file) && output != null)
+catch (Exception ex) when (ex is ArgumentException or InvalidDataException or FormatException or OverflowException)
 {
-    await File.WriteAllTextAsync(file, await File.ReadAllTextAsync(output.FullName));
+    Console.Error.WriteLine(ex.Message);
+    return 1;
 }
 
-return 0;
+var config = DefaultConfig.Instance.AddFilter(new SimpleFilter(benchmark =>
+    RuntimeBenchmarks.IncludeAot || !benchmark.Descriptor.Categories.Contains("AOT")));
+return BenchmarkCommand.Run(args, config);

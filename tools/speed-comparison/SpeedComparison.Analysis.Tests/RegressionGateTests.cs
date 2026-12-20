@@ -6,6 +6,29 @@ namespace SpeedComparison.Analysis.Tests;
 public class RegressionGateTests
 {
     [Test]
+    public void InvalidMeasurements_CannotBecomeHistory()
+    {
+        var result = SyntheticRuns.Result(SyntheticRuns.Samples(1));
+        var first = result.Measurements[0];
+        void Reject(ComparisonResult invalid) =>
+            Assert.Throws<ArgumentException>(() => RegressionGate.Evaluate(invalid, [], GateSeries.Baseline));
+
+        Reject(result with { Measurements = [] });
+        Reject(result with { Summaries = [.. result.Summaries, result.Summaries[0]] });
+        foreach (var sample in new[]
+        {
+            first with { Round = 0 },
+            first with { Round = 2, Position = 2 },
+            first with { Position = 2 },
+            first with { Framework = result.Summaries[1].Framework },
+            first with { ElapsedMilliseconds = -1 }
+        })
+        {
+            Reject(result with { Measurements = [sample, .. result.Measurements.Skip(1)] });
+        }
+    }
+
+    [Test]
     public void EmptyHistory_LeavesTheGateDisarmed()
     {
         var result = RegressionGate.Evaluate(SyntheticRuns.Result(SyntheticRuns.Samples(seed: 100)), [], GateSeries.Baseline);

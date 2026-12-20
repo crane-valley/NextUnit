@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using BenchmarkSupport;
 using SpeedComparison.Analysis;
 
 namespace Tests.Benchmark;
@@ -193,16 +194,8 @@ internal static class RoundRobinComparison
     private static async Task RunTestProcessAsync(string executablePath)
     {
         var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath, "--no-progress", "--no-ansi");
-        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
-        startInfo.Environment["TESTINGPLATFORM_UI_LANGUAGE"] = "en-us";
-        startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
-        startInfo.Environment["TUNIT_DISABLE_HTML_REPORTER"] = "true";
-
-        var output = await RunProcessAsync(startInfo);
-        if (!output.Contains($"total: {ExpectedTestCount}", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"Expected {ExpectedTestCount} tests from {executablePath}.{Environment.NewLine}{output}");
-        }
+        TestRunSummary.Configure(startInfo);
+        TestRunSummary.Verify(await RunProcessAsync(startInfo), ExpectedTestCount);
     }
 
     private static async Task<string> CaptureProcessOutputAsync(string workingDirectory, string fileName, params string[] arguments)
@@ -255,11 +248,12 @@ internal static class RoundRobinComparison
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
-        var output = (await standardOutput) + (await standardError);
+        var output = await standardOutput;
+        var error = await standardError;
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Process {startInfo.FileName} exited with code {process.ExitCode}.{Environment.NewLine}{output}");
+                $"Process {startInfo.FileName} exited with code {process.ExitCode}.{Environment.NewLine}{output}{error}");
         }
 
         return output;

@@ -189,6 +189,7 @@ public static class RegressionGate
                 nameof(result));
         }
 
+        ValidateMeasurements(result);
         var key = BaselineKey.For(result);
         var currentSamples = SamplesByFramework(result);
         var references = result.Summaries.Select(summary => summary.Framework)
@@ -199,19 +200,6 @@ public static class RegressionGate
         var baseline = history
             .Where(record => record.RunId != result.RunId)
             .Where(record => string.Equals(BaselineKey.For(record), key, StringComparison.Ordinal))
-            .OrderBy(record => record.GeneratedAtUtc)
-            .TakeLast(BaselineWindow)
-            .ToArray();
-
-        // Revision 2 changes only normalization, not the raw measurement protocol. The all-reference
-        // diagnostic can therefore retain r1 raw samples while the primary r2 baseline warms up.
-        // This is an explicit r1 -> r2 exception, not permission to compare future metric revisions.
-        // No historical verdict is used to confirm a diagnostic.
-        var diagnosticBaseline = history
-            .Where(record => record.RunId != result.RunId)
-            .Where(record => record.MetricRevision == result.MetricRevision
-                || (result.MetricRevision == 2 && record.MetricRevision == 1))
-            .Where(record => string.Equals(BaselineKey.For(record with { MetricRevision = result.MetricRevision }), key, StringComparison.Ordinal))
             .OrderBy(record => record.GeneratedAtUtc)
             .TakeLast(BaselineWindow)
             .ToArray();
@@ -228,13 +216,13 @@ public static class RegressionGate
             Series = series,
             BaselineRunCount = baseline.Length,
             SkippedRecordCount = skippedRecordCount,
-            ReferenceVersionChanges = ReferenceVersionChanges(result, baseline.Length == 0 ? diagnosticBaseline : baseline),
+            ReferenceVersionChanges = ReferenceVersionChanges(result, baseline),
             Assessments = assessments,
             // These verdicts are deliberately never confirmed: history stores the primary same-mode
             // verdict, not a cross-mode predecessor. Do not reuse that chain for another metric.
             CrossModeAssessments = result.Summaries.Where(summary => IsGated(summary.Framework))
                 .Select(summary => Assess(summary.Framework, crossModeNormalized,
-                    diagnosticBaseline, GateSeries.PullRequest, false)).ToArray(),
+                    baseline, GateSeries.PullRequest, false)).ToArray(),
             Record = BuildRecord(result, currentSamples, normalized, assessments)
         };
     }
@@ -410,6 +398,40 @@ public static class RegressionGate
             },
             Participants = participants
         };
+    }
+
+    private static void ValidateMeasurements(ComparisonResult result)
+    {
+        if (result.Rounds <= 0 || result.Summaries is null || result.Measurements is null
+            || result.Measurements.Count != (long)result.Rounds * result.Summaries.Count
+            || !result.Summaries.Any(s => s is not null && !string.IsNullOrWhiteSpace(s.Framework) && IsGated(s.Framework)))
+        {
+            throw new ArgumentException("Expected a complete measurement grid with a NextUnit participant.", nameof(result));
+        }
+
+        var frameworks = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var summary in result.Summaries)
+        {
+            if (summary is null || string.IsNullOrWhiteSpace(summary.Framework)
+                || !frameworks.Add(summary.Framework) || summary.Runs != result.Rounds)
+            {
+                throw new ArgumentException("Invalid or duplicate participant summary.", nameof(result));
+            }
+        }
+
+        var positions = new HashSet<(int Round, int Position)>();
+        var samples = new HashSet<(int Round, string Framework)>();
+        foreach (var sample in result.Measurements)
+        {
+            if (sample is null || !frameworks.Contains(sample.Framework)
+                || sample.Round < 1 || sample.Round > result.Rounds
+                || sample.Position < 1 || sample.Position > frameworks.Count
+                || !double.IsFinite(sample.ElapsedMilliseconds) || sample.ElapsedMilliseconds <= 0
+                || !positions.Add((sample.Round, sample.Position)) || !samples.Add((sample.Round, sample.Framework)))
+            {
+                throw new ArgumentException($"Invalid or duplicate measurement: {sample}", nameof(result));
+            }
+        }
     }
 
     private static Dictionary<string, double[]> SamplesByFramework(ComparisonResult result)

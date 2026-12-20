@@ -42,7 +42,7 @@ public class FrameworkVersionColumn : IColumn
         var version = methodName switch
         {
             "NextUnitAsync" or "NextUnitAOTAsync" or "BuildNextUnitAsync" => GetNextUnitVersion(),
-            "TUnitAsync" or "BuildTUnitAsync" => GetUnifiedProjectVersion("TUnitVersion"),
+            "TUnitAsync" or "TUnitAOTAsync" or "BuildTUnitAsync" => GetUnifiedProjectVersion("TUnitVersion"),
             "XUnitAsync" or "BuildXUnitAsync" => GetUnifiedProjectVersion("XUnitVersion"),
             "NUnitAsync" or "BuildNUnitAsync" => GetUnifiedProjectVersion("NUnitVersion"),
             "MSTestAsync" or "BuildMSTestAsync" => GetUnifiedProjectVersion("MSTestVersion"),

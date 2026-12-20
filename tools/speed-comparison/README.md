@@ -55,7 +55,8 @@ iterations per launch. Frameworks are benchmarked sequentially in this mode, so 
 for the published cross-framework ranking.
 
 Set `AUTOBUILD_AOT=true` to include the NextUnit and TUnit Native AOT benchmarks in BenchmarkDotNet
-diagnostics. The published round-robin comparison always includes both AOT participants.
+diagnostics. This republishes both executables during setup and stops on a publish failure. The
+published round-robin comparison always includes both AOT participants.
 
 ## Unified suite
 
@@ -64,11 +65,11 @@ The suite produces 127 tests per framework:
 | Category | Count | Description |
 | -------- | ----: | ----------- |
 | Async tests | 3 | Async/await patterns |
-| Data-driven tests | 4 | Parameterization overhead |
+| Data-driven tests | 14 | Parameterization overhead |
 | Scale tests | 18 | Varying computational work |
 | Massive parallel tests | 50 | Default scheduling behavior |
 | Matrix tests | 32 | Multi-dimensional parameterization |
-| Setup/teardown operations | 20 | Per-test lifecycle hooks |
+| Setup/teardown operations | 10 | Per-test lifecycle hooks |
 
 The test bodies are shared, but framework integration code cannot be byte-for-byte identical. Each
 framework uses its own supported attributes, data representation, lifecycle model, discovery, and

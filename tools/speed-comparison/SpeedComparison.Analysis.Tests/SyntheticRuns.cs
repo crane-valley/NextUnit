@@ -53,11 +53,13 @@ internal static class SyntheticRuns
         string runnerImage = "ubuntu24")
     {
         var measurements = new List<Measurement>();
+        var position = 0;
         foreach (var (framework, values) in samples)
         {
+            position++;
             for (var round = 0; round < values.Length; round++)
             {
-                measurements.Add(new Measurement(round + 1, 1, framework, values[round]));
+                measurements.Add(new Measurement(round + 1, position, framework, values[round]));
             }
         }
 

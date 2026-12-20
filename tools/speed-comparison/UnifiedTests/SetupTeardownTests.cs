@@ -12,7 +12,7 @@ public class SetupTeardownTests
     public void Setup()
     {
         // Setup operations
-        _ = InitializeTestData();
+        GC.KeepAlive(InitializeTestData());
     }
 
     [After(LifecycleScope.Test)]
@@ -25,7 +25,7 @@ public class SetupTeardownTests
     [Before(Test)]
     public void Setup()
     {
-        _ = InitializeTestData();
+        GC.KeepAlive(InitializeTestData());
     }
 
     [After(Test)]
@@ -37,7 +37,7 @@ public class SetupTeardownTests
     public SetupTeardownTests()
     {
         // Constructor acts as setup in xUnit
-        _ = InitializeTestData();
+        GC.KeepAlive(InitializeTestData());
     }
 
     public void Dispose()
@@ -49,7 +49,7 @@ public class SetupTeardownTests
     [SetUp]
     public void Setup()
     {
-        _ = InitializeTestData();
+        GC.KeepAlive(InitializeTestData());
     }
 
     [TearDown]
@@ -61,7 +61,7 @@ public class SetupTeardownTests
     [TestInitialize]
     public void Setup()
     {
-        _ = InitializeTestData();
+        GC.KeepAlive(InitializeTestData());
     }
 
     [TestCleanup]
@@ -143,7 +143,9 @@ public class SetupTeardownTests
 
     private void PerformTest(int id)
     {
-        // Simulate test work - benchmark measures overhead, not correctness
-        _ = id * 2;
+        if (id * 2 is < 2 or > 20)
+        {
+            throw new InvalidOperationException("Unexpected lifecycle case.");
+        }
     }
 }

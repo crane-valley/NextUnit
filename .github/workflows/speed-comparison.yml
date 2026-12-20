@@ -13,6 +13,7 @@ on:
   pull_request:
     paths:
       - 'src/**'
+      - 'benchmarks/Shared/**'
       - 'tools/speed-comparison/**'
       - '.github/workflows/speed-comparison.yml'
 

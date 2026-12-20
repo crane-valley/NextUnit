@@ -67,7 +67,7 @@ record one measurement twice, and the baseline would count it as two independent
 A run is compared only against recorded runs with the same baseline key:
 
 ```text
-round-robin-runtime | metric r2 | 127 tests | 21 rounds | ubuntu24 | X64 | sdk 10.0 | runtime 10.0 | references MSTest, NUnit, TUnit, TUnit (AOT), xUnit
+round-robin-runtime | metric r3 | 127 tests | 21 rounds | ubuntu24 | X64 | sdk 10.0 | runtime 10.0 | references MSTest, NUnit, TUnit, TUnit (AOT), xUnit
 ```
 
 The key holds the benchmark, its metric revision, the size and shape of the workload, the runner image
@@ -104,7 +104,7 @@ comparable run, the report says so, which is the first thing to check when a fin
 The exact SDK version, runtime version, image build, and every participant's framework version are recorded
 on every line regardless, so any result can be traced back to them.
 
-## Metric revision 2 and cross-mode context
+## Metric revision 3 and cross-mode context
 
 Revision 1 used one denominator containing four managed references and one AOT reference for both modes.
 This assumes their startup costs respond equally to environment changes. The October 2026 history shows
@@ -116,17 +116,18 @@ Revision 2 uses mode-matched references for the gate. The original all-reference
 reported as a **cross-mode diagnostic**, with the same effect-size, spread, and rank-test bars. It can
 flag movement shared by AOT implementations that the primary ratio cannot see. It never confirms or fails:
 history stores primary verdicts, which must not be reused as a different metric's confirmation chain.
-Because revision 2 changes only normalization and not raw measurement, this diagnostic explicitly accepts
-revision-1 raw samples with otherwise matching keys during warm-up. It never imports their verdicts and
-never assumes an arbitrary future revision is compatible.
+Revision 3 keeps those ratios and checks the results of the shared workloads so optimized builds
+retain their calculations. Both comparisons now require revision 3 samples. Earlier measurements
+describe different work even when the total remains 127.
+
 A stable primary ratio is not a claim of unchanged absolute performance. Review raw timings, the diagnostic,
 reference versions, and environment metadata together; a diagnostic shift warrants investigation.
 If a mode has no reference, its primary verdict is `InsufficientBaseline`, not a cross-mode fallback.
 
-The revision bump preserves all old history but excludes revision 1 from the new baseline. No old
+The revision bump preserves all old history but excludes revisions 1 and 2 from the new baseline. No old
 `Suspected` or `Confirmed` verdict is carried over, and no historical line is rewritten or deleted.
 The analyzer rejects old-revision result files rather than relabeling them with new calculations.
-The new gate is explicitly warming up until three revision-2 baseline runs have been recorded; the fourth
+The new gate is explicitly warming up until three revision-3 baseline runs have been recorded; the fourth
 can first be suspected and a subsequent run can confirm. Historical recalculation is useful validation,
 but is not a replacement baseline and must not be published by merely changing revision numbers.
 
@@ -198,9 +199,9 @@ dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- \
 ```
 
 `--analyze-regression` writes `results/REGRESSION_REPORT.md` and `results/history-record.json`, prints the
-report, and exits non-zero only on a confirmed regression. Omitting `--history` analyses against an empty
-baseline, which is useful for seeing the report format. `--series pull-request` reproduces what a pull
-request would report.
+report, and exits non-zero for invalid input or a confirmed regression. Omitting `--history` analyses against
+an empty baseline. An explicitly named history file must exist. An empty file is useful for seeing the
+report format. `--series pull-request` reproduces what a pull request would report.
 
 To grow a local history, append each record after analysing it:
 
