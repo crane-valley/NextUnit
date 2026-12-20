@@ -330,7 +330,7 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
         var targetParameters = method.Parameters
             .Where((parameter, index) =>
                 index != method.Parameters.Length - 1 ||
-                parameter.Type.ToDisplayString() != WellKnownTypeNames.CancellationToken)
+                !WellKnownTypeNames.IsCancellationToken(parameter.Type))
             .ToImmutableArray();
 
         var isCompatible = suppliedTypes.Length == targetParameters.Length;

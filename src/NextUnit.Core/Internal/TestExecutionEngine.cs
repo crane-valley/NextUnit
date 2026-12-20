@@ -422,6 +422,16 @@ internal sealed class TestExecutionEngine
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
+        if (batch.HasUnresolvedDependencies)
+        {
+            foreach (var test in batch.Tests)
+            {
+                await sink.ReportErrorAsync(test, new InvalidOperationException(
+                    $"Unresolved dependency cycle prevents '{test.Id.Value}' from running.")).ConfigureAwait(false);
+            }
+            return;
+        }
+
         // Handle skip batches - tests skipped due to failed dependencies.
         // These tests have already been marked with skip reasons via WithSkipReason("Dependency failed")
         // in ParallelScheduler.GetExecutionBatchesAsync before being yielded as a skip batch.

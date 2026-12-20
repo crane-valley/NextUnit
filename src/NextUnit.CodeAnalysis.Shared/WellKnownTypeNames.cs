@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+
 namespace NextUnit.CodeAnalysis.Shared;
 
 /// <summary>
@@ -5,11 +7,18 @@ namespace NextUnit.CodeAnalysis.Shared;
 /// </summary>
 internal static class WellKnownTypeNames
 {
-    /// <summary>
-    /// Display name of <c>CancellationToken</c>, matched against
-    /// <c>ITypeSymbol.ToDisplayString()</c> to detect a trailing cancellation parameter.
-    /// </summary>
-    public const string CancellationToken = "System.Threading.CancellationToken";
+    public static bool IsCancellationToken(ITypeSymbol type) =>
+        type is INamedTypeSymbol
+        {
+            Name: "CancellationToken",
+            Arity: 0,
+            ContainingType: null,
+            ContainingNamespace:
+            {
+                Name: "Threading",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            }
+        };
 
     public const string Task = "System.Threading.Tasks.Task";
     public const string GenericTask = "System.Threading.Tasks.Task`1";

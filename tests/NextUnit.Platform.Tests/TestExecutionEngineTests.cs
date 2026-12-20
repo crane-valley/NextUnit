@@ -9,6 +9,26 @@ namespace NextUnit.Platform.Tests;
 public sealed class TestExecutionEngineTests
 {
     [Test]
+    public async Task UnresolvedCycle_ReportsEveryBlockedCaseAsync()
+    {
+        static TestCaseDescriptor Blocked(string id, string prerequisite) => new()
+        {
+            Id = new TestCaseId(id),
+            TestClass = typeof(SampleTestClass),
+            Dependencies = [new TestCaseId(prerequisite)],
+            DependencyInfos = [new DependencyInfo { DependsOnId = new TestCaseId(prerequisite) }],
+            TestMethod = static (_, _) => throw new InvalidOperationException("Should not run.")
+        };
+
+        var sink = new RecordingSink();
+        var plain = TestCaseDescriptorBuilder.For<SampleTestClass>("A").Build();
+        await new TestExecutionEngine().RunAsync([plain, Blocked("A[0]", "B"), Blocked("B", "A")], sink, CancellationToken.None);
+        Assert.Single(sink.Passed);
+        Assert.Equal(2, sink.Errors.Count);
+        Assert.All(sink.Errors, error => Assert.Contains("dependency cycle", error.Exception.Message));
+    }
+
+    [Test]
     public async Task BlockingConstructor_ExpiredBudgetStopsSetupAndStillDisposesAsync()
     {
         var before = 0;

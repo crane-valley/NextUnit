@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 using NextUnit.CodeAnalysis.Shared;
 using NextUnit.Generator.Formatters;
 using NextUnit.Generator.Helpers;
@@ -15,6 +16,9 @@ namespace NextUnit.Generator.Builders;
 /// </remarks>
 internal static class CodeBuilder
 {
+    private static string Identifier(string name) =>
+        SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+
     /// <summary>
     /// Builds a test method delegate.
     /// </summary>
@@ -26,8 +30,8 @@ internal static class CodeBuilder
         bool acceptsCancellationToken)
     {
         var target = isStatic
-            ? $"{typeName}.{methodName}"
-            : $"(({typeName})instance).{methodName}";
+            ? $"{typeName}.{Identifier(methodName)}"
+            : $"(({typeName})instance).{Identifier(methodName)}";
         var arguments = acceptsCancellationToken ? "ct" : "";
         var invocation = $"{target}({arguments})";
 
@@ -49,8 +53,10 @@ internal static class CodeBuilder
         EquatableArray<ConstantValue> arguments,
         bool isStatic,
         MethodReturnKind returnKind,
-        bool acceptsCancellationToken)
+        bool acceptsCancellationToken,
+        bool hasOverloads)
     {
+        var locals = hasOverloads ? new StringBuilder() : null;
         var argsBuilder = new StringBuilder();
         for (var i = 0; i < arguments.Length; i++)
         {
@@ -62,7 +68,17 @@ internal static class CodeBuilder
             var arg = arguments[i];
             var param = i < parameters.Length ? parameters[i] : null;
 
-            argsBuilder.Append(ArgumentFormatter.FormatArgumentValue(arg, param));
+            var literal = ArgumentFormatter.FormatArgumentValue(arg, param);
+            if (locals is not null && param is not null)
+            {
+                // Bind the declared overload while retaining C# implicit conversion checks.
+                locals.Append($"{param.TypeofName} arg{i} = {literal}; ");
+                argsBuilder.Append($"arg{i}");
+            }
+            else
+            {
+                argsBuilder.Append(literal);
+            }
         }
 
         if (acceptsCancellationToken)
@@ -76,8 +92,8 @@ internal static class CodeBuilder
         }
 
         var target = isStatic
-            ? $"{typeName}.{methodName}"
-            : $"(({typeName})instance).{methodName}";
+            ? $"{typeName}.{Identifier(methodName)}"
+            : $"(({typeName})instance).{Identifier(methodName)}";
         var invocation = $"{target}({argsBuilder})";
 
         return BuildMethodDelegate(
@@ -85,7 +101,8 @@ internal static class CodeBuilder
             invocation,
             returnKind,
             typeName,
-            methodName);
+            methodName,
+            locals?.ToString());
     }
 
     public static string BuildRuntimeParameterizedTestMethodDelegate(TestMethodDescriptor test)
@@ -118,8 +135,8 @@ internal static class CodeBuilder
         }
 
         var target = test.IsStatic
-            ? $"{test.FullyQualifiedTypeName}.{test.MethodName}"
-            : $"(({test.FullyQualifiedTypeName})instance).{test.MethodName}";
+            ? $"{test.FullyQualifiedTypeName}.{Identifier(test.MethodName)}"
+            : $"(({test.FullyQualifiedTypeName})instance).{Identifier(test.MethodName)}";
         var invocation = $"{target}({arguments})";
 
         return BuildMethodDelegate(
@@ -246,8 +263,8 @@ internal static class CodeBuilder
         string memberName,
         DataSourceMemberKind memberKind) =>
         memberKind == DataSourceMemberKind.Method
-            ? $"{typeName}.{memberName}()"
-            : $"{typeName}.{memberName}";
+            ? $"{typeName}.{Identifier(memberName)}()"
+            : $"{typeName}.{Identifier(memberName)}";
 
     /// <summary>
     /// Builds the asynchronous provider for a <c>[TestData]</c> member, or <c>null</c> when the
@@ -281,8 +298,8 @@ internal static class CodeBuilder
 
         var arguments = acceptsCancellationToken ? "ct" : "";
         var access = memberKind == DataSourceMemberKind.Method
-            ? $"{typeName}.{memberName}({arguments})"
-            : $"{typeName}.{memberName}";
+            ? $"{typeName}.{Identifier(memberName)}({arguments})"
+            : $"{typeName}.{Identifier(memberName)}";
 
         return shape switch
         {
@@ -383,8 +400,8 @@ internal static class CodeBuilder
         bool acceptsCancellationToken)
     {
         var target = isStatic
-            ? $"{typeName}.{methodName}"
-            : $"(({typeName})instance).{methodName}";
+            ? $"{typeName}.{Identifier(methodName)}"
+            : $"(({typeName})instance).{Identifier(methodName)}";
         var arguments = acceptsCancellationToken ? "ct" : "";
         var invocation = $"{target}({arguments})";
 
@@ -401,12 +418,19 @@ internal static class CodeBuilder
         string invocation,
         MethodReturnKind returnKind,
         string typeName,
-        string methodName)
+        string methodName,
+        string? locals = null)
     {
+        if (!string.IsNullOrEmpty(locals) && returnKind is MethodReturnKind.Task or MethodReturnKind.ValueTask)
+        {
+            var result = returnKind == MethodReturnKind.ValueTask ? $"{invocation}.AsTask()" : invocation;
+            return $"static ({parameters}) => {{ {locals}return {result}; }}";
+        }
+
         return returnKind switch
         {
             MethodReturnKind.Void =>
-                $"static ({parameters}) => {{ {invocation}; return global::System.Threading.Tasks.Task.CompletedTask; }}",
+                $"static ({parameters}) => {{ {locals}{invocation}; return global::System.Threading.Tasks.Task.CompletedTask; }}",
             MethodReturnKind.Task =>
                 $"static ({parameters}) => {invocation}",
             MethodReturnKind.ValueTask =>

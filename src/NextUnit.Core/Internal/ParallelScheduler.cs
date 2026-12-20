@@ -51,6 +51,7 @@ internal sealed class ParallelScheduler
 
         var completed = _graph.UnsuccessfulMethods?.ToHashSet() ?? [];
         var finishedRows = new Dictionary<TestCaseId, int>();
+        var processed = 0;
 
         void ReleaseDependents(List<DependencyGraph.Node> dependents)
         {
@@ -65,6 +66,8 @@ internal sealed class ParallelScheduler
 
         void Complete(DependencyGraph.Node node)
         {
+            processed++;
+            remainingDeps[node.Test.Id] = -1;
             completed.Add(node.Test.Id);
             ReleaseDependents(node.Dependents);
             if (node.Method is not { Dependents.Count: > 0 } method)
@@ -153,6 +156,22 @@ internal sealed class ParallelScheduler
                     Complete(_graph.Nodes[test.Id]);
                 }
             }
+        }
+
+        // A hand-built registry can bypass the generator's cycle check. Never let the
+        // runnable subset stand in for the entire selection when the queue stalls.
+        if (processed != _graph.Nodes.Count)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new TestBatch
+            {
+                Tests = _graph.Nodes.Values.Where(n => remainingDeps[n.Test.Id] >= 0).Select(n => n.Test).ToArray(),
+                HasUnresolvedDependencies = true,
+                MaxDegreeOfParallelism = 1,
+                IsSerial = true,
+                ParallelGroup = null,
+                ConstraintKeys = []
+            };
         }
     }
 
@@ -415,6 +434,8 @@ internal sealed class TestBatch
     /// reported as skipped due to failed dependencies.
     /// </summary>
     public bool IsSkipBatch { get; init; }
+
+    public bool HasUnresolvedDependencies { get; init; }
 
     /// <summary>
     /// Gets or initializes the parallel group name for this batch, if any.

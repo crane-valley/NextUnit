@@ -9,6 +9,14 @@ internal static class DiagnosticDescriptors
 {
     private const string Category = "NextUnit";
 
+    public static readonly DiagnosticDescriptor InvalidRepeatCount = new(
+        id: "NU0023",
+        title: "Invalid repeat count",
+        messageFormat: "Repeat count must be at least 1, got {0}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     /// <summary>
     /// NU0001: Test or lifecycle method should not be async void.
     /// </summary>

@@ -131,7 +131,7 @@ internal static class DataSourceAttributeReader
                     ? GetRowTypeName(classification.RowType, requireWritableName: true, knownDataSourceTypes)
                     : null;
 
-                builder.Add(new ClassDataSource(typeName, sharedType, key, rowTypeName));
+                builder.Add(new ClassDataSource(typeName, typeArg.MetadataName, sharedType, key, rowTypeName));
             }
         }
 

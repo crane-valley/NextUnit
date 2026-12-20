@@ -187,7 +187,7 @@ internal static class AttributeHelper
 
             var argument = attribute.ConstructorArguments[0];
 
-            if (argument.Kind == TypedConstantKind.Array)
+            if (argument.Kind == TypedConstantKind.Array && !argument.Values.IsDefault)
             {
                 foreach (var value in argument.Values)
                 {
@@ -197,7 +197,7 @@ internal static class AttributeHelper
                     }
                 }
             }
-            else if (argument.Value is string singleName && !string.IsNullOrWhiteSpace(singleName))
+            else if (argument.Kind == TypedConstantKind.Primitive && argument.Value is string singleName && !string.IsNullOrWhiteSpace(singleName))
             {
                 AddDependency(singleName, proceedOnFailure);
             }
@@ -407,7 +407,11 @@ internal static class AttributeHelper
             }
 
             var argument = attribute.ConstructorArguments[0];
-            if (argument.Kind == TypedConstantKind.Array)
+            if (argument.IsNull)
+            {
+                return ImmutableArray<string>.Empty;
+            }
+            if (argument.Kind == TypedConstantKind.Array && !argument.Values.IsDefault)
             {
                 var builder = ImmutableArray.CreateBuilder<string>();
                 foreach (var value in argument.Values)
@@ -513,7 +517,7 @@ internal static class AttributeHelper
                 continue;
             }
 
-            if (attribute.ConstructorArguments[0].Value is int timeout)
+            if (attribute.ConstructorArguments[0].Value is int timeout && timeout > 0)
             {
                 return timeout;
             }
@@ -806,9 +810,9 @@ internal static class AttributeHelper
         {
             builder.Add(new ParameterDescriptor(
                 parameter.Name,
-                parameter.Type.ToDisplayString(TypeExpressionFormat),
+                // A dynamic argument would defer overload selection to the runtime binder.
+                parameter.Type.TypeKind == TypeKind.Dynamic ? "object" : parameter.Type.ToDisplayString(TypeExpressionFormat),
                 parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                parameter.Type.ToDisplayString(),
                 parameter.Type.IsValueType));
         }
 

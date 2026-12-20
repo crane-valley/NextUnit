@@ -26,7 +26,7 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
 
         foreach (var attribute in method.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() != NextUnitAttributeNames.Arguments)
+            if (!NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Arguments))
             {
                 continue;
             }
@@ -41,10 +41,15 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
             // The first constructor argument is the params array
             var argsValue = constructorArgs[0];
             var argumentCount = argsValue.Kind == TypedConstantKind.Array
-                ? argsValue.Values.Length
+                ? argsValue.IsNull ? 0 : argsValue.Values.Length
                 : 1;
 
             var parameterCount = method.Parameters.Length;
+            if (parameterCount > 0 &&
+                WellKnownTypeNames.IsCancellationToken(method.Parameters[parameterCount - 1].Type))
+            {
+                parameterCount--;
+            }
 
             if (argumentCount != parameterCount)
             {

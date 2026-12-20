@@ -37,7 +37,8 @@ public sealed class AsyncVoidTestCodeFixProvider : CodeFixProvider
         var node = root.FindToken(diagnosticSpan.Start).Parent;
         var methodDeclaration = node?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
 
-        if (methodDeclaration is null)
+        if (methodDeclaration is null || methodDeclaration.ExplicitInterfaceSpecifier is not null ||
+            methodDeclaration.Modifiers.Any(SyntaxKind.OverrideKeyword))
         {
             return;
         }
@@ -61,34 +62,9 @@ public sealed class AsyncVoidTestCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        // Create the new Task return type
-        var taskType = SyntaxFactory.ParseTypeName("Task")
-            .WithLeadingTrivia(methodDeclaration.ReturnType.GetLeadingTrivia())
-            .WithTrailingTrivia(methodDeclaration.ReturnType.GetTrailingTrivia());
-
-        // Replace the return type
-        var newMethodDeclaration = methodDeclaration.WithReturnType(taskType);
-
-        // Replace the node in the syntax tree
-        var newRoot = root.ReplaceNode(methodDeclaration, newMethodDeclaration);
-
-        // Add using directive if needed
-        var compilationUnit = newRoot as CompilationUnitSyntax;
-        if (compilationUnit is not null)
-        {
-            var hasTaskUsing = compilationUnit.Usings
-                .Any(u => u.Name?.ToString() == "System.Threading.Tasks");
-
-            if (!hasTaskUsing)
-            {
-                var usingDirective = SyntaxFactory.UsingDirective(
-                    SyntaxFactory.ParseName("System.Threading.Tasks"))
-                    .WithTrailingTrivia(SyntaxFactory.CarriageReturnLineFeed);
-
-                newRoot = compilationUnit.AddUsings(usingDirective);
-            }
-        }
-
-        return document.WithSyntaxRoot(newRoot);
+        var taskType = SyntaxFactory.ParseTypeName("global::System.Threading.Tasks.Task")
+            .WithTriviaFrom(methodDeclaration.ReturnType)
+            .WithAdditionalAnnotations(Microsoft.CodeAnalysis.Simplification.Simplifier.Annotation);
+        return document.WithSyntaxRoot(root.ReplaceNode(methodDeclaration.ReturnType, taskType));
     }
 }

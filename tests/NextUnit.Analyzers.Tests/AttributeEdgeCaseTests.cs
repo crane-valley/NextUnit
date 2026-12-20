@@ -1,0 +1,94 @@
+using NextUnit.Analyzers.Analyzers;
+using NextUnit.Analyzers.Tests.Verifiers;
+using Xunit;
+
+namespace NextUnit.Analyzers.Tests;
+
+public sealed class AttributeEdgeCaseTests
+{
+    [Fact]
+    public async Task AssemblyTimeout_RejectsInvalidValuesAsync()
+    {
+        const string source = """
+            using Deadline = NextUnit.TimeoutAttribute;
+            [assembly: {|#0:Deadline(-2)|}]
+            """;
+        var expected = CSharpAnalyzerVerifier<TimeoutValueAnalyzer>.Diagnostic("NU0006")
+            .WithLocation(0).WithArguments(-2);
+        await CSharpAnalyzerVerifier<TimeoutValueAnalyzer>.VerifyAnalyzerAsync(source, expected);
+    }
+
+    [Fact]
+    public async Task Repeat_RequiresAPositiveCountAsync()
+    {
+        const string source = """
+            using NextUnit;
+            public class T
+            {
+                [Test, {|#0:Repeat(0)|}] public void Zero() {}
+                [Test, {|#1:Repeat(-1)|}] public void Negative() {}
+                [Test, Repeat(1)] public void One() {}
+            }
+            """;
+        var zero = CSharpAnalyzerVerifier<RepeatCountAnalyzer>.Diagnostic("NU0023").WithLocation(0).WithArguments(0);
+        var negative = CSharpAnalyzerVerifier<RepeatCountAnalyzer>.Diagnostic("NU0023").WithLocation(1).WithArguments(-1);
+        await CSharpAnalyzerVerifier<RepeatCountAnalyzer>.VerifyAnalyzerAsync(source, zero, negative);
+    }
+
+    [Fact]
+    public async Task Arguments_ExcludeOnlyTheInjectedTokenAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Threading;
+            public class T
+            {
+                [Test, Arguments(1)] public void A(int n, CancellationToken token) {}
+                [Test, {|#0:Arguments(1, 2)|}] public void B(int n, CancellationToken token) {}
+                [Test, {|#1:Arguments(null!)|}] public void C(object value) {}
+                [Test, Arguments((object)null!)] public void D(object value) {}
+            }
+            """;
+        var extra = CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.Diagnostic("NU0004").WithLocation(0).WithArguments("B", 1, 2);
+        var empty = CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.Diagnostic("NU0004").WithLocation(1).WithArguments("C", 1, 0);
+        await CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.VerifyAnalyzerAsync(source, extra, empty);
+    }
+
+    [Fact]
+    public async Task SimilarNames_DoNotMatchFrameworkSymbolsAsync()
+    {
+        const string source = """
+            using NextUnit;
+            namespace Other
+            {
+                public struct CancellationToken {}
+                public class RepeatAttribute : System.Attribute { public RepeatAttribute(int count) {} }
+                public class TimeoutAttribute : System.Attribute { public TimeoutAttribute(int ms) {} }
+                public class T
+                {
+                    [Test, Repeat(0), Timeout(-1), Arguments(1, null)]
+                    public void A(int n, CancellationToken token) {}
+                }
+            }
+            """;
+        await CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.VerifyAnalyzerAsync(source);
+        await CSharpAnalyzerVerifier<RepeatCountAnalyzer>.VerifyAnalyzerAsync(source);
+        await CSharpAnalyzerVerifier<TimeoutValueAnalyzer>.VerifyAnalyzerAsync(source);
+    }
+
+    [Fact]
+    public async Task NullParamsArrays_AreEmptyAsync()
+    {
+        const string dependency = "using NextUnit; public class T { [Test, DependsOn(null!)] public void A() {} }";
+        await CSharpAnalyzerVerifier<DependsOnAnalyzer>.VerifyAnalyzerAsync(dependency);
+        const string matrix = """
+            using NextUnit;
+            public class T
+            {
+                [Test, {|#0:MatrixExclusion(null!)|}] public void A([Matrix(1)] int n) {}
+            }
+            """;
+        var empty = CSharpAnalyzerVerifier<MatrixExclusionAnalyzer>.Diagnostic("NU0008").WithLocation(0).WithArguments(0, 1);
+        await CSharpAnalyzerVerifier<MatrixExclusionAnalyzer>.VerifyAnalyzerAsync(matrix, empty);
+    }
+}

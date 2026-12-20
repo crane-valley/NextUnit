@@ -50,7 +50,7 @@ internal static class TestCaseEmitter
 
         if (arguments.HasValue)
         {
-            writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken)},");
+            writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)},");
         }
         else
         {
@@ -97,7 +97,7 @@ internal static class TestCaseEmitter
         writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({AttributeHelper.ToLiteral(testId)}),");
         writer.WriteLine($"DisplayName = {AttributeHelper.ToLiteral(displayName)},");
         EmitTestClassBlock(writer, test, lifecycleMethods);
-        writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, combination, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken)},");
+        writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, combination, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)},");
         EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
         EmitDependencyAndSkipBlock(writer, test);
         writer.WriteLine($"Arguments = {ArgumentFormatter.BuildArgumentsLiteral(combination)},");

@@ -17,15 +17,17 @@ public sealed class TimeoutValueAnalyzer : DiagnosticAnalyzer
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterSymbolAction(AnalyzeSymbol, SymbolKind.Method);
-        context.RegisterSymbolAction(AnalyzeSymbol, SymbolKind.NamedType);
+        context.RegisterSymbolAction(static ctx =>
+            AnalyzeAttributes(ctx.Symbol, ctx.ReportDiagnostic, ctx.CancellationToken), SymbolKind.Method, SymbolKind.NamedType);
+        context.RegisterCompilationAction(static ctx =>
+            AnalyzeAttributes(ctx.Compilation.Assembly, ctx.ReportDiagnostic, ctx.CancellationToken));
     }
 
-    private static void AnalyzeSymbol(SymbolAnalysisContext context)
+    private static void AnalyzeAttributes(ISymbol symbol, Action<Diagnostic> report, CancellationToken token)
     {
-        foreach (var attribute in context.Symbol.GetAttributes())
+        foreach (var attribute in symbol.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() != NextUnitAttributeNames.Timeout)
+            if (!NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Timeout))
             {
                 continue;
             }
@@ -39,10 +41,10 @@ public sealed class TimeoutValueAnalyzer : DiagnosticAnalyzer
             var millisecondsArg = constructorArgs[0];
             if (millisecondsArg.Value is int milliseconds && milliseconds <= 0)
             {
-                var location = attribute.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
-                    ?? context.Symbol.Locations[0];
+                var location = attribute.ApplicationSyntaxReference?.GetSyntax(token).GetLocation()
+                    ?? Location.None;
 
-                context.ReportDiagnostic(Diagnostic.Create(
+                report(Diagnostic.Create(
                     DiagnosticDescriptors.InvalidTimeout,
                     location,
                     milliseconds));

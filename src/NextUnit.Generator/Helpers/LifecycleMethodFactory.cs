@@ -262,6 +262,6 @@ internal static class LifecycleMethodFactory
     {
         var parameters = methodSymbol.Parameters;
         return parameters.Length > 0 &&
-            parameters[parameters.Length - 1].Type.ToDisplayString() == WellKnownTypeNames.CancellationToken;
+            WellKnownTypeNames.IsCancellationToken(parameters[parameters.Length - 1].Type);
     }
 }
