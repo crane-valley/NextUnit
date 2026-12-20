@@ -127,42 +127,80 @@ public static class PerformanceHistoryStore
         }
 
         var records = new List<HistoryRecord>();
-        var lineNumber = 0;
-        foreach (var line in File.ReadLines(path))
+        foreach (var line in ReadLines(path))
         {
-            lineNumber++;
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            int schemaVersion;
-            try
-            {
-                using var document = JsonDocument.Parse(line);
-                schemaVersion = document.RootElement.TryGetProperty(nameof(HistoryRecord.SchemaVersion), out var version)
-                    ? version.GetInt32()
-                    : 0;
-            }
-            catch (JsonException exception)
-            {
-                throw new InvalidDataException(
-                    $"{path} line {lineNumber} is not valid JSON.",
-                    exception);
-            }
-
-            if (schemaVersion != HistoryRecord.CurrentSchemaVersion)
+            if (line.Record is null)
             {
                 skippedRecords++;
-                continue;
             }
-
-            var record = JsonSerializer.Deserialize<HistoryRecord>(line, _lineOptions)
-                ?? throw new InvalidDataException($"{path} line {lineNumber} deserialised to null.");
-            records.Add(record);
+            else
+            {
+                records.Add(line.Record);
+            }
         }
 
         return records;
+    }
+
+    private sealed record StoredLine(string Text, string? BenchmarkId, string? RunId, HistoryRecord? Record);
+
+    private static IEnumerable<StoredLine> ReadLines(string path)
+    {
+        var seen = new Dictionary<(string Benchmark, string Run), (int Line, HistoryRecord Record)>();
+        var number = 0;
+        foreach (var text in File.ReadLines(path))
+        {
+            number++;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            StoredLine line;
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty(nameof(HistoryRecord.SchemaVersion), out var schema)
+                    || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version < 1)
+                {
+                    throw new InvalidDataException("Expected a positive integer SchemaVersion.");
+                }
+
+                if (version != HistoryRecord.CurrentSchemaVersion)
+                {
+                    line = new StoredLine(text, Identifier(root, nameof(HistoryRecord.BenchmarkId)),
+                        Identifier(root, nameof(HistoryRecord.RunId)), null);
+                }
+                else
+                {
+                    var record = Decode(root);
+                    var key = (record.BenchmarkId, record.RunId);
+                    if (seen.TryGetValue(key, out var previous))
+                    {
+                        if (Serialize(previous.Record) != Serialize(record))
+                        {
+                            throw new InvalidDataException($"Run {record.RunId} conflicts with line {previous.Line}.");
+                        }
+
+                        continue;
+                    }
+
+                    seen.Add(key, (number, record));
+                    line = new StoredLine(text, record.BenchmarkId, record.RunId, record);
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                throw new InvalidDataException($"{path} line {number}: {ex.Message}", ex);
+            }
+
+            yield return line;
+        }
+
+        static string? Identifier(JsonElement root, string name)
+            => root.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
     }
 
     /// <summary>Serialises one record as the single line the store appends.</summary>
@@ -170,8 +208,66 @@ public static class PerformanceHistoryStore
 
     /// <summary>Deserialises a record written by <see cref="Serialize"/>.</summary>
     public static HistoryRecord Deserialize(string json)
-        => JsonSerializer.Deserialize<HistoryRecord>(json, _lineOptions)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return Decode(document.RootElement);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Invalid history record: {ex.Message}", ex);
+        }
+    }
+
+    private static HistoryRecord Decode(JsonElement element)
+    {
+        var record = element.Deserialize<HistoryRecord>(_lineOptions)
             ?? throw new InvalidDataException("The history record deserialised to null.");
+        Validate(record, writing: false);
+        return record;
+    }
+
+    private static void Validate(HistoryRecord record, bool writing)
+    {
+        if (record.SchemaVersion != HistoryRecord.CurrentSchemaVersion
+            || record.MetricRevision <= 0 || record.GeneratedAtUtc == default
+            || record.Rounds <= 0 || record.ExpectedTestCount <= 0
+            || record.Environment is not { ProcessorCount: > 0 } environment
+            || record.Participants is not { Count: > 0 }
+            || new[] { record.BenchmarkId, record.RunId, record.Commit, record.Reference, record.Trigger,
+                environment.RunnerImage, environment.RunnerImageVersion, environment.OperatingSystem,
+                environment.Architecture, environment.Processor, environment.SdkVersion, environment.RuntimeVersion }
+                .Any(string.IsNullOrWhiteSpace))
+        {
+            throw new InvalidDataException("Invalid history schema, run identity, workload or environment.");
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var participant in record.Participants)
+        {
+            if (participant is null || string.IsNullOrWhiteSpace(participant.Framework)
+                || string.IsNullOrWhiteSpace(participant.Version) || !names.Add(participant.Framework)
+                || !Enum.IsDefined(participant.Verdict) || participant.SamplesMilliseconds is null)
+            {
+                throw new InvalidDataException("Invalid or duplicate history participant.");
+            }
+
+            // A short or invalid historical series breaks confirmation. Never publish a new one.
+            if (writing && (participant.SamplesMilliseconds.Count != record.Rounds
+                || participant.SamplesMilliseconds.Any(value => !double.IsFinite(value) || value <= 0)
+                || participant.MedianMilliseconds != RobustStatistics.Median(participant.SamplesMilliseconds)
+                || !double.IsFinite(participant.NormalizedMedian) || participant.NormalizedMedian < 0))
+            {
+                throw new InvalidDataException($"Invalid measurements for {participant.Framework}.");
+            }
+        }
+
+        if (writing && (record.Rounds % names.Count != 0 || !names.Any(RegressionGate.IsGated)))
+        {
+            throw new InvalidDataException("Expected complete rotations with a NextUnit participant.");
+        }
+    }
 
     /// <summary>
     /// Appends <paramref name="record"/> and trims the file to the most recent <see cref="MaximumRecords"/>
@@ -185,49 +281,40 @@ public static class PerformanceHistoryStore
     public static void Append(string path, HistoryRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
+        Validate(record, writing: true);
+        var lines = new List<string>();
+        if (File.Exists(path))
         {
-            Directory.CreateDirectory(directory);
+            foreach (var line in ReadLines(path))
+            {
+                if (line.RunId != record.RunId || line.BenchmarkId != record.BenchmarkId)
+                {
+                    lines.Add(line.Text);
+                }
+                else if (line.Record is null)
+                {
+                    throw new InvalidDataException($"Cannot replace run {record.RunId} from an unknown schema.");
+                }
+            }
         }
 
-        // Existing lines are carried across verbatim, including any the current schema skips, so an
-        // append never destroys a record this build happens not to understand.
-        var lines = File.Exists(path)
-            ? File.ReadAllLines(path)
-                .Where(line => !string.IsNullOrWhiteSpace(line))
-                .Where(line => !DescribesSameRun(line, record))
-                .ToList()
-            : [];
         lines.Add(Serialize(record));
         if (lines.Count > MaximumRecords)
         {
             lines.RemoveRange(0, lines.Count - MaximumRecords);
         }
 
-        File.WriteAllLines(path, lines);
-    }
-
-    /// <summary>
-    /// Whether a stored line describes the same run and benchmark as <paramref name="record"/>. The check
-    /// reads the two identifying properties directly so it works on any schema version that carries them.
-    /// </summary>
-    private static bool DescribesSameRun(string line, HistoryRecord record)
-    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
         try
         {
-            using var document = JsonDocument.Parse(line);
-            return document.RootElement.TryGetProperty(nameof(HistoryRecord.RunId), out var runId)
-                && document.RootElement.TryGetProperty(nameof(HistoryRecord.BenchmarkId), out var benchmarkId)
-                && runId.ValueKind == JsonValueKind.String
-                && benchmarkId.ValueKind == JsonValueKind.String
-                && string.Equals(runId.GetString(), record.RunId, StringComparison.Ordinal)
-                && string.Equals(benchmarkId.GetString(), record.BenchmarkId, StringComparison.Ordinal);
+            File.WriteAllLines(temporary, lines);
+            File.Move(temporary, path, overwrite: true);
         }
-        catch (JsonException)
+        finally
         {
-            // Read reports a malformed line with its location; an append must not silently drop it.
-            return false;
+            File.Delete(temporary);
         }
     }
 }
@@ -244,7 +331,7 @@ public static class BaselineKey
             record.MetricRevision,
             record.ExpectedTestCount,
             record.Rounds,
-            record.Environment.RunnerImage,
+            ImageKey(record.Environment.RunnerImage, record.Environment.OperatingSystem),
             record.Environment.Architecture,
             record.Environment.SdkVersion,
             record.Environment.RuntimeVersion,
@@ -260,11 +347,22 @@ public static class BaselineKey
             result.MetricRevision,
             result.ExpectedTestCount,
             result.Rounds,
-            result.RunnerImage,
+            ImageKey(result.RunnerImage, result.OperatingSystem),
             result.Architecture,
             result.DotNetSdkVersion,
             result.Runtime,
             result.Summaries.Select(summary => summary.Framework));
+    }
+
+    private static string ImageKey(string image, string operatingSystem)
+    {
+        if (image != "local")
+        {
+            return image;
+        }
+
+        // Local archives lack a hosted image family. Keep different systems separate even on the same CPU.
+        return $"local ({operatingSystem})";
     }
 
     private static string Compose(

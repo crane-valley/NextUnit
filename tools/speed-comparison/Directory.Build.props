@@ -12,4 +12,10 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
+  <!-- Restore imports and assets are selected before the project sets its output paths. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnifiedTests'">
+    <TestFramework Condition="'$(TestFramework)' == ''">NEXTUNIT</TestFramework>
+    <BaseIntermediateOutputPath>obj/$(TestFramework)/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**</DefaultItemExcludes>
+  </PropertyGroup>
 </Project>

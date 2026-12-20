@@ -112,7 +112,7 @@ public class BaselineKeyTests
     public void AShortDispatchCannotDisplaceTheRecordedChain()
     {
         var history = SyntheticRuns.Baseline(10);
-        var shortRun = SyntheticRuns.Result(SyntheticRuns.Samples(seed: 100, rounds: 7));
+        var shortRun = SyntheticRuns.Result(SyntheticRuns.Samples(seed: 100, rounds: 5));
 
         var result = RegressionGate.Evaluate(shortRun, history, GateSeries.Baseline);
 
@@ -136,6 +136,17 @@ public class BaselineKeyTests
         };
 
         Assert.Equal(BaselineKey.For(SyntheticRuns.Result(samples)), BaselineKey.For(upgraded));
+    }
+
+    [Test]
+    public void LocalMeasurementsFromDifferentSystemsCannotConfirmOneAnother()
+    {
+        var samples = SyntheticRuns.Samples(1);
+        var linux = SyntheticRuns.Record(samples, "local-linux", DateTimeOffset.UnixEpoch, runnerImage: "local");
+        var current = SyntheticRuns.Result(samples, runnerImage: "local");
+        Assert.Equal(BaselineKey.For(linux), BaselineKey.For(current));
+        var windows = current with { OperatingSystem = "Microsoft Windows 10.0" };
+        Assert.Equal(0, RegressionGate.Evaluate(windows, [linux], GateSeries.Baseline).BaselineRunCount);
     }
 
     [Test]

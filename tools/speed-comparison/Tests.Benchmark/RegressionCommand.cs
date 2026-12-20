@@ -19,12 +19,23 @@ internal static class RegressionCommand
     public static async Task<int> AnalyzeAsync(string[] args)
     {
         var options = ParseOptions(args, HistoryOption, RecordOption, ResultOption, ReportOption, SeriesOption);
-        var repositoryRoot = RoundRobinComparison.FindRepositoryRoot();
-        var resultsDirectory = Path.Join(repositoryRoot, "tools", "speed-comparison", "results");
-        var resultPath = options.GetValueOrDefault(ResultOption) ?? Path.Join(resultsDirectory, "runtime-comparison.json");
+        string? resultsDirectory = null;
+        string Resolve(string option, string name)
+        {
+            if (options.TryGetValue(option, out var value))
+            {
+                return value;
+            }
+
+            resultsDirectory ??= Path.Join(RoundRobinComparison.FindRepositoryRoot(), "tools", "speed-comparison", "results");
+            return Path.Join(resultsDirectory, name);
+        }
+
+        var resultPath = Resolve(ResultOption, "runtime-comparison.json");
         var historyPath = options.GetValueOrDefault(HistoryOption);
-        var recordPath = options.GetValueOrDefault(RecordOption) ?? Path.Join(resultsDirectory, "history-record.json");
-        var reportPath = options.GetValueOrDefault(ReportOption) ?? Path.Join(resultsDirectory, "REGRESSION_REPORT.md");
+        var recordPath = Resolve(RecordOption, "history-record.json");
+        var reportPath = Resolve(ReportOption, "REGRESSION_REPORT.md");
+        RequireDistinctPaths(resultPath, historyPath, recordPath, reportPath);
         var series = ParseSeries(options.GetValueOrDefault(SeriesOption));
 
         if (!File.Exists(resultPath))
@@ -63,10 +74,8 @@ internal static class RegressionCommand
         var gate = RegressionGate.Evaluate(result, history, series, skippedRecords);
         var report = RegressionReport.Render(gate);
 
-        EnsureDirectory(reportPath);
-        await File.WriteAllTextAsync(reportPath, report);
-        EnsureDirectory(recordPath);
-        await File.WriteAllTextAsync(recordPath, PerformanceHistoryStore.Serialize(gate.Record) + Environment.NewLine);
+        await WriteOutputAsync(reportPath, report);
+        await WriteOutputAsync(recordPath, PerformanceHistoryStore.Serialize(gate.Record) + Environment.NewLine);
 
         Console.WriteLine(report);
         Console.WriteLine($"Regression report: {reportPath}");
@@ -95,6 +104,7 @@ internal static class RegressionCommand
             return 1;
         }
 
+        RequireDistinctPaths(historyPath, recordPath);
         if (!File.Exists(recordPath))
         {
             Console.Error.WriteLine($"History record {recordPath} was not found.");
@@ -109,6 +119,36 @@ internal static class RegressionCommand
         return 0;
     }
 
+    private static void RequireDistinctPaths(params string?[] paths)
+    {
+        var comparer = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var seen = new HashSet<string>(comparer);
+        foreach (var path in paths)
+        {
+            if (path is null)
+            {
+                continue;
+            }
+
+            var fullPath = Path.GetFullPath(path);
+            var resolved = Path.GetPathRoot(fullPath)!;
+            foreach (var part in fullPath[resolved.Length..].Split(Path.DirectorySeparatorChar))
+            {
+                resolved = Path.Join(resolved, part);
+                if (Directory.Exists(resolved) || File.Exists(resolved))
+                {
+                    resolved = File.ResolveLinkTarget(resolved, returnFinalTarget: true)?.FullName ?? resolved;
+                }
+            }
+
+            if (!seen.Add(resolved))
+            {
+                throw new ArgumentException($"Inputs and outputs must use distinct paths. Repeated path: {path}");
+            }
+        }
+    }
+
     private static GateSeries ParseSeries(string? value) => value switch
     {
         null or "baseline" => GateSeries.Baseline,
@@ -116,11 +156,20 @@ internal static class RegressionCommand
         _ => throw new ArgumentException($"Unknown series '{value}'; expected 'baseline' or 'pull-request'.", nameof(value))
     };
 
-    private static void EnsureDirectory(string filePath)
+    private static async Task WriteOutputAsync(string path, string contents)
     {
-        if (Path.GetDirectoryName(filePath) is { Length: > 0 } directory)
+        // Replace the directory entry so an existing hard link cannot truncate an input file.
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
+        try
         {
-            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(temporary, contents);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 

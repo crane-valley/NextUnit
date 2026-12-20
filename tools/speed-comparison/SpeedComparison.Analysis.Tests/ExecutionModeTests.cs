@@ -22,7 +22,7 @@ public class ExecutionModeTests
             result.Record.Participants.Single(p => p.Framework == "NextUnit (AOT)").Verdict);
         var report = RegressionReport.Render(result);
         Assert.Contains("Too few samples", report);
-        Assert.Contains("| NextUnit (AOT) | 1.6000 | - | - | - | - | Too few samples |", report);
+        Assert.Contains("| NextUnit (AOT) | 1.6000 | - | - | - | - | - | Too few samples |", report);
         Assert.False(report.Contains("No same-mode regression", StringComparison.Ordinal));
     }
 
@@ -79,7 +79,7 @@ public class ExecutionModeTests
         Assert.Equal(RegressionVerdict.Suspected, Aot(first).Verdict);
         history.Add(first.Record);
 
-        var repeated = Current(subjectFactor: 1.25) with { RunId = "repeat", GeneratedAtUtc = DateTimeOffset.UtcNow };
+        var repeated = Current(subjectFactor: 1.25) with { RunId = "repeat", GeneratedAtUtc = first.Record.GeneratedAtUtc.AddDays(1) };
         var second = RegressionGate.Evaluate(repeated, history, GateSeries.Baseline);
         Assert.Equal(RegressionVerdict.Confirmed, Aot(second).Verdict);
         Assert.True(second.HasConfirmedRegression);
@@ -105,6 +105,7 @@ public class ExecutionModeTests
     {
         var samples = Samples();
         samples.Remove("TUnit (AOT)");
+        samples = samples.ToDictionary(pair => pair.Key, pair => pair.Value[..18]);
         var history = Enumerable.Range(0, 5).Select(i => SyntheticRuns.Record(samples, $"past-{i}", DateTimeOffset.UnixEpoch.AddDays(i))).ToArray();
         var result = RegressionGate.Evaluate(SyntheticRuns.Result(samples), history, GateSeries.Baseline);
         Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
@@ -174,7 +175,7 @@ public class ExecutionModeTests
 
     private static Dictionary<string, double[]> Samples(double managedFactor = 1, double aotFactor = 1, double subjectFactor = 1)
     {
-        var samples = SyntheticRuns.Samples(42, machineFactor: managedFactor, noiseFraction: 0);
+        var samples = SyntheticRuns.Samples(42, rounds: 21, machineFactor: managedFactor, noiseFraction: 0);
         samples["TUnit (AOT)"] = Enumerable.Repeat(25.0 * aotFactor, 21).ToArray();
         samples["NextUnit (AOT)"] = Enumerable.Repeat(20.0 * aotFactor * subjectFactor, 21).ToArray();
         return samples;

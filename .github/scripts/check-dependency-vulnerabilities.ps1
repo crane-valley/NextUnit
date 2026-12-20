@@ -207,7 +207,8 @@ function Get-TargetVulnerability {
         # dotnet list package takes no MSBuild properties, so the property is set in the environment,
         # which MSBuild reads as a global property for both the restore and the listing.
         $suffix = " with $PropertyName=$PropertyValue"
-        Set-Item -Path "env:$PropertyName" -Value $PropertyValue
+        $previousValue = [Environment]::GetEnvironmentVariable($PropertyName)
+        [Environment]::SetEnvironmentVariable($PropertyName, $PropertyValue)
     }
 
     try {
@@ -228,7 +229,12 @@ function Get-TargetVulnerability {
     }
     finally {
         if ($PropertyName) {
-            Remove-Item -Path "env:$PropertyName" -ErrorAction SilentlyContinue
+            if ($null -eq $previousValue) {
+                Remove-Item -LiteralPath "env:$PropertyName" -ErrorAction SilentlyContinue
+            }
+            else {
+                [Environment]::SetEnvironmentVariable($PropertyName, $previousValue)
+            }
         }
     }
 
@@ -413,6 +419,9 @@ try {
     if ($hasBaseline) {
         $baselineFull = (Resolve-Path -LiteralPath $BaselinePath).Path
         $relativeBaseline = ConvertTo-RepositoryPath -Path $baselineFull -RootPath $rootPath
+        if ($relativeBaseline -eq '.') {
+            throw 'BaselinePath must refer to a different checkout from Root.'
+        }
         if (-not $relativeBaseline.StartsWith('..')) {
             $excludePath = $relativeBaseline
         }

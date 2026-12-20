@@ -36,7 +36,7 @@ public class PerformanceHistoryStoreTests
         Assert.Equal("ubuntu24", records[0].Environment.RunnerImage);
         var subject = records[0].Participants.Single(participant => participant.Framework == SyntheticRuns.Subject);
         Assert.Equal(RegressionVerdict.Suspected, subject.Verdict);
-        Assert.Equal(21, subject.SamplesMilliseconds.Count);
+        Assert.Equal(record.Rounds, subject.SamplesMilliseconds.Count);
     }
 
     [Test]
@@ -165,6 +165,66 @@ public class PerformanceHistoryStoreTests
         var exception = Assert.Throws<InvalidDataException>(() => PerformanceHistoryStore.Read(path, out _));
 
         Assert.Contains("line 2", exception.Message);
+    }
+
+    [Test]
+    public void DuplicateLinesCountOnceAndConflictsIdentifyBothLines()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = directory.Resolve("history.jsonl");
+        var record = Record(1);
+        var line = PerformanceHistoryStore.Serialize(record);
+        File.WriteAllLines(path, [line, line]);
+        Assert.Equal(1, PerformanceHistoryStore.Read(path, out _).Count);
+        File.AppendAllLines(path, [PerformanceHistoryStore.Serialize(record with { Commit = "different" })]);
+
+        var error = Assert.Throws<InvalidDataException>(() => PerformanceHistoryStore.Read(path, out _));
+        Assert.Contains("line 3", error.Message);
+        Assert.Contains("line 1", error.Message);
+    }
+
+    [Test]
+    public void InvalidHistoryFieldsAreReportedWithTheirLocation()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = directory.Resolve("history.jsonl");
+        var record = Record(1);
+        foreach (var invalid in new[]
+        {
+            "{}", "null", """{"SchemaVersion":"1"}""", """{"SchemaVersion":1}""",
+            PerformanceHistoryStore.Serialize(record with { Environment = null! }),
+            PerformanceHistoryStore.Serialize(record with { Participants = [null!] })
+        })
+        {
+            File.WriteAllLines(path, ["", invalid]);
+            var error = Assert.Throws<InvalidDataException>(() => PerformanceHistoryStore.Read(path, out _));
+            Assert.Contains(path, error.Message);
+            Assert.Contains("line 2", error.Message);
+        }
+    }
+
+    [Test]
+    public void InvalidAppendAndUnknownSchemaCollisionLeaveExistingFileIntact()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = directory.Resolve("history.jsonl");
+        const string original = """{"SchemaVersion":99,"RunId":"run-2","BenchmarkId":"round-robin-runtime","FutureField":42}""";
+        File.WriteAllText(path, original);
+        var record = Record(1);
+        foreach (var invalid in new[]
+        {
+            record with { RunId = "" },
+            record with { SchemaVersion = 99 },
+            record with { Participants = null! },
+            record with { Participants = [record.Participants[0] with { MedianMilliseconds = 1 }] },
+            record with { Participants = [.. record.Participants, record.Participants[0]] },
+            record with { Participants = [record.Participants[0] with { SamplesMilliseconds = [0] }] },
+            Record(2)
+        })
+        {
+            Assert.Throws<InvalidDataException>(() => PerformanceHistoryStore.Append(path, invalid));
+            Assert.Equal(original, File.ReadAllText(path));
+        }
     }
 
     private static HistoryRecord Record(int index) => SyntheticRuns.Record(

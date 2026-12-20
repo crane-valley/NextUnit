@@ -198,7 +198,8 @@ public static class RegressionGate
         var crossModeNormalized = Normalize(currentSamples, references, result.Rounds, false);
 
         var baseline = history
-            .Where(record => record.RunId != result.RunId)
+            .Where(record => record.GeneratedAtUtc < result.GeneratedAtUtc && record.RunId != result.RunId)
+            .DistinctBy(record => (record.BenchmarkId, record.RunId))
             .Where(record => string.Equals(BaselineKey.For(record), key, StringComparison.Ordinal))
             .OrderBy(record => record.GeneratedAtUtc)
             .TakeLast(BaselineWindow)
@@ -364,13 +365,13 @@ public static class RegressionGate
         {
             Framework = summary.Framework,
             Version = summary.Version,
-            MedianMilliseconds = summary.MedianMilliseconds,
+            MedianMilliseconds = RobustStatistics.Median(samples[summary.Framework]),
             NormalizedMedian = normalized.TryGetValue(summary.Framework, out var values) && values.Length > 0
                 ? RobustStatistics.Median(values)
                 : 0,
             Verdict = assessments.FirstOrDefault(assessment => assessment.Framework == summary.Framework)?.Verdict
                 ?? RegressionVerdict.NotEvaluated,
-            SamplesMilliseconds = samples.TryGetValue(summary.Framework, out var raw) ? raw : []
+            SamplesMilliseconds = samples[summary.Framework]
         }).ToArray();
 
         return new HistoryRecord
@@ -402,7 +403,17 @@ public static class RegressionGate
 
     private static void ValidateMeasurements(ComparisonResult result)
     {
-        if (result.Rounds <= 0 || result.Summaries is null || result.Measurements is null
+        if (result.BenchmarkId != ComparisonResult.RoundRobinBenchmarkId || result.GeneratedAtUtc == default
+            || result.ExpectedTestCount <= 0 || result.ProcessorCount <= 0
+            || new[] { result.RunId, result.Commit, result.Reference, result.Trigger, result.RunnerImage,
+                result.RunnerImageVersion, result.OperatingSystem, result.Architecture, result.Processor,
+                result.DotNetSdkVersion, result.Runtime, result.Methodology }.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("Invalid run identity, workload or environment.", nameof(result));
+        }
+
+        if (result.Rounds <= 0 || result.Summaries is not { Count: > 0 } || result.Measurements is null
+            || result.Rounds % result.Summaries.Count != 0
             || result.Measurements.Count != (long)result.Rounds * result.Summaries.Count
             || !result.Summaries.Any(s => s is not null && !string.IsNullOrWhiteSpace(s.Framework) && IsGated(s.Framework)))
         {
@@ -413,12 +424,14 @@ public static class RegressionGate
         foreach (var summary in result.Summaries)
         {
             if (summary is null || string.IsNullOrWhiteSpace(summary.Framework)
-                || !frameworks.Add(summary.Framework) || summary.Runs != result.Rounds)
+                || string.IsNullOrWhiteSpace(summary.Version) || !frameworks.Add(summary.Framework) || summary.Runs != result.Rounds)
             {
                 throw new ArgumentException("Invalid or duplicate participant summary.", nameof(result));
             }
         }
 
+        var positionCounts = new Dictionary<(string Framework, int Position), int>();
+        var rotations = result.Rounds / frameworks.Count;
         var positions = new HashSet<(int Round, int Position)>();
         var samples = new HashSet<(int Round, string Framework)>();
         foreach (var sample in result.Measurements)
@@ -431,6 +444,15 @@ public static class RegressionGate
             {
                 throw new ArgumentException($"Invalid or duplicate measurement: {sample}", nameof(result));
             }
+
+            var slot = (sample.Framework, sample.Position);
+            var count = positionCounts.GetValueOrDefault(slot) + 1;
+            if (count > rotations)
+            {
+                throw new ArgumentException($"Uneven run positions for {sample.Framework}.", nameof(result));
+            }
+
+            positionCounts[slot] = count;
         }
     }
 

@@ -1,9 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup Condition="'$(TestFramework)' == ''">
-        <TestFramework>NEXTUNIT</TestFramework>
-    </PropertyGroup>
-
     <PropertyGroup>
         <TUnitVersion>1.61.15</TUnitVersion>
         <XUnitVersion>3.2.2</XUnitVersion>
@@ -44,7 +40,7 @@
 
     <PropertyGroup Condition="'$(TestFramework)' != ''">
         <OutputPath>bin\$(Configuration)-$(TestFramework)\$(TargetFramework)\</OutputPath>
-        <IntermediateOutputPath>obj\$(Configuration)-$(TestFramework)\$(TargetFramework)\</IntermediateOutputPath>
+        <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Configuration)\$(TargetFramework)\</IntermediateOutputPath>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(TestFramework)' == 'NEXTUNIT'">

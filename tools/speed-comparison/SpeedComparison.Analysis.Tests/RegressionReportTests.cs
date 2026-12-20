@@ -15,6 +15,17 @@ public class RegressionReportTests
     }
 
     [Test]
+    public void BaselineReportDistinguishesBothTailsAndDoesNotClaimToHaveWrittenHistory()
+    {
+        var result = Suspected(GateSeries.Baseline);
+        var row = result.Assessments.Single() with { RegressionProbability = 0.9982, ImprovementProbability = 0.0018 };
+        var report = RegressionReport.Render(result with { Assessments = [row] });
+        Assert.Contains("| p (slower) | p (faster) |", report);
+        Assert.Contains("| 0.9982 | 0.0018 |", report);
+        Assert.False(report.Contains("appended to the history", StringComparison.Ordinal));
+    }
+
+    [Test]
     public void AReadOnlySuspectedRunSaysItCannotConfirm()
     {
         // A pull request or a side-branch dispatch stays suspected even when the recorded run before it

@@ -25,7 +25,7 @@ internal static class SyntheticRuns
     /// </summary>
     public static Dictionary<string, double[]> Samples(
         int seed,
-        int rounds = 21,
+        int rounds = 20,
         double subjectMilliseconds = 300.0,
         double machineFactor = 1.0,
         double noiseFraction = 0.02)
@@ -59,7 +59,8 @@ internal static class SyntheticRuns
             position++;
             for (var round = 0; round < values.Length; round++)
             {
-                measurements.Add(new Measurement(round + 1, position, framework, values[round]));
+                var slot = (position - 1 + samples.Count - round % samples.Count) % samples.Count + 1;
+                measurements.Add(new Measurement(round + 1, slot, framework, values[round]));
             }
         }
 
