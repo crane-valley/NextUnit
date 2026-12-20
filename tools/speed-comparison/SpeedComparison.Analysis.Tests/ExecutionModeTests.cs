@@ -6,6 +6,62 @@ namespace SpeedComparison.Analysis.Tests;
 public class ExecutionModeTests
 {
     [Test]
+    public void SevenRoundsCannotEstablishStabilityEvenWithMatchingHistory()
+    {
+        var samples = Samples().ToDictionary(pair => pair.Key, pair => pair.Value[..7]);
+        var history = Enumerable.Range(0, 3)
+            .Select(i => SyntheticRuns.Record(samples, $"past-{i}", DateTimeOffset.UnixEpoch.AddDays(i))).ToList();
+        samples["NextUnit (AOT)"] = Enumerable.Repeat(40.0, 7).ToArray();
+
+        var result = RegressionGate.Evaluate(SyntheticRuns.Result(samples), history, GateSeries.Baseline);
+
+        Assert.Equal(3, result.BaselineRunCount);
+        Assert.True(result.Assessments.Concat(result.CrossModeAssessments)
+            .All(assessment => assessment.Verdict == RegressionVerdict.InsufficientBaseline));
+        Assert.Equal(RegressionVerdict.InsufficientBaseline,
+            result.Record.Participants.Single(p => p.Framework == "NextUnit (AOT)").Verdict);
+        var report = RegressionReport.Render(result);
+        Assert.Contains("Too few samples", report);
+        Assert.Contains("| NextUnit (AOT) | 1.6000 | - | - | - | - | Too few samples |", report);
+        Assert.False(report.Contains("No same-mode regression", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void AnUnusablePredecessorBreaksConfirmationWithoutFallingBackToAnOlderVerdict()
+    {
+        var history = History();
+        var first = RegressionGate.Evaluate(Current(subjectFactor: 1.25), history, GateSeries.Baseline);
+        history.Add(first.Record);
+        var broken = Samples(subjectFactor: 1.25);
+        broken["TUnit (AOT)"][0] = 0;
+        history.Add(SyntheticRuns.Record(broken, "broken", first.Record.GeneratedAtUtc.AddDays(1), RegressionVerdict.Confirmed));
+
+        var next = Current(subjectFactor: 1.25) with { RunId = "next", GeneratedAtUtc = first.Record.GeneratedAtUtc.AddDays(2) };
+        var result = RegressionGate.Evaluate(next, history, GateSeries.Baseline);
+
+        Assert.Equal(11, Aot(result).BaselineRunCount);
+        Assert.Equal(RegressionVerdict.NotEvaluated, Aot(result).PreviousVerdict);
+        Assert.Equal(RegressionVerdict.Suspected, Aot(result).Verdict);
+        Assert.False(result.HasConfirmedRegression);
+    }
+
+    [Test]
+    public void IncompleteAotReferenceCannotSupplyAComparisonOrConfirmARepeat()
+    {
+        var history = History();
+        var partial = Samples(subjectFactor: 1.25);
+        partial["TUnit (AOT)"] = partial["TUnit (AOT)"][..^1];
+        var result = RegressionGate.Evaluate(SyntheticRuns.Result(partial), history, GateSeries.Baseline);
+        Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
+        Assert.Equal(RegressionVerdict.Stable, result.Assessments.Single(x => x.Framework == "NextUnit").Verdict);
+
+        history.Add(SyntheticRuns.Record(partial, "short", DateTimeOffset.UnixEpoch.AddDays(11), RegressionVerdict.Suspected));
+        var next = RegressionGate.Evaluate(Current(subjectFactor: 1.25), history, GateSeries.Baseline);
+        Assert.Equal(10, Aot(next).BaselineRunCount);
+        Assert.Equal(RegressionVerdict.Suspected, Aot(next).Verdict);
+    }
+
+    [Test]
     public void DifferentCommonScalingPerMode_DoesNotRegress()
     {
         var result = RegressionGate.Evaluate(Current(managedFactor: 0.75, aotFactor: 0.85), History(), GateSeries.Baseline);
@@ -67,7 +123,10 @@ public class ExecutionModeTests
             var result = RegressionGate.Evaluate(SyntheticRuns.Result(samples), History(), GateSeries.Baseline);
             Assert.Equal(RegressionVerdict.InsufficientBaseline, Aot(result).Verdict);
             Assert.Equal(RegressionVerdict.Stable, result.Assessments.Single(x => x.Framework == "NextUnit").Verdict);
-            Assert.Contains("some participants have insufficient evidence", RegressionReport.Render(result));
+            var report = RegressionReport.Render(result);
+            Assert.Contains("some participants have insufficient evidence", report);
+            Assert.Contains("| NextUnit (AOT) | - | - | - | - | - | No valid samples |", report);
+            Assert.False(report.Contains("Baseline warming up", StringComparison.Ordinal));
         }
     }
 

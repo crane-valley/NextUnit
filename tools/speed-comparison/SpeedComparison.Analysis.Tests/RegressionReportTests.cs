@@ -6,12 +6,12 @@ namespace SpeedComparison.Analysis.Tests;
 public class RegressionReportTests
 {
     [Test]
-    public void ABaselineSuspectedRunSaysItsPredecessorWasClean()
+    public void ABaselineSuspectedRunExplainsWhyItCouldNotConfirm()
     {
         var report = RegressionReport.Render(Suspected(GateSeries.Baseline));
 
         Assert.Contains("**Suspected regression** in NextUnit", report);
-        Assert.Contains("the run recorded before it did not regress", report);
+        Assert.Contains("The preceding run did not provide usable evidence of a repeat", report);
     }
 
     [Test]

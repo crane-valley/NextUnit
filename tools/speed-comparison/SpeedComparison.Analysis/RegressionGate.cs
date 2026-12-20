@@ -6,7 +6,7 @@ public enum RegressionVerdict
     /// <summary>The participant is a reference rather than a gate subject.</summary>
     NotEvaluated,
 
-    /// <summary>Too few comparable runs have been recorded to decide anything.</summary>
+    /// <summary>There are too few usable runs or samples for a comparison.</summary>
     InsufficientBaseline,
 
     /// <summary>The run matches its baseline.</summary>
@@ -43,6 +43,9 @@ public sealed record ParticipantAssessment
 
     /// <summary>The conclusion for this participant.</summary>
     public required RegressionVerdict Verdict { get; init; }
+
+    /// <summary>How many normalized samples are available for this run.</summary>
+    public required int CurrentSampleCount { get; init; }
 
     /// <summary>The median of this run's per-round normalised samples.</summary>
     public required double CurrentNormalizedMedian { get; init; }
@@ -188,9 +191,10 @@ public static class RegressionGate
 
         var key = BaselineKey.For(result);
         var currentSamples = SamplesByFramework(result);
-        var references = currentSamples.Keys.Where(framework => !IsGated(framework)).Order(StringComparer.Ordinal).ToArray();
-        var normalized = Normalize(currentSamples, references);
-        var crossModeNormalized = Normalize(currentSamples, references, false);
+        var references = result.Summaries.Select(summary => summary.Framework)
+            .Where(framework => !IsGated(framework)).Order(StringComparer.Ordinal).ToArray();
+        var normalized = Normalize(currentSamples, references, result.Rounds);
+        var crossModeNormalized = Normalize(currentSamples, references, result.Rounds, false);
 
         var baseline = history
             .Where(record => record.RunId != result.RunId)
@@ -280,52 +284,51 @@ public static class RegressionGate
         // The floor is measured against run medians, which are independent observations, while the rank
         // test pools the samples inside those runs. Mixing the two on purpose: the floor answers "is this
         // beyond normal run-to-run movement" and the rank test answers "is the shift consistent".
-        // The history is a git branch, so a hand-edited or truncated record can carry a zero or negative
-        // sample that no measurement would produce. Such a record is dropped here rather than defended
-        // against later: it is what keeps every value below strictly positive, and therefore keeps the
-        // baseline median a safe divisor.
-        var usable = baseline
-            .Select(record => NormalizeRecord(record, matchExecutionMode).GetValueOrDefault(framework, []))
-            .Where(values => values.Length > 0 && Array.TrueForAll(values, value => value > 0))
-            .ToArray();
-        var runMedians = Array.ConvertAll(usable, RobustStatistics.Median);
-        var pooled = usable.SelectMany(values => values).ToArray();
+        var usable = new List<double[]>();
+        var previousVerdict = RegressionVerdict.NotEvaluated;
+        for (var index = 0; index < baseline.Count; index++)
+        {
+            var record = baseline[index];
+            var normalizedRecord = NormalizeRecord(record, matchExecutionMode);
+            if (!normalizedRecord.TryGetValue(framework, out var values)
+                || values.Length < MinimumComparableSamples)
+            {
+                continue;
+            }
 
-        // Confirmation reads the immediately preceding run and no further back. Gated participants are
-        // deliberately not part of the baseline key, so one can be removed and later restored; carrying a
-        // verdict across the runs that did not measure it would confirm a repeat that never happened.
-        // Statistics still use every comparable record above.
-        var previousVerdict = !matchExecutionMode || baseline.Count == 0
-            ? RegressionVerdict.NotEvaluated
-            : baseline[^1].Participants
-                .FirstOrDefault(participant => participant.Framework == framework)?.Verdict
-                ?? RegressionVerdict.NotEvaluated;
+            usable.Add(values);
+            // A missing or unusable predecessor breaks confirmation even if an older usable run regressed.
+            if (matchExecutionMode && index == baseline.Count - 1)
+            {
+                previousVerdict = record.Participants.First(participant => participant.Framework == framework).Verdict;
+            }
+        }
 
-        if (runMedians.Length < MinimumBaselineRuns || current.Length == 0)
+        if (usable.Count < MinimumBaselineRuns || current.Length < MinimumComparableSamples)
         {
             return new ParticipantAssessment
             {
                 Framework = framework,
                 Verdict = RegressionVerdict.InsufficientBaseline,
+                CurrentSampleCount = current.Length,
                 CurrentNormalizedMedian = currentMedian,
                 BaselineNormalizedMedian = 0,
                 RelativeChange = 0,
                 BaselineRobustDeviation = 0,
                 RegressionProbability = 1,
                 ImprovementProbability = 1,
-                BaselineRunCount = runMedians.Length,
+                BaselineRunCount = usable.Count,
                 PreviousVerdict = previousVerdict
             };
         }
 
+        var runMedians = usable.Select(RobustStatistics.Median).ToArray();
+        var pooled = usable.SelectMany(values => values).ToArray();
         var baselineMedian = RobustStatistics.Median(runMedians);
         var robustDeviation = RobustStatistics.RobustStandardDeviation(runMedians);
-        // Safe divisor: every sample behind runMedians was filtered to be strictly positive above, so the
-        // median of them is strictly positive too.
         var relativeChange = (currentMedian - baselineMedian) / baselineMedian;
-        var comparable = current.Length >= MinimumComparableSamples && pooled.Length >= MinimumComparableSamples;
-        var regressionProbability = comparable ? RobustStatistics.UpperTailProbability(current, pooled) : 1;
-        var improvementProbability = comparable ? RobustStatistics.UpperTailProbability(pooled, current) : 1;
+        var regressionProbability = RobustStatistics.UpperTailProbability(current, pooled);
+        var improvementProbability = RobustStatistics.UpperTailProbability(pooled, current);
         var floor = RobustDeviationMultiple * robustDeviation;
 
         var verdict = RegressionVerdict.Stable;
@@ -351,6 +354,7 @@ public static class RegressionGate
         {
             Framework = framework,
             Verdict = verdict,
+            CurrentSampleCount = current.Length,
             CurrentNormalizedMedian = currentMedian,
             BaselineNormalizedMedian = baselineMedian,
             RelativeChange = relativeChange,
@@ -423,7 +427,7 @@ public static class RegressionGate
             participant => participant.SamplesMilliseconds.ToArray(),
             StringComparer.Ordinal);
         var references = samples.Keys.Where(framework => !IsGated(framework)).Order(StringComparer.Ordinal).ToArray();
-        return Normalize(samples, references, matchExecutionMode);
+        return Normalize(samples, references, record.Rounds, matchExecutionMode);
     }
 
     /// <summary>Whether a participant uses the benchmark's explicit Native AOT naming convention.</summary>
@@ -436,6 +440,7 @@ public static class RegressionGate
     private static Dictionary<string, double[]> Normalize(
         IReadOnlyDictionary<string, double[]> samples,
         IReadOnlyList<string> references,
+        int rounds,
         bool matchExecutionMode = true)
     {
         var normalized = new Dictionary<string, double[]>(StringComparer.Ordinal);
@@ -443,16 +448,16 @@ public static class RegressionGate
         {
             var peers = references.Where(reference =>
                 !matchExecutionMode || IsAot(reference) == IsAot(framework)).ToArray();
-            if (peers.Length == 0)
+            if (peers.Length == 0 || values.Length != rounds
+                || peers.Any(peer => !samples.TryGetValue(peer, out var series) || series.Length != rounds))
             {
                 continue;
             }
 
-            var count = Math.Min(values.Length, peers.Min(reference => samples[reference].Length));
-            var series = new double[count];
+            var series = new double[rounds];
             var buffer = new double[peers.Length];
             var valid = true;
-            for (var round = 0; round < count; round++)
+            for (var round = 0; round < rounds; round++)
             {
                 for (var index = 0; index < peers.Length; index++)
                 {
@@ -467,6 +472,11 @@ public static class RegressionGate
                 }
 
                 series[round] = values[round] / RobustStatistics.GeometricMean(buffer);
+                if (!double.IsFinite(series[round]) || series[round] <= 0)
+                {
+                    valid = false;
+                    break;
+                }
             }
 
             if (valid)
