@@ -14,6 +14,16 @@ public sealed class FrameworkFailureTests
     private static readonly SessionUid _session = new("failure-probe");
 
     [Test]
+    public void TrxReporting_PreservesAnErrorAfterOtherProperties()
+    {
+        var test = Case("Error", () => { });
+        var error = new ErrorTestNodeStateProperty(new InvalidOperationException("bad input"));
+        var node = TestNodeFactory.Create(test, [new StandardOutputProperty("trace"), error], includeTrx: true);
+
+        Assert.Equal("bad input", Assert.Single(node.Properties.OfType<TrxExceptionProperty>()).Message);
+    }
+
+    [Test]
     public async Task TrxReporting_EnrichesResultsOnlyWhenEnabledAsync()
     {
         using var scope = new RegistryScope(new Registry
@@ -36,7 +46,27 @@ public sealed class FrameworkFailureTests
             Assert.Empty(update.TestNode.Properties.OfType<TrxFullyQualifiedTypeNameProperty>());
         }
 
+        var plain = new RecordingMessageBus();
+        await framework.RunAsync(_session, plain, CancellationToken.None, new NopFilter());
+        Assert.Equal(2, plain.TestNodeUpdates.Count);
+        foreach (var update in plain.TestNodeUpdates)
+        {
+            var properties = update.TestNode.Properties;
+            Assert.Empty(properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+            Assert.Empty(properties.OfType<TrxExceptionProperty>());
+            Assert.Empty(properties.OfType<TrxMessagesProperty>());
+        }
+
         trx.Enable();
+        var enabledDiscovery = new RecordingMessageBus();
+        await framework.DiscoverAsync(_session, enabledDiscovery, CancellationToken.None);
+        Assert.Equal(2, enabledDiscovery.TestNodeUpdates.Count);
+        foreach (var update in enabledDiscovery.TestNodeUpdates)
+        {
+            Assert.Single(update.TestNode.Properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+            Assert.Empty(update.TestNode.Properties.OfType<TrxExceptionProperty>());
+        }
+
         var bus = new RecordingMessageBus();
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
         Assert.Equal(2, bus.TestNodeUpdates.Count);
@@ -49,7 +79,13 @@ public sealed class FrameworkFailureTests
             Assert.False(string.IsNullOrEmpty(exception.StackTrace));
             if (node.Uid.Value == "Failure")
             {
-                Assert.Single(node.Properties.OfType<TrxMessagesProperty>());
+                var messages = Assert.Single(node.Properties.OfType<TrxMessagesProperty>());
+                var output = Assert.Single(messages.Messages.OfType<StandardOutputTrxMessage>());
+                Assert.Equal("trace", output.Message?.TrimEnd());
+            }
+            else
+            {
+                Assert.Empty(node.Properties.OfType<TrxMessagesProperty>());
             }
         }
     }

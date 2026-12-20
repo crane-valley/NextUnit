@@ -24,6 +24,8 @@ Before starting the release process:
 - [ ] All tests pass locally (`dotnet test` on test projects)
 - [ ] All CI/CD checks pass on the main branch
 - [ ] CHANGELOG.md has been updated with release notes for the new version
+- [ ] For the first release with TRX support, replace the pending release notice in
+      [TRX reports](CI_CD_INTEGRATION.md#trx-reports) with the first supported version.
 - [ ] Any new features have been documented in relevant documentation files
 
 ## Version Update Checklist
@@ -990,7 +992,8 @@ When asked to prepare a NuGet release:
 ### Verify active version references
 
 Run from the repository root after editing the version files. Supply the previous and intended
-versions as strings. This checks the active pins without matching historical release notes.
+versions as strings. This checks eleven active pins. Review the twelfth file, `CHANGELOG.md`,
+separately because it must retain historical versions.
 
 ```bash
 old_version=OLD_VERSION
@@ -1015,14 +1018,14 @@ for path in (
     "docs/MIGRATION_FROM_XUNIT.md", "docs/MIGRATION_FROM_NUNIT.md",
     "docs/MIGRATION_FROM_MSTEST.md", "samples/ClassLibrary.Sample.Tests/README.md",
 ):
-    pins[path] = r'<PackageReference Include="NextUnit" Version="([^"]+)"'
+    pins[path] = r'<PackageReference\b(?=[^>]*\bInclude="NextUnit")[^>]*\bVersion="([^"]+)"'
 
 for path, pattern in pins.items():
     values = re.findall(pattern, Path(path).read_text(encoding="utf-8"))
     if old in values:
         sys.exit(f"{path}: still pinned to {old}")
-    if values != [new]:
-        sys.exit(f"{path}: expected one {new} pin, found {values}")
+    if not values or any(value != new for value in values):
+        sys.exit(f"{path}: expected {new} pins, found {values}")
 PY
 ```
 

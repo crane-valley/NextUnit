@@ -125,7 +125,7 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 
 ## Reproducing results
 
-Start each block at the repository root. The cross-framework commands use a subshell so the
+Start each Bash block at the repository root. The cross-framework commands use a subshell so the
 working directory is restored after each run.
 
 ```bash

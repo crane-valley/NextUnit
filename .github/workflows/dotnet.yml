@@ -275,8 +275,9 @@ jobs:
         methods = report.findall(".//{*}TestMethod")
         if len(methods) != 8 or any(method.get("className") != "NextUnit.PackageSmoke.BasicTests" for method in methods):
             sys.exit("Missing or incorrect TRX test class names.")
-        if not report.findall(".//{*}TestCategoryItem[@TestCategory='PackageSmoke']"):
-            sys.exit("Missing typed row category in TRX report.")
+        rows = report.findall(".//{*}UnitTest[@name='package typed row']")
+        if len(rows) != 2 or any(row.find(".//{*}TestCategoryItem[@TestCategory='PackageSmoke']") is None for row in rows):
+            sys.exit("Expected both typed rows to have the PackageSmoke category in the TRX report.")
         PY
         # Discovery is checked separately from the run because the two report different totals and
         # only the run total was ever verified: a discovery request that publishes nodes the platform

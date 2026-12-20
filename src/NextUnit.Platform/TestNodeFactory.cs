@@ -21,7 +21,7 @@ internal static class TestNodeFactory
                 properties.Add(new TrxCategoriesProperty([.. descriptor.Categories]));
             }
 
-            var exception = properties.FirstOrDefault() switch
+            var exception = properties.OfType<TestNodeStateProperty>().FirstOrDefault() switch
             {
                 FailedTestNodeStateProperty failed => failed.Exception,
                 ErrorTestNodeStateProperty error => error.Exception,

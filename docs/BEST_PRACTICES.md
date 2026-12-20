@@ -221,7 +221,7 @@ public class SharedResourceTests
 }
 ```
 
-Class hooks run on a separate instance from each test. Use a static field for the shared
+Instance class hooks run on a separate instance from each test. Use a static field for the shared
 resource above and dispose it in class teardown. If concurrent access is unsafe, serialize
 the consumers with `[NotInParallel]` or use a separate resource per test.
 
@@ -281,7 +281,7 @@ Move setup that must run once for the entire solution to a separate CI step.
 Under the optional legacy `NextUnit.TestAdapter`, which runs
 assembly-scoped hooks only because VSTest has no session boundary, a `Session` hook does not run at
 all, so a suite on that adapter has to put the setup in `Assembly` scope. `Test` and `Class` hooks
-may be instance methods, as shown above, and both scopes are inherited from a base test class;
+can be instance methods. Both scopes are inherited from a base test class.
 `Assembly` and `Session` hooks are not inherited, and stay with the assembly that declared them.
 
 ## Parallel Execution

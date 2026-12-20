@@ -32,9 +32,9 @@ dotnet run --project tests/MyProject.Tests/MyProject.Tests.csproj
 ## TRX reports
 
 The main package includes `Microsoft.Testing.Extensions.TrxReport`. The following examples
-require the TRX capability implemented on `main`. If your package reports a missing
-`ITrxReportCapability` after the tests finish, omit the report options and the upload step
-until you upgrade to a build with that capability.
+require a build of `NextUnit.Platform` that implements `ITrxReportCapability`. This support
+is included on `main` and awaits release. On earlier builds, the reporter can fail after all
+tests pass. Omit the report options and upload step on those builds.
 
 For one project, choose a filename explicitly. For a solution, let each test host generate
 its own filename to avoid overwriting reports.
