@@ -16,8 +16,8 @@ public static class RegressionReport
         builder.AppendLine();
         builder.AppendLine($"- Baseline key: `{result.BaselineKey}`");
         builder.AppendLine(
-            Invariant($"- Primary comparable runs: {result.BaselineRunCount} of a {RegressionGate.BaselineWindow}-run window ")
-            + Invariant($"(the gate arms at {RegressionGate.MinimumBaselineRuns})"));
+            Invariant($"- Primary matching runs: {result.BaselineRunCount} of a {RegressionGate.BaselineWindow}-run window ")
+            + Invariant($"(each participant needs {RegressionGate.MinimumBaselineRuns} usable runs and at least {RegressionGate.MinimumComparableSamples} samples per run)"));
         builder.AppendLine(
             "- Series: "
             + (result.Series == GateSeries.Baseline
@@ -114,31 +114,30 @@ public static class RegressionReport
         if (result.Assessments.Any(assessment => assessment.Verdict == RegressionVerdict.Suspected))
         {
             var frameworks = Join(result.Assessments, RegressionVerdict.Suspected);
-            // The two series stay suspected for different reasons, and saying the wrong one misleads.
-            // A read-only run is capped at suspected whatever the recorded runs show, because it never
-            // enters the history; only a baseline run is suspected because its predecessor was clean.
             var reason = result.Series == GateSeries.Baseline
-                ? "Not failing: the run recorded before it did not regress."
+                ? "The preceding run did not provide usable evidence of a repeat."
                 : "Not failing: this run is not appended to the history, so it can never confirm a repeat.";
             return $"**Suspected regression** in {frameworks}. {reason}";
         }
 
+        var diagnostic = result.CrossModeAssessments.Any(assessment => assessment.Verdict == RegressionVerdict.Suspected)
+            ? " **Cross-mode movement warrants investigation**; see the diagnostic below."
+            : "";
         if (result.Assessments.All(assessment => assessment.Verdict == RegressionVerdict.InsufficientBaseline))
         {
-            return "Baseline is still warming up, so no decision was made."
-                + (result.CrossModeAssessments.Any(assessment => assessment.Verdict == RegressionVerdict.Suspected)
-                    ? " **Cross-mode movement warrants investigation**; see the diagnostic below."
-                    : "");
-        }
-
-        if (result.CrossModeAssessments.Any(assessment => assessment.Verdict == RegressionVerdict.Suspected))
-        {
-            return "No same-mode regression. **Cross-mode movement warrants investigation**; see the diagnostic below.";
+            return (result.Assessments.Any(assessment => assessment.CurrentSampleCount < RegressionGate.MinimumComparableSamples)
+                ? "Too few valid samples for a same-mode decision."
+                : "Baseline is still warming up, so no decision was made.") + diagnostic;
         }
 
         if (result.Assessments.Any(assessment => assessment.Verdict == RegressionVerdict.InsufficientBaseline))
         {
-            return "No same-mode regression detected among evaluated participants; some participants have insufficient evidence.";
+            return "No same-mode regression detected among evaluated participants; some participants have insufficient evidence." + diagnostic;
+        }
+
+        if (diagnostic.Length > 0)
+        {
+            return "No same-mode regression." + diagnostic;
         }
 
         if (result.Assessments.Any(assessment => assessment.Verdict == RegressionVerdict.Improved))
@@ -152,14 +151,27 @@ public static class RegressionReport
 
     private static string FormatRow(ParticipantAssessment assessment)
     {
+        var current = assessment.CurrentSampleCount == 0 ? "-" : Invariant($"{assessment.CurrentNormalizedMedian:F4}");
+        if (assessment.Verdict == RegressionVerdict.InsufficientBaseline)
+        {
+            var reason = assessment.CurrentSampleCount switch
+            {
+                0 => "No valid samples",
+                < RegressionGate.MinimumComparableSamples => "Too few samples",
+                _ => "Baseline warming up"
+            };
+            return $"| {assessment.Framework} | {current} | - | - | - | - | {reason} |";
+        }
+
+        var probability = Math.Min(assessment.RegressionProbability, assessment.ImprovementProbability);
         string[] cells =
         [
             assessment.Framework,
-            Invariant($"{assessment.CurrentNormalizedMedian:F4}"),
-            FormatBaseline(assessment),
-            FormatChange(assessment),
-            FormatSpread(assessment),
-            FormatProbability(assessment),
+            current,
+            Invariant($"{assessment.BaselineNormalizedMedian:F4}"),
+            Invariant($"{assessment.RelativeChange:+0.0%;-0.0%;0.0%}"),
+            Invariant($"{assessment.BaselineRobustDeviation:F4}"),
+            probability < 0.0001 ? "<0.0001" : Invariant($"{probability:F4}"),
             Describe(assessment.Verdict)
         ];
         return $"| {string.Join(" | ", cells)} |";
@@ -176,35 +188,8 @@ public static class RegressionReport
         RegressionVerdict.Suspected => "Suspected regression",
         RegressionVerdict.Improved => "Improved",
         RegressionVerdict.Stable => "Stable",
-        RegressionVerdict.InsufficientBaseline => "Baseline warming up",
         _ => "Not evaluated"
     };
-
-    private static string FormatBaseline(ParticipantAssessment assessment)
-        => assessment.BaselineRunCount < RegressionGate.MinimumBaselineRuns
-            ? "-"
-            : Invariant($"{assessment.BaselineNormalizedMedian:F4}");
-
-    private static string FormatChange(ParticipantAssessment assessment)
-        => assessment.BaselineRunCount < RegressionGate.MinimumBaselineRuns
-            ? "-"
-            : Invariant($"{assessment.RelativeChange:+0.0%;-0.0%;0.0%}");
-
-    private static string FormatSpread(ParticipantAssessment assessment)
-        => assessment.BaselineRunCount < RegressionGate.MinimumBaselineRuns
-            ? "-"
-            : Invariant($"{assessment.BaselineRobustDeviation:F4}");
-
-    private static string FormatProbability(ParticipantAssessment assessment)
-    {
-        if (assessment.BaselineRunCount < RegressionGate.MinimumBaselineRuns)
-        {
-            return "-";
-        }
-
-        var probability = Math.Min(assessment.RegressionProbability, assessment.ImprovementProbability);
-        return probability < 0.0001 ? "<0.0001" : Invariant($"{probability:F4}");
-    }
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 }

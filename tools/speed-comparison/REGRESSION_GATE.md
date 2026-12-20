@@ -80,9 +80,9 @@ identical while changing what the number means. **Bump the revision in the same 
 which retires the old baseline instead of comparing across it.
 
 The test count is in the key because resizing the suite changes the mix of startup, scheduling, and
-execution that the ratio measures. The round count is in the key because a manual dispatch may legally ask
-for fewer rounds than the schedule uses, and a run with too few samples for the rank test would otherwise
-join the normal series as an unearned `Stable` and displace a suspected run from the confirmation chain. The
+execution that the ratio measures. The round count is in the key so a short manual dispatch cannot
+displace a suspected run from the scheduled series. The rank test needs at least 8 samples per run.
+A 7-round dispatch reports its normalized medians but cannot establish stability or regression. The
 reference set is in the key because it is the denominator of the metric: dropping or adding a competing
 framework changes what every number means. Adding or removing one of NextUnit's own participants does not
 split the baseline.
@@ -156,7 +156,9 @@ Clearing all three bars produces **Suspected**, which reports and passes. The bu
 
 Confirmation reads the immediately preceding comparable run and no further back. Gated participants are not
 part of the baseline key, so one can be dropped and later restored; carrying a verdict across the runs in
-between would confirm a repeat that never happened. The statistics still use the whole window.
+between would confirm a repeat that never happened. A missing, incomplete, or invalid sample series for
+that participant or a required reference also breaks confirmation. Earlier usable runs still contribute
+to the baseline statistics.
 
 This falls out of one rule rather than a special case. A run is in the baseline series only if it will
 actually be appended, which means a non-pull-request run on `main`. Every other run, whether a pull request
@@ -178,10 +180,10 @@ other branch reports without appending, exactly like a pull request.
 
 | Verdict | Meaning | Effect |
 | ------- | ------- | ------ |
-| `InsufficientBaseline` | Fewer than 3 comparable runs recorded | Reports, passes |
+| `InsufficientBaseline` | Fewer than 3 usable runs or fewer than 8 valid current samples | Reports, passes |
 | `Stable` | Within the thresholds | Reports, passes |
 | `Improved` | Faster by the same three bars, mirrored | Reports, passes |
-| `Suspected` | Cleared all three bars; no earlier recorded run did | Reports, passes |
+| `Suspected` | Cleared all three bars without confirming a repeat | Reports, passes |
 | `Confirmed` | Cleared all three bars, and so did the recorded run before it | **Fails the job** |
 
 ## Running it locally
