@@ -1,5 +1,16 @@
 namespace NextUnit.Internal;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032",
+    Justification = "The platform needs the affected test to publish a missing prerequisite on its node.")]
+internal sealed class MissingDependencyException(
+    IReadOnlyList<TestCaseDescriptor> tests,
+    IReadOnlyDictionary<TestCaseId, string> errors)
+    : InvalidOperationException(string.Join(Environment.NewLine, errors.Values))
+{
+    public IReadOnlyList<TestCaseDescriptor> Tests { get; } = tests;
+    public IReadOnlyDictionary<TestCaseId, string> Errors { get; } = errors;
+}
+
 /// <summary>
 /// Represents a directed acyclic graph (DAG) of test case dependencies.
 /// </summary>
@@ -20,6 +31,8 @@ internal sealed class DependencyGraph
         /// </summary>
         public List<Node> Dependents { get; } = new();
 
+        public ExpandedMethod? Method { get; set; }
+
         /// <summary>
         /// Gets or sets the number of prerequisite tests that must complete before this test can run.
         /// </summary>
@@ -35,16 +48,28 @@ internal sealed class DependencyGraph
         }
     }
 
+    // Share a single completion point across rows so two expanded methods need O(rows) edges.
+    public sealed class ExpandedMethod(TestCaseId id)
+    {
+        public TestCaseId Id { get; } = id;
+        public int RowCount { get; set; }
+        public List<Node> Dependents { get; } = [];
+    }
+
     private readonly Dictionary<TestCaseId, Node> _nodes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DependencyGraph"/> class.
     /// </summary>
     /// <param name="nodes">The dictionary of nodes indexed by test case identifier.</param>
-    private DependencyGraph(Dictionary<TestCaseId, Node> nodes)
+    /// <param name="unsuccessfulMethods">Methods with a deferred source already reported as skipped or failed.</param>
+    private DependencyGraph(Dictionary<TestCaseId, Node> nodes, IReadOnlySet<TestCaseId>? unsuccessfulMethods)
     {
         _nodes = nodes;
+        UnsuccessfulMethods = unsuccessfulMethods;
     }
+
+    public IReadOnlySet<TestCaseId>? UnsuccessfulMethods { get; }
 
     /// <summary>
     /// Gets the read-only collection of nodes in the dependency graph.
@@ -55,26 +80,78 @@ internal sealed class DependencyGraph
     /// Builds a dependency graph from a collection of test case descriptors.
     /// </summary>
     /// <param name="tests">The test cases to include in the graph.</param>
+    /// <param name="unsuccessfulMethods">Methods with a deferred source already reported as skipped or failed.</param>
     /// <returns>A new dependency graph representing the test relationships.</returns>
     /// <exception cref="InvalidOperationException">Thrown when a test depends on a non-existent test.</exception>
-    public static DependencyGraph Build(IEnumerable<TestCaseDescriptor> tests)
+    public static DependencyGraph Build(IEnumerable<TestCaseDescriptor> tests, IReadOnlySet<TestCaseId>? unsuccessfulMethods = null)
     {
         var nodes = tests.ToDictionary(t => t.Id, t => new Node(t));
+        Dictionary<TestCaseId, ExpandedMethod>? methods = null;
+        Dictionary<TestCaseId, string>? errors = null;
 
         foreach (var node in nodes.Values)
         {
             foreach (var depId in node.Test.Dependencies)
             {
-                if (!nodes.TryGetValue(depId, out var dependencyNode))
+                methods ??= IndexExpandedMethods(nodes);
+                if (methods.TryGetValue(depId, out var method))
                 {
-                    throw new InvalidOperationException($"Missing dependency {depId.Value} for {node.Test.DisplayName}.");
+                    method.Dependents.Add(node);
+                }
+                else if (nodes.TryGetValue(depId, out var dependencyNode))
+                {
+                    dependencyNode.Dependents.Add(node);
+                }
+                else
+                {
+                    if (unsuccessfulMethods?.Contains(depId) != true)
+                    {
+                        errors ??= [];
+                        errors.TryAdd(node.Test.Id, $"Missing dependency {depId.Value} for {node.Test.DisplayName}.");
+                    }
+                    continue;
                 }
 
-                dependencyNode.Dependents.Add(node);
                 node.RemainingPrerequisites++;
             }
         }
 
-        return new DependencyGraph(nodes);
+        if (errors is not null)
+        {
+            throw new MissingDependencyException(nodes.Values.Select(node => node.Test).ToArray(), errors);
+        }
+        return new DependencyGraph(nodes, unsuccessfulMethods);
+    }
+
+    private static Dictionary<TestCaseId, ExpandedMethod> IndexExpandedMethods(Dictionary<TestCaseId, Node> nodes)
+    {
+        var methods = new Dictionary<TestCaseId, ExpandedMethod>();
+        foreach (var node in nodes.Values)
+        {
+            // Arguments and matrices use '[', runtime sources use ':', and repeats append '#'.
+            var id = node.Test.Id.Value;
+            var suffix = id.AsSpan().IndexOfAny('[', ':', '#');
+            if (suffix <= 0)
+            {
+                continue;
+            }
+
+            var methodId = new TestCaseId(id[..suffix]);
+            if (!methods.TryGetValue(methodId, out var method))
+            {
+                method = new ExpandedMethod(methodId);
+                methods.Add(methodId, method);
+                // A name-only dependency also covers a parameterless overload in the selection.
+                if (nodes.TryGetValue(methodId, out var plain))
+                {
+                    plain.Method = method;
+                    method.RowCount++;
+                }
+            }
+            node.Method = method;
+            method.RowCount++;
+        }
+
+        return methods;
     }
 }

@@ -1,4 +1,6 @@
 using System.Reflection;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using NextUnit.Internal;
 
@@ -7,6 +9,87 @@ namespace NextUnit.Platform.Tests;
 [NotInParallel(FilterEnvironmentConstraint.Key)]
 public sealed class DynamicDataFilteringIntegrationTests
 {
+    [Test]
+    public async Task UidRun_HandlesMissingPrerequisitesAndDeferredSelectionsAsync()
+    {
+        var original = GeneratedTestRegistryStore.Current!;
+        var calls = 0;
+        var descriptor = new TestDataDescriptor
+        {
+            BaseId = "Probe.Rows",
+            DisplayName = "Rows",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Source",
+            Parallel = new ParallelInfo { NotInParallel = true },
+            ParameterTypes = [typeof(int)],
+            DeferredEnumeration = true,
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethodWithArguments = static (_, _, _) => Task.CompletedTask,
+            DataSourceProvider = () =>
+            {
+                calls++;
+                return new[] { new TestDataRow<int>(1), new TestDataRow<int>(2) };
+            }
+        };
+        static TestCaseDescriptor Consumer(string id) => new()
+        {
+            Id = new TestCaseId(id),
+            DisplayName = id,
+            Dependencies = [new TestCaseId("Probe.Missing")],
+            DependencyInfos = [new DependencyInfo { DependsOnId = new TestCaseId("Probe.Missing") }],
+            TestClass = typeof(ProbeTarget),
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethod = static (_, _) => Task.CompletedTask
+        };
+
+        try
+        {
+            var first = Consumer("Probe.First");
+            var second = Consumer("Probe.Second");
+            GeneratedTestRegistryStore.Register(new ProbeRegistry(descriptor, [first, second]));
+            using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+            var session = new SessionUid("uid-run");
+            var discovery = new RecordingMessageBus();
+            await framework.DiscoverAsync(session, discovery, CancellationToken.None);
+            var placeholder = discovery.TestNodeUpdates.Single(node =>
+                node.TestNode.Uid.Value != first.Id.Value && node.TestNode.Uid.Value != second.Id.Value).TestNode.Uid;
+
+            async Task<RecordingMessageBus> RunSelection(params TestNodeUid[] ids)
+            {
+                var bus = new RecordingMessageBus();
+                await framework.RunAsync(session, bus, CancellationToken.None, new TestNodeUidListFilter(ids));
+                return bus;
+            }
+
+            Assert.Empty((await RunSelection(new TestNodeUid("missing"))).TestNodeUpdates);
+            var failure = Assert.Single((await RunSelection(new TestNodeUid(first.Id.Value))).TestNodeUpdates);
+            Assert.Single(failure.TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+            Assert.Equal(0, calls);
+            var rows = await RunSelection(placeholder);
+            Assert.Equal(2, rows.TestNodeUpdates.Count);
+            Assert.Equal(1, calls);
+            Assert.All(rows.TestNodeUpdates, node => Assert.Single(node.TestNode.Properties.OfType<PassedTestNodeStateProperty>()));
+            var invalid = await RunSelection(placeholder, new TestNodeUid(first.Id.Value), new TestNodeUid(second.Id.Value));
+            Assert.Equal(4, invalid.TestNodeUpdates.Count);
+            foreach (var update in invalid.TestNodeUpdates)
+            {
+                if (update.TestNode.Uid.Value == first.Id.Value || update.TestNode.Uid.Value == second.Id.Value)
+                {
+                    Assert.Single(update.TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+                }
+                else
+                {
+                    Assert.Single(update.TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
+                }
+            }
+        }
+        finally
+        {
+            GeneratedTestRegistryStore.Register(original);
+        }
+    }
+
     [Test]
     public Task IncludeCategory_EnumeratesUnselectedProviderAsync() =>
         VerifyAsync("Safe", null, null, false, false, 1, 0);
@@ -113,9 +196,9 @@ public sealed class DynamicDataFilteringIntegrationTests
         }
     }
 
-    private sealed class ProbeRegistry(TestDataDescriptor descriptor) : IGeneratedTestRegistry
+    private sealed class ProbeRegistry(TestDataDescriptor descriptor, TestCaseDescriptor[]? cases = null) : IGeneratedTestRegistry
     {
-        public IReadOnlyList<TestCaseDescriptor> TestCases => [];
+        public IReadOnlyList<TestCaseDescriptor> TestCases => cases ?? [];
         public IReadOnlyList<TestDataDescriptor> TestDataDescriptors => [descriptor];
         public IReadOnlyList<ClassDataSourceDescriptor> ClassDataSourceDescriptors => [];
         public IReadOnlyList<CombinedDataSourceDescriptor> CombinedDataSourceDescriptors => [];

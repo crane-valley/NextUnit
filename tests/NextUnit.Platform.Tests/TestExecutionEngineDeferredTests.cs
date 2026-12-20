@@ -10,6 +10,31 @@ namespace NextUnit.Platform.Tests;
 public sealed class TestExecutionEngineDeferredTests
 {
     [Test]
+    public async Task ReportedDeferredFailures_BlockDependentsWithoutAbortingTheRunAsync()
+    {
+        foreach (var source in new[] { CreateThrowingPlaceholder(), CreateEmptyPlaceholder() })
+        {
+            var prerequisite = new TestCaseId(source.DeferredDataSource!.BaseId);
+            TestCaseDescriptor Consumer(string id, bool proceed) => new()
+            {
+                Id = new TestCaseId(id),
+                TestClass = typeof(Target),
+                TestClassFactory = static (_, _) => new Target(),
+                TestMethod = static (_, _) => Task.CompletedTask,
+                Dependencies = [prerequisite],
+                DependencyInfos = [new DependencyInfo { DependsOnId = prerequisite, ProceedOnFailure = proceed }]
+            };
+
+            var sink = new RecordingSink();
+            await new TestExecutionEngine().RunAsync([source, Consumer("strict", false), Consumer("always", true)],
+                sink, CancellationToken.None);
+            Assert.Equal("always", Assert.Single(sink.Passed).Id.Value);
+            Assert.Contains(sink.Skipped, test => test.Id.Value == "strict");
+            Assert.Equal(3, sink.Reports.Count);
+        }
+    }
+
+    [Test]
     public async Task RunAsync_DeferredPlaceholder_ReportsOneResultPerRowAsync()
     {
         var sink = new RecordingSink();
