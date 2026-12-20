@@ -177,10 +177,25 @@ internal sealed class TestExecutionEngine
             {
                 // Only expanded cases remain here. Failed or empty deferred sources already
                 // received their terminal result before assembly setup.
+                var reported = false;
                 foreach (var test in testCasesList)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await trackingSink.ReportErrorAsync(test, setupFailure).ConfigureAwait(false);
+                    if (test.IsSkipped)
+                    {
+                        await trackingSink.ReportSkippedAsync(test).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await trackingSink.ReportErrorAsync(test, setupFailure).ConfigureAwait(false);
+                        reported = true;
+                    }
+                }
+
+                if (!reported)
+                {
+                    await sink.ReportErrorAsync(CreateAssemblyScopeTest(testCasesList[0], "AssemblySetup"), setupFailure)
+                        .ConfigureAwait(false);
                 }
             }
             else
@@ -631,7 +646,7 @@ internal sealed class TestExecutionEngine
     }
 
     /// <summary>
-    /// Builds a synthetic node describing an assembly-scope cleanup failure.
+    /// Builds a synthetic node describing an assembly-scope failure.
     /// </summary>
     /// <remarks>
     /// Reporting through the sink makes the failure visible as a test result in every adapter, instead

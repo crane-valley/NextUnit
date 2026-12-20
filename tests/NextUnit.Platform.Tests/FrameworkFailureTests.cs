@@ -1,3 +1,4 @@
+using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
@@ -19,7 +20,8 @@ public sealed class FrameworkFailureTests
         var closed = 0;
         var registry = new Registry
         {
-            TestCases = [Case("First", () => runs++), Case("Second", () => runs++)],
+            TestCases = [Case("First", () => runs++), Case("Second", () => runs++),
+                Case("Disabled", () => runs++).WithSkipReason("disabled")],
             GlobalBeforeSessionMethods = [(_, _) => ++attempts == 1 ? throw new InvalidOperationException("session failed") : Task.CompletedTask],
             GlobalAfterSessionMethods = [(_, _) => { closed++; return Task.CompletedTask; }]
         };
@@ -32,6 +34,9 @@ public sealed class FrameworkFailureTests
         var node = Assert.Single(bus.TestNodeUpdates).TestNode;
         Assert.Equal("First", node.Uid.Value);
         Assert.Equal("session failed", Assert.Single(node.Properties.OfType<ErrorTestNodeStateProperty>()).Exception!.Message);
+        var disabled = new RecordingMessageBus();
+        await framework.RunAsync(_session, disabled, CancellationToken.None, new TestNodeUidListFilter([new TestNodeUid("Disabled")]));
+        Assert.Single(Assert.Single(disabled.TestNodeUpdates).TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
         Assert.Equal(0, runs);
 
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
@@ -78,6 +83,26 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public async Task FailedSetup_PreservesStaticSkipsAndSurfacesTheFailureAsync()
+    {
+        var skipped = Case("Skipped", () => Assert.True(false)).WithSkipReason("disabled");
+        var registry = new Registry
+        {
+            TestCases = [skipped],
+            GlobalBeforeAssemblyMethods = [static (_, _) => throw new InvalidOperationException("assembly failed")]
+        };
+        using var scope = new RegistryScope(registry);
+        using var framework = new NextUnitFramework(null!, new NullServiceProvider());
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(2, bus.TestNodeUpdates.Count);
+        Assert.Single(bus.TestNodeUpdates[0].TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
+        Assert.Single(bus.TestNodeUpdates[1].TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+    }
+
+    [Test]
     public async Task FailedEnumeration_IsNotRetriedAndReleasesSharedSourceAsync()
     {
         var reads = 0;
@@ -115,7 +140,17 @@ public sealed class FrameworkFailureTests
         var test = Case("Failed", () =>
         {
             TestContext.Current!.Output.WriteLine("captured");
-            TestContext.Current.AttachArtifact(path, "binary");
+            TestContext.Current.AttachArtifact(Path.GetRelativePath(Environment.CurrentDirectory, path), "binary");
+            var temporary = Path.GetTempFileName();
+            try
+            {
+                TestContext.Current.AttachArtifact(temporary, "removed before publication");
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+
             Assert.True(false);
         });
         using var scope = new RegistryScope(new Registry { TestCases = [test] });
@@ -130,7 +165,7 @@ public sealed class FrameworkFailureTests
         var artifact = Assert.Single(properties.OfType<FileArtifactProperty>());
         Assert.Equal(path, artifact.FileInfo.FullName);
         Assert.Equal("binary", artifact.Description);
-        Assert.Equal(3, properties.OfType<TestMetadataProperty>().Count());
+        Assert.Equal(5, properties.OfType<TestMetadataProperty>().Count());
     }
 
     [Test]
@@ -142,6 +177,29 @@ public sealed class FrameworkFailureTests
         Assert.False(invalid.IsValid);
         Assert.Contains("--test-name-regex", invalid.ErrorMessage!);
         Assert.True((await provider.ValidateOptionArgumentsAsync(option, ["^A{1,2}$"])).IsValid);
+    }
+
+    [Test]
+    public async Task RegexValidation_UsesTheEffectivePatternSourceAsync()
+    {
+        using var guard = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", "(");
+        var provider = new NextUnitCommandLineOptionsProvider();
+        var invalid = await provider.ValidateCommandLineOptionsAsync(new Options(null));
+        Assert.False(invalid.IsValid);
+        Assert.Contains("NEXTUNIT_TEST_NAME_REGEX", invalid.ErrorMessage!);
+        Assert.True((await provider.ValidateCommandLineOptionsAsync(new Options(["^A{1,2}$"]))).IsValid);
+    }
+
+    private sealed class Options(string[]? patterns) : ICommandLineOptions
+    {
+        public bool IsOptionSet(string optionName) =>
+            optionName == NextUnitCommandLineOptionsProvider.TestNameRegexOption && patterns is not null;
+
+        public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
+        {
+            arguments = patterns ?? [];
+            return IsOptionSet(optionName);
+        }
     }
 
     private static TestCaseDescriptor Case(string id, Action action) =>

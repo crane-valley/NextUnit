@@ -80,7 +80,7 @@ internal static class TestFilterConfigurationLoader
     internal static IReadOnlyList<string> GetRegexPatterns(ICommandLineOptions? commandLineOptions) =>
         GetFilterValues(commandLineOptions, NextUnitCommandLineOptionsProvider.TestNameRegexOption, "NEXTUNIT_TEST_NAME_REGEX");
 
-    internal static List<Regex> CompileRegexPatterns(IReadOnlyList<string> patterns)
+    internal static List<Regex> CompileRegexPatterns(IReadOnlyList<string> patterns, bool compile = true)
     {
         var regexList = new List<Regex>();
 
@@ -90,7 +90,7 @@ internal static class TestFilterConfigurationLoader
             {
                 regexList.Add(new Regex(
                     pattern,
-                    RegexOptions.IgnoreCase | RegexOptions.Compiled));
+                    compile ? RegexOptions.IgnoreCase | RegexOptions.Compiled : RegexOptions.IgnoreCase));
             }
             catch (ArgumentException ex)
             {

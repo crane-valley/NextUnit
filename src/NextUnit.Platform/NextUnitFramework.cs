@@ -40,7 +40,7 @@ internal sealed class NextUnitFramework :
     private readonly TestFilterConfiguration _filterConfig;
 
     private readonly SessionLifecycleRunner _sessionHooks = new();
-    private string? _discoveryError;
+    private volatile string? _discoveryError;
     private bool _assemblyLifecycleInitialized;
     private bool _disposed;
 
@@ -136,7 +136,9 @@ internal sealed class NextUnitFramework :
         catch (Exception ex) when (!IsCriticalFailure(ex) &&
             !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
         {
-            _discoveryError = $"Test discovery failed: {ex}";
+            var failure = RunCancellationClassifier.ToFailure(ex,
+                "Test discovery threw OperationCanceledException that does not represent run cancellation.");
+            _discoveryError = $"Test discovery failed: {failure}";
             return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
         }
 
@@ -670,7 +672,14 @@ internal sealed class NextUnitFramework :
             foreach (var test in testCases)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await sink.ReportErrorAsync(test, failure).ConfigureAwait(false);
+                if (test.IsSkipped)
+                {
+                    await sink.ReportSkippedAsync(test).ConfigureAwait(false);
+                }
+                else
+                {
+                    await sink.ReportErrorAsync(test, failure).ConfigureAwait(false);
+                }
             }
 
             return;
@@ -776,8 +785,13 @@ internal sealed class NextUnitFramework :
             for (var i = 0; i < artifacts.Count; i++)
             {
                 var artifact = artifacts[i];
-                var file = new FileInfo(artifact.FilePath);
-                properties.Add(new FileArtifactProperty(file, file.Name, artifact.Description));
+                // AttachArtifact normalizes existing files, but teardown may have deleted one.
+                if (File.Exists(artifact.FilePath))
+                {
+                    var file = new FileInfo(artifact.FilePath);
+                    properties.Add(new FileArtifactProperty(file, file.Name, artifact.Description));
+                }
+
                 properties.Add(new TestMetadataProperty($"Artifact[{i}].FilePath", artifact.FilePath));
                 if (artifact.Description is not null)
                 {

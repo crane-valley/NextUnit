@@ -108,17 +108,14 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
-        // CLI patterns were already checked and take precedence over the environment.
-        return commandLineOptions.IsOptionSet(TestNameRegexOption)
-            ? ValidationResult.ValidTask
-            : ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+        return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
     }
 
     private static Task<ValidationResult> ValidatePatterns(IReadOnlyList<string> patterns)
     {
         try
         {
-            TestFilterConfigurationLoader.CompileRegexPatterns(patterns);
+            TestFilterConfigurationLoader.CompileRegexPatterns(patterns, compile: false);
             return ValidationResult.ValidTask;
         }
         catch (ArgumentException ex)
