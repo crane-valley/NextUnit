@@ -277,6 +277,97 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
         }
 
+        private static TestCase FirstRow => new($"Investigation.Dynamic:{typeof(InvestigationTarget).FullName}.FirstRows[0]",
+            new Uri(NextUnitTestExecutor.ExecutorUri), Source);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ForeignProviderCancellation_ReportsErrorAndContinues(bool selected)
+        {
+            Generated.GeneratedTestRegistry.Reset(false);
+            Generated.GeneratedTestRegistry.ProviderFailure = new OperationCanceledException("provider timeout");
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            var executor = new NextUnitTestExecutor();
+            var missing = Path.Combine(Path.GetDirectoryName(Source)!, "missing-nextunit-test-source.dll");
+            if (selected)
+            {
+                executor.RunTests(new[] { FirstRow, new TestCase("Other", FirstRow.ExecutorUri, missing) }, null, handle);
+            }
+            else
+            {
+                executor.RunTests(new[] { Source, missing }, null, handle);
+            }
+
+            var messages = ((InvestigationFrameworkHandle)handle).Messages;
+            Xunit.Assert.Contains(messages, m => m.Level == TestMessageLevel.Error && m.Message.Contains("provider timeout"));
+            Xunit.Assert.Contains(messages, m => m.Level == TestMessageLevel.Warning && m.Message.Contains(missing));
+        }
+
+        [Fact]
+        public void WrappedCriticalFailure_EscapesDiscoveryFilteringAndBothRunPaths()
+        {
+            Generated.GeneratedTestRegistry.Reset(false);
+            var failure = new InvalidOperationException("wrapped", new OutOfMemoryException("synthetic"));
+            Generated.GeneratedTestRegistry.ProviderFailure = failure;
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            var executor = new NextUnitTestExecutor();
+            void Verify(Action action) => Xunit.Assert.Same(failure, Xunit.Assert.Throws<InvalidOperationException>(action));
+
+            Verify(() => executor.RunTests(new[] { Source }, null, handle));
+            Verify(() => executor.RunTests(new[] { FirstRow }, null, handle));
+            Verify(() => new NextUnitTestDiscoverer().DiscoverTests([Source], null!, handle, new DiscoverySink()));
+            var context = DispatchProxy.Create<IRunContext, InvestigationRunContext>();
+            ((InvestigationRunContext)context).FilterFailure = failure;
+            Verify(() => executor.RunTests(new[] { Source }, context, handle));
+        }
+
+        private sealed class DiscoverySink : ITestCaseDiscoverySink
+        {
+            public List<TestCase> Cases { get; } = [];
+            public void SendTestCase(TestCase discoveredTest) => Cases.Add(discoveredTest);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void StaticOverload_ExpandsOnlyExplicitlySelectedRows(bool includeRow)
+        {
+            Generated.GeneratedTestRegistry.Reset(true, overload: true);
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            var selected = new List<TestCase> { new("Investigation.Dynamic", FirstRow.ExecutorUri, Source) };
+            if (includeRow)
+            {
+                selected.Add(FirstRow);
+            }
+
+            new NextUnitTestExecutor().RunTests(selected, null, handle);
+
+            Assert.Equal(1, Generated.GeneratedTestRegistry.OrdinaryBodyCalls);
+            Assert.Equal(includeRow ? 1 : 0, Generated.GeneratedTestRegistry.FirstProviderCalls);
+            Assert.Equal(0, Generated.GeneratedTestRegistry.SecondProviderCalls);
+            Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
+        }
+
+        [Fact]
+        public void SelectedRowMissingSinceDiscovery_ReportsIdAndRunsRemainingCases()
+        {
+            Generated.GeneratedTestRegistry.Reset(false);
+            var discovery = new DiscoverySink();
+            var logger = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            new NextUnitTestDiscoverer().DiscoverTests([Source], null!, logger, discovery);
+            Assert.Equal(2, discovery.Cases.Count);
+            Generated.GeneratedTestRegistry.EmptyRows = true;
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            new NextUnitTestExecutor().RunTests(discovery.Cases, null, handle);
+
+            var state = (InvestigationFrameworkHandle)handle;
+            Assert.Equal("Investigation.Ordinary", Assert.Single(state.Results).TestCase.FullyQualifiedName);
+            var message = Assert.Single(state.Messages);
+            Assert.Equal(TestMessageLevel.Error, message.Level);
+            Assert.Contains("FirstRows[0]", message.Message);
+        }
+
         [Fact]
         public void SelectedBaseId_PreservesDescriptorExpansionFallback()
         {
@@ -381,8 +472,13 @@ namespace NextUnit.Generated
         public static IReadOnlyList<TestDataDescriptor> TestDataDescriptors { get; private set; } = [];
         public static ConcurrentQueue<string> DependencyExecutions { get; } = [];
 
+        public static Exception? ProviderFailure { get; set; }
+        public static bool EmptyRows { get; set; }
+
         public static void Clear()
         {
+            ProviderFailure = null;
+            EmptyRows = false;
             TestCases = [];
             TestDataDescriptors = [];
             DependencyExecutions.Clear();
@@ -413,8 +509,9 @@ namespace NextUnit.Generated
             }
         };
 
-        public static void Reset(bool includeSecondProvider, bool typedRow = false, bool deferred = false, bool repeated = false, bool explicitTests = false)
+        public static void Reset(bool includeSecondProvider, bool typedRow = false, bool deferred = false, bool repeated = false, bool explicitTests = false, bool overload = false)
         {
+            Clear();
             _firstProviderCalls = 0;
             _secondProviderCalls = 0;
             _ordinaryBodyCalls = 0;
@@ -423,7 +520,7 @@ namespace NextUnit.Generated
             [
                 new TestCaseDescriptor
                 {
-                    Id = new TestCaseId("Investigation.Ordinary"),
+                    Id = new TestCaseId(overload ? "Investigation.Dynamic" : "Investigation.Ordinary"),
                     DisplayName = "Ordinary",
                     IsExplicit = explicitTests,
                     TestClass = typeof(TestAdapter.Tests.InvestigationTarget),
@@ -464,6 +561,16 @@ namespace NextUnit.Generated
                 else
                 {
                     Interlocked.Increment(ref _firstProviderCalls);
+                }
+
+                if (ProviderFailure is { } failure)
+                {
+                    throw failure;
+                }
+
+                if (EmptyRows)
+                {
+                    return Array.Empty<object[]>();
                 }
 
                 return typedRow

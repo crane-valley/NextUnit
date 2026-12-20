@@ -41,7 +41,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
                 }
                 catch (Exception ex)
                 {
-                    if (ExceptionHelper.IsCriticalException(ex))
+                    if (ExceptionHelper.IsCriticalFailure(ex))
                     {
                         throw;
                     }

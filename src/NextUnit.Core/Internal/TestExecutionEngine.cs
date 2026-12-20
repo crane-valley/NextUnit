@@ -172,13 +172,23 @@ internal sealed class TestExecutionEngine
 
         try
         {
-            // Execute assembly-level setup
-            await ExecuteAssemblySetupAsync(testCasesList, cancellationToken).ConfigureAwait(false);
-
-            // Execute tests in batches with parallel constraints
-            await foreach (var batch in scheduler.GetExecutionBatchesAsync(cancellationToken).ConfigureAwait(false))
+            var setupFailure = await ExecuteAssemblySetupAsync(testCasesList, cancellationToken).ConfigureAwait(false);
+            if (setupFailure is not null)
             {
-                await ExecuteBatchAsync(batch, trackingSink, cancellationToken).ConfigureAwait(false);
+                // Only expanded cases remain here. Failed or empty deferred sources already
+                // received their terminal result before assembly setup.
+                foreach (var test in testCasesList)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await trackingSink.ReportErrorAsync(test, setupFailure).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                await foreach (var batch in scheduler.GetExecutionBatchesAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    await ExecuteBatchAsync(batch, trackingSink, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             // The last (or only) test may ignore the token and complete normally, leaving no further
@@ -223,7 +233,7 @@ internal sealed class TestExecutionEngine
         }
 
         // A critical run-body exception (OOM, stack overflow, ...) must propagate alone and unmasked.
-        if (bodyFailure is not null && ExceptionHelper.IsCriticalException(bodyFailure.SourceException))
+        if (bodyFailure is not null && ExceptionHelper.IsCriticalFailure(bodyFailure.SourceException))
         {
             bodyFailure.Throw();
         }
@@ -310,7 +320,7 @@ internal sealed class TestExecutionEngine
             // run ending, not this source failing, and a filter leaves it to propagate without the
             // handler ever running -- which keeps the first-chance debugger behavior intact.
             catch (Exception ex) when (
-                !ExceptionHelper.IsCriticalException(ex) &&
+                !ExceptionHelper.IsCriticalFailure(ex) &&
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
                 await sink.ReportErrorAsync(testCase, ex).ConfigureAwait(false);
@@ -474,11 +484,11 @@ internal sealed class TestExecutionEngine
     /// <summary>
     /// Executes assembly-level setup methods.
     /// </summary>
-    private async Task ExecuteAssemblySetupAsync(List<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
+    private async Task<Exception?> ExecuteAssemblySetupAsync(List<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
     {
         if (testCases.Count == 0 || _assemblyBeforeMethods.Count == 0)
         {
-            return;
+            return null;
         }
 
         // Use semaphore to ensure assembly setup runs only once even in parallel execution
@@ -487,7 +497,7 @@ internal sealed class TestExecutionEngine
         {
             if (_assemblySetupExecuted)
             {
-                return;
+                return null;
             }
 
             try
@@ -499,13 +509,19 @@ internal sealed class TestExecutionEngine
                     await beforeMethod(null!, cancellationToken).ConfigureAwait(false);
                 }
             }
-            catch (TestSkippedException ex)
+            catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Assembly setup requested skip - all tests will be skipped
                 _assemblySkipReason = ex.Message;
+            }
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex) &&
+                !(ex is OperationCanceledException canceled && IsRunCancellation(canceled, cancellationToken)))
+            {
+                return RunCancellationClassifier.ToFailure(ex,
+                    "Assembly setup threw OperationCanceledException that does not represent run cancellation.");
             }
 
             _assemblySetupExecuted = true;
+            return null;
         }
         finally
         {

@@ -66,10 +66,7 @@ internal static class TestFilterConfigurationLoader
             config.TestNamePatterns = testNamePatterns;
         }
 
-        var testNameRegexPatterns = GetFilterValues(
-            commandLineOptions,
-            NextUnitCommandLineOptionsProvider.TestNameRegexOption,
-            "NEXTUNIT_TEST_NAME_REGEX");
+        var testNameRegexPatterns = GetRegexPatterns(commandLineOptions);
         if (testNameRegexPatterns.Count > 0)
         {
             config.TestNameRegexPatterns = CompileRegexPatterns(testNameRegexPatterns);
@@ -80,7 +77,10 @@ internal static class TestFilterConfigurationLoader
         return config;
     }
 
-    private static List<Regex> CompileRegexPatterns(IReadOnlyList<string> patterns)
+    internal static IReadOnlyList<string> GetRegexPatterns(ICommandLineOptions? commandLineOptions) =>
+        GetFilterValues(commandLineOptions, NextUnitCommandLineOptionsProvider.TestNameRegexOption, "NEXTUNIT_TEST_NAME_REGEX");
+
+    internal static List<Regex> CompileRegexPatterns(IReadOnlyList<string> patterns)
     {
         var regexList = new List<Regex>();
 

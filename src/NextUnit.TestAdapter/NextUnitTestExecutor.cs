@@ -63,7 +63,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                     VSTestCaseFactory.SupportedFilterProperties,
                     VSTestCaseFactory.GetFilterProperty);
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 frameworkHandle.SendMessage(TestMessageLevel.Error, $"NextUnit: Could not read test filter: {ex}");
                 return;
@@ -80,13 +80,14 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 {
                     RunTestsInAssembly(source, null, frameworkHandle, cancellationToken, testFilter);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException ex) when (
+                    !ExceptionHelper.IsCriticalFailure(ex) && RunCancellationClassifier.IsRunCancellation(ex, cancellationToken))
                 {
                     break;
                 }
                 catch (Exception ex)
                 {
-                    if (ExceptionHelper.IsCriticalException(ex))
+                    if (ExceptionHelper.IsCriticalFailure(ex))
                     {
                         throw;
                     }
@@ -141,13 +142,14 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                     var testIds = sourceGroup.Select(t => t.FullyQualifiedName).ToHashSet();
                     RunTestsInAssembly(sourceGroup.Key, testIds, frameworkHandle, cancellationToken);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException ex) when (
+                    !ExceptionHelper.IsCriticalFailure(ex) && RunCancellationClassifier.IsRunCancellation(ex, cancellationToken))
                 {
                     break;
                 }
                 catch (Exception ex)
                 {
-                    if (ExceptionHelper.IsCriticalException(ex))
+                    if (ExceptionHelper.IsCriticalFailure(ex))
                     {
                         throw;
                     }
@@ -189,19 +191,19 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
 
-        // Collect all test cases
         var allTestCases = new List<TestCaseDescriptor>();
-        var selectedDescriptorIds = testIdsToRun is null
-            ? null
-            : BuildSelectedDescriptorIds(testIdsToRun);
-        var selectedSourceIds = testIdsToRun is null ? null : BuildSelectedSourceIds(testIdsToRun);
-
-        // Get static TestCases
         var testCases = RegistryDescriptorReader.ReadDescriptors<TestCaseDescriptor>(registryType, "TestCases");
         if (testCases is not null)
         {
             allTestCases.AddRange(testCases);
         }
+
+        // An exact static ID can also be a dynamic overload's base ID. Only unresolved
+        // selections should trigger expansion, including any rows selected alongside it.
+        var dynamicIds = testIdsToRun?.ToHashSet(StringComparer.Ordinal);
+        dynamicIds?.ExceptWith(allTestCases.Select(test => test.Id.Value));
+        var selectedDescriptorIds = dynamicIds is null ? null : BuildSelectedDescriptorIds(dynamicIds);
+        var selectedSourceIds = dynamicIds is null ? null : BuildSelectedSourceIds(dynamicIds);
 
         // The run token is threaded into [TestData] expansion so an asynchronous data source is
         // interruptible; TestDataExpander does the blocking drain that this synchronous contract
@@ -219,7 +221,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             descriptor => descriptor.IsExplicit,
             RegistryDescriptorReader.CreateTestDataExpander(registryType, cancellationToken),
             allTestCases,
-            descriptor => IsSelectedTestDataSource(descriptor, testIdsToRun, selectedSourceIds));
+            descriptor => IsSelectedTestDataSource(descriptor, dynamicIds, selectedSourceIds));
 
         AddExpandedTests<ClassDataSourceDescriptor>(
             registryType,
@@ -249,6 +251,18 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             allTestCases = allTestCases
                 .Where(t => testIdsToRun.Contains(t.Id.Value) || StandsForSelectedRow(t, selectedRowGroupIds))
                 .ToList();
+
+            var matched = allTestCases.Select(test => test.Id.Value).ToHashSet(StringComparer.Ordinal);
+            var deferred = allTestCases.Where(test => test.DeferredDataSource is not null)
+                .Select(test => test.Id.Value).ToHashSet(StringComparer.Ordinal);
+            foreach (var id in testIdsToRun)
+            {
+                if (!matched.Contains(id) && !(GetRowGroupId(id) is { } group && deferred.Contains(group)))
+                {
+                    frameworkHandle.SendMessage(TestMessageLevel.Error,
+                        $"NextUnit: Selected test '{id}' was not found in '{source}'. Refresh test discovery.");
+                }
+            }
         }
         else
         {
@@ -376,21 +390,20 @@ public sealed class NextUnitTestExecutor : ITestExecutor
 
         foreach (var selectedId in selectedTestIds)
         {
-            var testId = TrimRepeatSuffix(selectedId);
-
-            if (testId.Length == 0 || testId[^1] != ']')
+            if (GetRowGroupId(selectedId) is { } group)
             {
-                continue;
-            }
-
-            var indexStart = testId.LastIndexOf('[');
-            if (indexStart > 0)
-            {
-                groupIds.Add(testId.Substring(0, indexStart));
+                groupIds.Add(group);
             }
         }
 
         return groupIds;
+    }
+
+    private static string? GetRowGroupId(string selectedId)
+    {
+        var id = TrimRepeatSuffix(selectedId);
+        var start = id.EndsWith(']') ? id.LastIndexOf('[') : -1;
+        return start > 0 ? id[..start] : null;
     }
 
     /// <summary>
