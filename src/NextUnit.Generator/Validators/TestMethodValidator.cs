@@ -143,7 +143,12 @@ internal static class TestMethodValidator
                     duplicate = !seen.Add(":ClassData:" + string.Join("+", test.ClassDataSources.Select(s => s.MetadataName)) + suffix);
                     break;
                 case TestExpansionKind.CombinedDataSource:
-                    duplicate = !seen.Add(":Combined" + suffix);
+                    // One empty inline input makes the entire product empty, even with runtime sources.
+                    if (!test.CombinedParameterSources.Any(static source =>
+                        source.Kind == ParameterDataSourceKind.Inline && source.InlineValues.IsDefaultOrEmpty))
+                    {
+                        duplicate = !seen.Add(":Combined" + suffix);
+                    }
                     break;
             }
 

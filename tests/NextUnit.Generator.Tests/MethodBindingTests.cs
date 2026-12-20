@@ -35,6 +35,18 @@ public sealed class MethodBindingTests
     }
 
     [Fact]
+    public async Task EmptyInlineSource_DoesNotReserveAnIdAsync()
+    {
+        var result = await GenerateAsync("""
+            public static int[] Rows => [1];
+            [Test] public void A([Values()] int x) {}
+            [Test] public void A([Values(1)] long x) {}
+            [Test] public void A([ValuesFromMember(nameof(Rows))] int x, [Values()] long y) {}
+            """);
+        Xunit.Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
     public async Task KeywordIdentifiers_AreEscapedOnlyInCodeAsync()
     {
         var result = await GenerateAsync("""
