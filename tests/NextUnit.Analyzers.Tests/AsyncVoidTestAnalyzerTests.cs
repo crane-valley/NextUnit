@@ -7,6 +7,27 @@ namespace NextUnit.Analyzers.Tests;
 
 public class AsyncVoidTestAnalyzerTests
 {
+    [Theory]
+    [InlineData("using Tasks = System.Threading.Tasks;", "Tasks.Task.Yield()", "Tasks.Task")]
+    [InlineData("public class Task {}", "System.Threading.Tasks.Task.Yield()", "System.Threading.Tasks.Task")]
+    public async Task CodeFix_BindsTheFrameworkTaskAsync(string declaration, string expression, string returnType)
+    {
+        var source = $$"""
+            using NextUnit;
+            {{declaration}}
+            public class T { [Test] public async void {|#0:A|}() { await {{expression}}; } }
+            """;
+        var fixedSource = $$"""
+            using NextUnit;
+            {{declaration}}
+            public class T { [Test] public async {{returnType}} A() { await {{expression}}; } }
+            """;
+        var diagnostic = CSharpCodeFixVerifier<AsyncVoidTestAnalyzer, AsyncVoidTestCodeFixProvider>
+            .Diagnostic("NU0001").WithLocation(0).WithArguments("A");
+        await CSharpCodeFixVerifier<AsyncVoidTestAnalyzer, AsyncVoidTestCodeFixProvider>
+            .VerifyCodeFixAsync(source, diagnostic, fixedSource);
+    }
+
     [Fact]
     public async Task AsyncVoidTest_ReportsDiagnosticAsync()
     {

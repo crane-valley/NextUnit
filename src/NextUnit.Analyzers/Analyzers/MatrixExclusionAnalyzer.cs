@@ -52,7 +52,7 @@ public sealed class MatrixExclusionAnalyzer : DiagnosticAnalyzer
             // The first constructor argument is the params array
             var valuesArg = attribute.ConstructorArguments[0];
             var exclusionValueCount = valuesArg.Kind == TypedConstantKind.Array
-                ? valuesArg.Values.Length
+                ? valuesArg.IsNull ? 0 : valuesArg.Values.Length
                 : 1;
 
             if (exclusionValueCount != matrixParameterCount)

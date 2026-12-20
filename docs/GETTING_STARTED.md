@@ -111,6 +111,14 @@ public class CalculatorTests
 }
 ```
 
+For `[Arguments]` and `[Matrix]` tests, leave a trailing `CancellationToken` out of the data.
+NextUnit supplies it when the test runs. To pass one null argument, use
+`[Arguments((object?)null)]`. A null `params` array supplies no values.
+
+Each overload needs distinct case IDs. Two `[Arguments]` overloads that both produce
+`Method[0]` trigger `NEXTUNIT018`. Rename one method or consolidate the rows on a single test.
+Use a positive count for `[Repeat]`. The analyzer reports `NU0023` for zero or negative counts.
+
 ### Typed Data Rows
 
 Use `TestDataRow<T>` when individual rows need their own display name, filtering metadata, or skip
@@ -698,6 +706,8 @@ excluded prerequisites are not automatically executed.
 
 When a prerequisite expands into multiple cases, the dependent waits for all selected rows and
 repetitions. A failed or skipped row blocks the dependent unless it sets `ProceedOnFailure = true`.
+Name-based dependencies cover all selected overloads. The generator checks their dependencies
+together for cycles, regardless of declaration order.
 
 Microsoft.Testing.Platform applies a request's `--filter-uid` selection to the cases that passed
 NextUnit's filters. Each UID must match exactly. Session setup can already have run when the request
@@ -810,7 +820,9 @@ public class FlakyIntegrationTests
 Timeouts, runtime skips, and run cancellation are never retried, and neither is a failure that came
 from cleaning up after the test rather than from the test: an `[After]` hook that threw, or a
 `Dispose` that threw, ends the attempts where it happened. A `[Timeout]` budget applies to each
-attempt separately, not to the whole retry sequence. A count below 1 is reported as `NU0017`.
+attempt separately. A retry count below 1 is reported as `NU0017`. A timeout must be positive at
+method, class and assembly scope (`NU0006`). If the analyzer is disabled, an invalid timeout
+falls back to the enclosing scope.
 
 Pass the supplied cancellation token to asynchronous work. If the timeout fires and the test returns
 normally, NextUnit still reports a timeout. It cannot forcibly interrupt code that ignores cancellation.

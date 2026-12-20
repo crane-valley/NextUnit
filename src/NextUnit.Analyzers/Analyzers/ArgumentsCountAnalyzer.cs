@@ -41,10 +41,15 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
             // The first constructor argument is the params array
             var argsValue = constructorArgs[0];
             var argumentCount = argsValue.Kind == TypedConstantKind.Array
-                ? argsValue.Values.Length
+                ? argsValue.IsNull ? 0 : argsValue.Values.Length
                 : 1;
 
             var parameterCount = method.Parameters.Length;
+            if (parameterCount > 0 &&
+                method.Parameters[parameterCount - 1].Type.ToDisplayString() == WellKnownTypeNames.CancellationToken)
+            {
+                parameterCount--;
+            }
 
             if (argumentCount != parameterCount)
             {

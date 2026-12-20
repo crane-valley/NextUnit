@@ -194,6 +194,13 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
+    public static readonly DiagnosticDescriptor DuplicateCaseId = Create(
+        "NEXTUNIT018",
+        "Test case identifier collision",
+        "Test '{0}' produces duplicate case identifiers. Rename the test overload or remove the duplicate source.",
+        DiagnosticSeverity.Error,
+        WellKnownDiagnosticTags.NotConfigurable);
+
     private static DiagnosticDescriptor Error(string id, string title, string messageFormat) =>
         Create(id, title, messageFormat, DiagnosticSeverity.Error);
 

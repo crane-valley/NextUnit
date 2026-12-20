@@ -12,6 +12,7 @@ internal sealed record TestMethodDescriptor
         string displayName,
         string fullyQualifiedTypeName,
         string methodName,
+        bool hasOverloads,
         bool notInParallel,
         EquatableArray<string> constraintKeys,
         string? parallelGroup,
@@ -56,6 +57,7 @@ internal sealed record TestMethodDescriptor
         DisplayName = displayName;
         FullyQualifiedTypeName = fullyQualifiedTypeName;
         MethodName = methodName;
+        HasOverloads = hasOverloads;
         NotInParallel = notInParallel;
         ConstraintKeys = constraintKeys;
         ParallelGroup = parallelGroup;
@@ -101,6 +103,8 @@ internal sealed record TestMethodDescriptor
     public string DisplayName { get; }
     public string FullyQualifiedTypeName { get; }
     public string MethodName { get; }
+    public bool HasOverloads { get; }
+    public int DataParameterCount => Parameters.Length - (AcceptsCancellationToken ? 1 : 0);
     public bool NotInParallel { get; }
     public EquatableArray<string> ConstraintKeys { get; }
     public string? ParallelGroup { get; }
@@ -451,9 +455,10 @@ internal sealed record MatrixExclusionDescriptor
 /// </summary>
 internal sealed record ClassDataSource
 {
-    public ClassDataSource(string typeName, int sharedType, string? key, string? rowTypeName)
+    public ClassDataSource(string typeName, string metadataName, int sharedType, string? key, string? rowTypeName)
     {
         TypeName = typeName;
+        MetadataName = metadataName;
         SharedType = sharedType;
         Key = key;
         RowTypeName = rowTypeName;
@@ -463,6 +468,7 @@ internal sealed record ClassDataSource
     /// Gets the fully qualified type name of the data source class.
     /// </summary>
     public string TypeName { get; }
+    public string MetadataName { get; }
 
     /// <summary>
     /// Gets the sharing scope as an integer (maps to NextUnit.SharedType enum).

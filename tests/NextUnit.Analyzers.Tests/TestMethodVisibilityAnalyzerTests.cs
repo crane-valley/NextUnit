@@ -8,6 +8,20 @@ namespace NextUnit.Analyzers.Tests;
 public class TestMethodVisibilityAnalyzerTests
 {
     [Fact]
+    public async Task ProtectedOverride_NoInvalidCodeFixAsync()
+    {
+        const string source = """
+            using NextUnit;
+            public class Base { protected virtual void A() {} }
+            public class T : Base { [Test] protected override void A() {} }
+            """;
+        var diagnostic = CSharpCodeFixVerifier<TestMethodVisibilityAnalyzer, TestMethodVisibilityCodeFixProvider>
+            .Diagnostic("NU0002").WithSpan(3, 56, 3, 57).WithArguments("A");
+        await CSharpCodeFixVerifier<TestMethodVisibilityAnalyzer, TestMethodVisibilityCodeFixProvider>
+            .VerifyCodeFixAsync(source, diagnostic, source);
+    }
+
+    [Fact]
     public async Task PrivateTestMethod_ReportsDiagnosticAsync()
     {
         var source = @"

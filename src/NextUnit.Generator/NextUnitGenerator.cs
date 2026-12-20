@@ -143,6 +143,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             displayName,
             fullyQualifiedTypeName,
             methodSymbol.Name,
+            typeSymbol.GetMembers(methodSymbol.Name).Length > 1,
             notInParallel,
             constraintKeys,
             parallelGroup,
@@ -260,6 +261,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         var emittableTests = TestCaseExpansionValidator.RemoveOverLimitTests(
             context, allTests, maxTestCasesPerMethod.Cap);
+
+        TestMethodValidator.ValidateCaseIds(context, emittableTests);
 
         // The cap the registry carries is the one this compilation actually enforced, so a build that
         // reported NEXTUNIT014 emits the default it fell back to rather than the value it refused.

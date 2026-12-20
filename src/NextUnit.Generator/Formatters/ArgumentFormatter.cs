@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NextUnit.Generator.Helpers;
 using NextUnit.Generator.Models;
 
@@ -62,7 +63,12 @@ internal static class ArgumentFormatter
         return value switch
         {
             string str => AttributeHelper.ToLiteral(str),
-            char c => $"'{c}'",
+            char c => SymbolDisplay.FormatLiteral(c, true),
+            byte b => $"(byte){FormatInvariant(b)}",
+            sbyte sb => $"(sbyte)({FormatInvariant(sb)})",
+            short s => $"(short)({FormatInvariant(s)})",
+            ushort us => $"(ushort){FormatInvariant(us)}",
+            uint ui => $"{FormatInvariant(ui)}U",
             bool b => b.ToString().ToLowerInvariant(),
             long l => $"{l.ToString(CultureInfo.InvariantCulture)}L",
             ulong ul => $"{ul.ToString(CultureInfo.InvariantCulture)}UL",
@@ -84,7 +90,7 @@ internal static class ArgumentFormatter
             double d when double.IsNegativeInfinity(d) => "global::System.Double.NegativeInfinity",
             double d => $"{d.ToString("G17", CultureInfo.InvariantCulture)}d",
             decimal m => $"{m.ToString(CultureInfo.InvariantCulture)}m",
-            // The integral primitives, which need no suffix, plus nint and nuint. They have to be
+            // The remaining integral primitives have to be
             // invariant like the rest: this is a C# literal, and a build machine whose negative sign
             // is not the ASCII hyphen - sv-SE formats it as U+2212 - would emit source the compiler
             // rejects for every negative argument.

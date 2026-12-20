@@ -37,7 +37,8 @@ public sealed class TestMethodVisibilityCodeFixProvider : CodeFixProvider
         var node = root.FindToken(diagnosticSpan.Start).Parent;
         var methodDeclaration = node?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
 
-        if (methodDeclaration is null)
+        if (methodDeclaration is null || methodDeclaration.ExplicitInterfaceSpecifier is not null ||
+            methodDeclaration.Modifiers.Any(SyntaxKind.OverrideKeyword))
         {
             return;
         }

@@ -89,7 +89,7 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
             var dependenciesArg = constructorArgs[0];
             ImmutableArray<TypedConstant> dependencies;
 
-            if (dependenciesArg.Kind == TypedConstantKind.Array)
+            if (dependenciesArg.Kind == TypedConstantKind.Array && !dependenciesArg.Values.IsDefault)
             {
                 dependencies = dependenciesArg.Values;
             }

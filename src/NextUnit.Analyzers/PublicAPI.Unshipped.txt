@@ -1,1 +1,5 @@
 #nullable enable
+NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer
+NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.RepeatCountAnalyzer() -> void
+override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
