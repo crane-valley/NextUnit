@@ -12,6 +12,17 @@ public sealed class ProgramExitCodeTests
 {
     private const string NuGetServiceIndex = "https://api.nuget.org/v3/index.json";
 
+    [Theory]
+    [InlineData("   ", NuGetServiceIndex)]
+    [InlineData("first.nupkg", " \t")]
+    public void BlankValuesAreUsageErrors(string package, string serviceIndex)
+    {
+        Assert.Equal(2, Program.Main([
+            "verify-repository-signature",
+            "--package", package,
+            "--expected-service-index", serviceIndex]));
+    }
+
     [Fact]
     public void RepeatedPackageOptionIsAUsageError()
     {

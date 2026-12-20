@@ -319,6 +319,64 @@ public class RegressionGateTests
         Assert.False(RegressionGate.IsGated("xUnit"));
     }
 
+    [Test]
+    public void OnlyDistinctEarlierRunsCanConfirmARegression()
+    {
+        var current = SyntheticRuns.Result(SyntheticRuns.Samples(100, subjectMilliseconds: 400));
+        var history = SyntheticRuns.Baseline(3);
+        var duplicate = RegressionGate.Evaluate(current, [history[0], history[0], history[0]], GateSeries.Baseline);
+        Assert.Equal(1, duplicate.BaselineRunCount);
+        Assert.Equal(RegressionVerdict.InsufficientBaseline, Subject(duplicate).Verdict);
+
+        foreach (var offset in new[] { 0, 1 })
+        {
+            var other = history[0] with
+            {
+                RunId = "other",
+                GeneratedAtUtc = current.GeneratedAtUtc.AddDays(offset),
+                Participants = [.. history[0].Participants.Select(p => p with { Verdict = RegressionVerdict.Suspected })]
+            };
+            var result = RegressionGate.Evaluate(current, [.. history, other], GateSeries.Baseline);
+            Assert.Equal(3, result.BaselineRunCount);
+            Assert.Equal(RegressionVerdict.Suspected, Subject(result).Verdict);
+        }
+    }
+
+    [Test]
+    public void IncompleteMetadataAndFixedOrderAreRejected()
+    {
+        var result = SyntheticRuns.Result(SyntheticRuns.Samples(1));
+        void Reject(ComparisonResult invalid) =>
+            Assert.Throws<ArgumentException>(() => RegressionGate.Evaluate(invalid, [], GateSeries.Baseline));
+
+        Reject(result with { RunId = null! });
+        Reject(result with { BenchmarkId = "wrong" });
+        Reject(result with { DotNetSdkVersion = " " });
+        Reject(result with { ExpectedTestCount = 0 });
+        Reject(result with { GeneratedAtUtc = default });
+        Reject(SyntheticRuns.Result(SyntheticRuns.Samples(1, rounds: 19)));
+
+        var slots = result.Summaries.Select((summary, i) => (summary.Framework, Position: i + 1))
+            .ToDictionary(entry => entry.Framework, entry => entry.Position);
+        Reject(result with
+        {
+            Measurements = [.. result.Measurements.Select(m => m with { Position = slots[m.Framework] })]
+        });
+    }
+
+    [Test]
+    public void StoredMediansComeFromMeasurements()
+    {
+        var samples = SyntheticRuns.Samples(1);
+        var current = SyntheticRuns.Result(samples);
+        current = current with { Summaries = [.. current.Summaries.Select(s => s with { MedianMilliseconds = 0 })] };
+        var record = RegressionGate.Evaluate(current, [], GateSeries.Baseline).Record;
+        foreach (var entry in record.Participants)
+        {
+            Assert.Equal(RobustStatistics.Median(samples[entry.Framework]), entry.MedianMilliseconds);
+        }
+    }
+
     private static ParticipantAssessment Subject(GateResult result)
         => result.Assessments.Single(assessment => assessment.Framework == SyntheticRuns.Subject);
 

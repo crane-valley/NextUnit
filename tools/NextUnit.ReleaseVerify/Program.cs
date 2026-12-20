@@ -97,13 +97,13 @@ internal static class Program
             }
         }
 
-        if (string.IsNullOrEmpty(package))
+        if (string.IsNullOrWhiteSpace(package))
         {
             error = $"{PackageOption} is required";
             return false;
         }
 
-        if (string.IsNullOrEmpty(expectedServiceIndex))
+        if (string.IsNullOrWhiteSpace(expectedServiceIndex))
         {
             error = $"{ServiceIndexOption} is required";
             return false;

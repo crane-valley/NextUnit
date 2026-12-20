@@ -3,6 +3,9 @@ param(
     [string]$RuntimeIdentifier
 )
 
+$ErrorActionPreference = 'Stop'
+$dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+
 if ([string]::IsNullOrWhiteSpace($RuntimeIdentifier)) {
     $os = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
         "win"
@@ -26,7 +29,7 @@ if ([string]::IsNullOrWhiteSpace($RuntimeIdentifier)) {
 
 foreach ($testFramework in @("NEXTUNIT", "TUNIT")) {
     Write-Host "Publishing $testFramework Native AOT for $Framework/$RuntimeIdentifier..."
-    dotnet publish "$PSScriptRoot/UnifiedTests/UnifiedTests.csproj" -c Release -p:TestFramework=$testFramework -p:Aot=true --framework $Framework --runtime $RuntimeIdentifier
+    & $dotnet publish "$PSScriptRoot/UnifiedTests/UnifiedTests.csproj" -c Release -p:TestFramework=$testFramework -p:Aot=true --framework $Framework --runtime $RuntimeIdentifier
     if ($LASTEXITCODE -ne 0) {
         throw "$testFramework Native AOT publish failed with exit code $LASTEXITCODE."
     }

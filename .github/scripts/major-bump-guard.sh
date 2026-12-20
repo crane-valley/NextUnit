@@ -68,15 +68,27 @@ flatten() {
 # Evaluating a pull request's own project files runs its MSBuild logic. That is not a new
 # exposure here: strict-build in this same workflow already runs dotnet build over the same tree.
 packed_projects() {
-  local tree=$1 workflow="$1/.github/workflows/release.yml"
+  local workflow="$1/.github/workflows/release.yml"
   [ -f "$workflow" ] || return 1
-  grep -oE 'src/[A-Za-z.]+/[A-Za-z.]+\.csproj' "$workflow" | sort -u
+  awk '
+    { sub(/^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]*/, "") }
+    /^[[:space:]]*dotnet[[:space:]]+pack([[:space:]]|$)/ {
+      if (!match($0, /^[[:space:]]*dotnet[[:space:]]+pack[[:space:]]+src\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.csproj([[:space:]]|$)/)) {
+        print "Unrecognized pack command on line " NR > "/dev/stderr"
+        exit 1
+      }
+      project = substr($0, RSTART, RLENGTH)
+      sub(/^[[:space:]]*dotnet[[:space:]]+pack[[:space:]]+/, "", project)
+      sub(/[[:space:]]+$/, "", project)
+      print project
+    }
+  ' "$workflow" | sort -u
 }
 
 evaluate_one() {
-  local project=$1 label=$2 output body count value
-  output=$(dotnet msbuild "$project" -getProperty:Version -p:Configuration=Release -nologo 2>&1) \
-    || fail "$label $project could not be evaluated by MSBuild: $(flatten "$output")"
+  local project=$1 label=$2 property=$3 output body count value
+  output=$(dotnet msbuild "$project" "-getProperty:$property" -p:Configuration=Release -nologo 2>&1) \
+    || fail "$label $project $property could not be evaluated by MSBuild: $(flatten "$output")"
   # The whole of stdout has to be the version. Accepting just its last non-blank line would let
   # whatever MSBuild printed ahead of that line through unexamined.
   body=$(printf '%s' "$output" | tr -d '\r' | grep -v '^[[:space:]]*$' || true)
@@ -90,14 +102,19 @@ evaluate_one() {
 # Sets VERSION_OUT rather than printing, so that fail() exits the script instead of a
 # command-substitution subshell that would swallow the ::error:: annotation.
 read_version() {
-  local tree=$1 label=$2 projects project agreed=
+  local tree=$1 label=$2 projects project version agreed=
   projects=$(packed_projects "$tree") \
-    || fail "$label tree has no .github/workflows/release.yml to take the packed project list from."
+    || fail "$label could not read the packed project list from .github/workflows/release.yml."
   [ -n "$projects" ] || fail "$label release.yml lists no packable project, so there is no version to check."
   while IFS= read -r project; do
     [ -n "$project" ] || continue
     [ -f "$tree/$project" ] || fail "$label $project is packed by release.yml but missing from the tree."
-    evaluate_one "$tree/$project" "$label"
+    evaluate_one "$tree/$project" "$label" Version
+    version=$EVALUATED
+    evaluate_one "$tree/$project" "$label" PackageVersion
+    if [ "$version" != "$EVALUATED" ]; then
+      fail "$label $project Version '$version' differs from PackageVersion '$EVALUATED'."
+    fi
     if [ -z "$agreed" ]; then
       agreed=$EVALUATED
     elif [ "$EVALUATED" != "$agreed" ]; then

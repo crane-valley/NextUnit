@@ -21,7 +21,7 @@ public static class RegressionReport
         builder.AppendLine(
             "- Series: "
             + (result.Series == GateSeries.Baseline
-                ? "default branch, appended to the history"
+                ? "baseline, eligible to confirm a repeat (append separately)"
                 // Every run that is not appended reads this way, including a manual dispatch on a side
                 // branch, so the label describes what the run does rather than guessing what triggered it.
                 : "read-only, not appended to the history"));
@@ -40,8 +40,8 @@ public static class RegressionReport
         }
 
         builder.AppendLine();
-        builder.AppendLine("| Participant | Normalized median | Baseline | Change | Robust spread | p | Verdict |");
-        builder.AppendLine("| ----------- | ----------------: | -------: | -----: | ------------: | -: | ------- |");
+        builder.AppendLine("| Participant | Normalized median | Baseline | Change | Robust spread | p (slower) | p (faster) | Verdict |");
+        builder.AppendLine("| ----------- | ----------------: | -------: | -----: | ------------: | ---------: | ---------: | ------- |");
         foreach (var row in result.Assessments.Select(FormatRow))
         {
             builder.AppendLine(row);
@@ -58,8 +58,8 @@ public static class RegressionReport
         builder.AppendLine("- Diagnostic usable runs: " + string.Join(", ", result.CrossModeAssessments.Select(
             assessment => Invariant($"{assessment.Framework}: {assessment.BaselineRunCount}"))));
         builder.AppendLine();
-        builder.AppendLine("| Participant | Normalized median | Baseline | Change | Robust spread | p | Diagnostic |");
-        builder.AppendLine("| ----------- | ----------------: | -------: | -----: | ------------: | -: | ---------- |");
+        builder.AppendLine("| Participant | Normalized median | Baseline | Change | Robust spread | p (slower) | p (faster) | Diagnostic |");
+        builder.AppendLine("| ----------- | ----------------: | -------: | -----: | ------------: | ---------: | ---------: | ---------- |");
         foreach (var row in result.CrossModeAssessments.Select(FormatRow))
         {
             builder.AppendLine(row);
@@ -160,10 +160,11 @@ public static class RegressionReport
                 < RegressionGate.MinimumComparableSamples => "Too few samples",
                 _ => "Baseline warming up"
             };
-            return $"| {assessment.Framework} | {current} | - | - | - | - | {reason} |";
+            return $"| {assessment.Framework} | {current} | - | - | - | - | - | {reason} |";
         }
 
-        var probability = Math.Min(assessment.RegressionProbability, assessment.ImprovementProbability);
+        static string Probability(double value) => value < 0.0001 ? "<0.0001" : Invariant($"{value:F4}");
+
         string[] cells =
         [
             assessment.Framework,
@@ -171,7 +172,8 @@ public static class RegressionReport
             Invariant($"{assessment.BaselineNormalizedMedian:F4}"),
             Invariant($"{assessment.RelativeChange:+0.0%;-0.0%;0.0%}"),
             Invariant($"{assessment.BaselineRobustDeviation:F4}"),
-            probability < 0.0001 ? "<0.0001" : Invariant($"{probability:F4}"),
+            Probability(assessment.RegressionProbability),
+            Probability(assessment.ImprovementProbability),
             Describe(assessment.Verdict)
         ];
         return $"| {string.Join(" | ", cells)} |";

@@ -65,7 +65,7 @@ internal static class RoundRobinComparison
             RunnerImage = EnvironmentValue("ImageOS") ?? "local",
             RunnerImageVersion = EnvironmentValue("ImageVersion") ?? "local",
             OperatingSystem = RuntimeInformation.OSDescription,
-            Architecture = RuntimeInformation.OSArchitecture.ToString(),
+            Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
             Runtime = RuntimeInformation.FrameworkDescription,
             DotNetSdkVersion = await CaptureProcessOutputAsync(repositoryRoot, "dotnet", "--version"),
             Processor = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? RuntimeInformation.ProcessArchitecture.ToString(),
@@ -330,7 +330,7 @@ internal static class RoundRobinComparison
             directory = directory.Parent;
         }
 
-        throw new InvalidOperationException("Repository root was not found.");
+        throw new InvalidDataException("Repository root was not found. Run inside the checkout or specify --result, --report and --record for analysis.");
     }
 
     private sealed record Framework(

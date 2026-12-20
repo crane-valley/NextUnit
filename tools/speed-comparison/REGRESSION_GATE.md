@@ -62,16 +62,23 @@ Appending is idempotent per run: a record replaces any line already stored for t
 rather than adding a second copy. A publishing job that retries after an uncertain push would otherwise
 record one measurement twice, and the baseline would count it as two independent observations.
 
+Repeated identical lines count once. Conflicting records for one benchmark and run ID stop analysis
+with the line numbers. A record from another schema stays untouched if an append would replace it.
+Malformed records in the current schema and missing schema versions are errors.
+
 ## Which runs are comparable
 
-A run is compared only against recorded runs with the same baseline key:
+Only distinct runs recorded strictly before the candidate measurement can contribute to the baseline.
+Runs with the same timestamp cannot establish which came first. Each participant must occupy each
+position equally often in the current measurement. The comparison also requires a matching baseline key:
 
 ```text
 round-robin-runtime | metric r3 | 127 tests | 21 rounds | ubuntu24 | X64 | sdk 10.0 | runtime 10.0 | references MSTest, NUnit, TUnit, TUnit (AOT), xUnit
 ```
 
 The key holds the benchmark, its metric revision, the size and shape of the workload, the runner image
-family, the architecture, the SDK and runtime at **major.minor**, and the set of reference participants.
+family, the process architecture, the SDK and runtime at **major.minor**, and the set of reference participants.
+Local runs use the recorded OS description to distinguish machines without a hosted image name.
 
 The metric revision is a hand-maintained number, `ComparisonResult.CurrentMetricRevision`. Counts cannot
 catch every incompatible change: altering the warm-up policy, the arguments the measured processes receive,
@@ -141,6 +148,9 @@ A run has to clear three independent bars before it is even flagged.
 | Robust spread | at least 3 robust standard deviations above the baseline median | Measured across baseline **run medians**, which are independent observations, so the bar reflects the run-to-run movement this configuration actually exhibits. A noisy baseline raises its own bar. |
 | Rank test | one-sided Mann-Whitney U at p < 0.01 | Distribution-free, so it does not assume normally distributed timings, and robust to the occasional outlier a process benchmark always produces. |
 
+The tables report separate one-sided p-values for slower and faster measurements. A change must
+clear the rank test in the same direction as the change in median.
+
 The spread bar and the rank test look at different things on purpose. The spread bar asks whether the run
 sits outside normal run-to-run movement, using one median per recorded run. The rank test asks whether the
 shift is consistent, using the pooled per-round samples of the baseline window. Samples within a run are
@@ -203,7 +213,9 @@ report, and exits non-zero for invalid input or a confirmed regression. Omitting
 an empty baseline. An explicitly named history file must exist. An empty file is useful for seeing the
 report format. `--series pull-request` reproduces what a pull request would report.
 
-To grow a local history, append each record after analysing it:
+Outside the checkout, run the built CLI with explicit `--result`, `--report` and `--record` paths.
+Use distinct paths for every input and output, including `--history` when supplied. Analysis alone
+leaves the history unchanged. To grow a local history, append each record after analysing it:
 
 ```bash
 dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- \

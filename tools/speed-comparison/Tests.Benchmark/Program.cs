@@ -21,7 +21,7 @@ try
         }
     }
 }
-catch (Exception ex) when (ex is ArgumentException or InvalidDataException or FormatException or OverflowException)
+catch (Exception ex) when (ex is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or FormatException or OverflowException)
 {
     Console.Error.WriteLine(ex.Message);
     return 1;
