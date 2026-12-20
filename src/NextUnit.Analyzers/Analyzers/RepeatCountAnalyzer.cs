@@ -25,7 +25,7 @@ public sealed class RepeatCountAnalyzer : DiagnosticAnalyzer
     {
         foreach (var attribute in context.Symbol.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() == NextUnitAttributeNames.Repeat &&
+            if (NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Repeat) &&
                 attribute.ConstructorArguments.Length > 0 &&
                 attribute.ConstructorArguments[0].Value is int count && count < 1)
             {

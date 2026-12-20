@@ -54,13 +54,11 @@ internal sealed record ParameterDescriptor
         string name,
         string typeofName,
         string fullyQualifiedTypeName,
-        string displayTypeName,
         bool isValueType)
     {
         Name = name;
         TypeofName = typeofName;
         FullyQualifiedTypeName = fullyQualifiedTypeName;
-        DisplayTypeName = displayTypeName;
         IsValueType = isValueType;
     }
 
@@ -78,11 +76,6 @@ internal sealed record ParameterDescriptor
     /// Gets the fully qualified parameter type name.
     /// </summary>
     public string FullyQualifiedTypeName { get; }
-
-    /// <summary>
-    /// Gets the parameter type in the default display format.
-    /// </summary>
-    public string DisplayTypeName { get; }
 
     /// <summary>
     /// Gets a value indicating whether the parameter type is a value type.

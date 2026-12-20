@@ -26,7 +26,7 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
 
         foreach (var attribute in method.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() != NextUnitAttributeNames.Arguments)
+            if (!NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Arguments))
             {
                 continue;
             }
@@ -46,7 +46,7 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
 
             var parameterCount = method.Parameters.Length;
             if (parameterCount > 0 &&
-                method.Parameters[parameterCount - 1].Type.ToDisplayString() == WellKnownTypeNames.CancellationToken)
+                WellKnownTypeNames.IsCancellationToken(method.Parameters[parameterCount - 1].Type))
             {
                 parameterCount--;
             }

@@ -55,6 +55,28 @@ public sealed class AttributeEdgeCaseTests
     }
 
     [Fact]
+    public async Task SimilarNames_DoNotMatchFrameworkSymbolsAsync()
+    {
+        const string source = """
+            using NextUnit;
+            namespace Other
+            {
+                public struct CancellationToken {}
+                public class RepeatAttribute : System.Attribute { public RepeatAttribute(int count) {} }
+                public class TimeoutAttribute : System.Attribute { public TimeoutAttribute(int ms) {} }
+                public class T
+                {
+                    [Test, Repeat(0), Timeout(-1), Arguments(1, null)]
+                    public void A(int n, CancellationToken token) {}
+                }
+            }
+            """;
+        await CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.VerifyAnalyzerAsync(source);
+        await CSharpAnalyzerVerifier<RepeatCountAnalyzer>.VerifyAnalyzerAsync(source);
+        await CSharpAnalyzerVerifier<TimeoutValueAnalyzer>.VerifyAnalyzerAsync(source);
+    }
+
+    [Fact]
     public async Task NullParamsArrays_AreEmptyAsync()
     {
         const string dependency = "using NextUnit; public class T { [Test, DependsOn(null!)] public void A() {} }";

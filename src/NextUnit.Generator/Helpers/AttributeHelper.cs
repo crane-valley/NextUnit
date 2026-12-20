@@ -813,7 +813,6 @@ internal static class AttributeHelper
                 // A dynamic argument would defer overload selection to the runtime binder.
                 parameter.Type.TypeKind == TypeKind.Dynamic ? "object" : parameter.Type.ToDisplayString(TypeExpressionFormat),
                 parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                parameter.Type.ToDisplayString(),
                 parameter.Type.IsValueType));
         }
 

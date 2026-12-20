@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
 
 namespace NextUnit.CodeAnalysis.Shared;
 
@@ -25,6 +26,14 @@ internal static class NextUnitAttributeNames
     /// Namespace that declares the NextUnit attributes.
     /// </summary>
     public const string Namespace = "NextUnit";
+
+    public static bool MatchesNonGeneric(AttributeData attribute, string simpleName) =>
+        attribute.AttributeClass is
+        {
+            Arity: 0,
+            ContainingType: null,
+            ContainingNamespace: { Name: Namespace, ContainingNamespace.IsGlobalNamespace: true }
+        } type && type.Name == simpleName;
 
     public const string Test = "NextUnit.TestAttribute";
     public const string Before = "NextUnit.BeforeAttribute";
@@ -71,6 +80,8 @@ internal static class NextUnitAttributeNames
     {
         public const string Test = "TestAttribute";
         public const string Arguments = "ArgumentsAttribute";
+        public const string Repeat = "RepeatAttribute";
+        public const string Timeout = "TimeoutAttribute";
 
         /// <summary>
         /// Shared by <c>[Retry]</c> and <c>[Retry&lt;TPolicy&gt;]</c>: <c>ISymbol.Name</c> carries no

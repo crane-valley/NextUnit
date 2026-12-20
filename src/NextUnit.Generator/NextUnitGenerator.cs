@@ -162,7 +162,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             tags,
             methodSymbol.IsStatic,
             GetMethodReturnKind(methodSymbol, knownTypes),
-            HasTrailingCancellationToken(parameters),
+            HasTrailingCancellationToken(methodSymbol.Parameters),
             constructorMetadata.Kind,
             constructorMetadata.RequiresTestOutput,
             constructorMetadata.RequiresTestContext,
@@ -225,9 +225,9 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         return knownTypes.Classify(methodSymbol);
     }
 
-    private static bool HasTrailingCancellationToken(EquatableArray<ParameterDescriptor> parameters) =>
+    private static bool HasTrailingCancellationToken(ImmutableArray<IParameterSymbol> parameters) =>
         parameters.Length > 0 &&
-        parameters[parameters.Length - 1].DisplayTypeName == WellKnownTypeNames.CancellationToken;
+        WellKnownTypeNames.IsCancellationToken(parameters[parameters.Length - 1].Type);
 
     private static void EmitRegistry(
         SourceProductionContext context,

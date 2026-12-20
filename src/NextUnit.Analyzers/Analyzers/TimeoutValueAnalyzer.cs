@@ -27,7 +27,7 @@ public sealed class TimeoutValueAnalyzer : DiagnosticAnalyzer
     {
         foreach (var attribute in symbol.GetAttributes())
         {
-            if (attribute.AttributeClass?.ToDisplayString() != NextUnitAttributeNames.Timeout)
+            if (!NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Timeout))
             {
                 continue;
             }
