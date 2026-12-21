@@ -7,6 +7,28 @@ namespace SpeedComparison.Analysis.Tests;
 public sealed class BenchmarkProcessTests
 {
     [Test]
+    [NotInParallel]
+    public void DeadlineToleratesOuterWhitespaceAndRejectsInvalidSeconds()
+    {
+        const string name = "NEXTUNIT_BENCHMARK_RUN_TIMEOUT_SECONDS";
+        var original = Environment.GetEnvironmentVariable(name);
+        try
+        {
+            Environment.SetEnvironmentVariable(name, " 120 ");
+            Assert.Equal(TimeSpan.FromSeconds(120), BenchmarkProcess.RunTimeout);
+            foreach (var invalid in new[] { "-1", "0", "86401", "12 0", "0.5" })
+            {
+                Environment.SetEnvironmentVariable(name, invalid);
+                Assert.Throws<ArgumentException>(() => _ = BenchmarkProcess.RunTimeout);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, original);
+        }
+    }
+
+    [Test]
     public async Task DeadlineStopsABlockedChildAsync(CancellationToken cancellationToken)
     {
         var command = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh")

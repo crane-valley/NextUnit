@@ -16,7 +16,7 @@ internal static class BenchmarkProcess
         {
             return TimeSpan.FromSeconds(fallback);
         }
-        if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ||
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) ||
             seconds is < 1 or > 86400)
         {
             throw new ArgumentException($"{name} must be a whole number of seconds from 1 to 86400.");
