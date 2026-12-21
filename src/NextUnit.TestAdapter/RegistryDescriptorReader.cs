@@ -65,7 +65,7 @@ internal static class RegistryDescriptorReader
     /// Paired with the cap for the same reason as <see cref="CreateTestDataExpander"/>.
     /// </remarks>
     public static Func<IEnumerable<ClassDataSourceDescriptor>, IEnumerable<TestCaseDescriptor>> CreateClassDataSourceExpander(
-        Type registryType, SharedInstanceStore? store = null)
+        Type registryType, SharedInstanceStore store)
     {
         var registryCap = ReadRegistryCap(registryType);
 
@@ -89,7 +89,7 @@ internal static class RegistryDescriptorReader
     /// </para>
     /// </remarks>
     public static Func<IEnumerable<CombinedDataSourceDescriptor>, IEnumerable<TestCaseDescriptor>> CreateCombinedExpander(
-        Type registryType, SharedInstanceStore? store = null)
+        Type registryType, SharedInstanceStore store)
     {
         var registryCap = ReadRegistryCap(registryType);
 

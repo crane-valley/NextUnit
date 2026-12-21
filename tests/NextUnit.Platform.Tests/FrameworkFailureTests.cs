@@ -387,6 +387,47 @@ public sealed class FrameworkFailureTests
         Assert.Empty(bus.TestNodeUpdates);
     }
 
+    [Test]
+    public async Task DiscoveryRetry_CanCancelWhileFailedSourceIsDisposingAsync()
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        using var scope = new RegistryScope(SharedSourceRegistry(
+            () => new BlockingCleanup(started, resume),
+            _ => ++reads == 1 ? throw new InvalidOperationException("Failed read") : [1]));
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
+        var bus = new RecordingMessageBus();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => framework.DiscoverAsync(_session, bus, default));
+
+        using var cancellation = new CancellationTokenSource();
+        var retry = framework.DiscoverAsync(_session, bus, cancellation.Token);
+        var other = framework.DiscoverAsync(_session, bus, default);
+        try
+        {
+            await started.Task.WaitAsync(timeout);
+            cancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => retry.WaitAsync(timeout));
+            Assert.Equal(1, reads);
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+        await other.WaitAsync(timeout);
+        Assert.Equal(1, bus.TestNodeUpdates.Count);
+    }
+
+    private sealed class BlockingCleanup(TaskCompletionSource started, TaskCompletionSource resume) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            started.TrySetResult();
+            return new ValueTask(resume.Task);
+        }
+    }
+
     private static Registry SharedSourceRegistry(DataSourceProviderDelegate factory, Func<object, IEnumerable<object?>> read) =>
         new()
         {

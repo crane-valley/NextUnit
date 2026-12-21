@@ -36,7 +36,7 @@ internal static class CombinedDataSourceExpander
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<CombinedDataSourceDescriptor> descriptors,
         int? registryMaxTestCasesPerMethod,
-        SharedInstanceStore? store = null)
+        SharedInstanceStore store)
     {
         foreach (var descriptor in descriptors)
         {

@@ -254,7 +254,16 @@ internal sealed class NextUnitFramework :
 
                 var store = new SharedInstanceStore(cancellation.Token);
                 // Queue even the synchronous prefix. Providers must never execute under this gate.
-                _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(() => BuildTestCasesAsync(store)));
+                _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(async () =>
+                {
+                    // Retire failed sources before reopening exclusive resources. Each waiter can
+                    // still leave independently while provider cleanup is in progress.
+                    if (failed is not null)
+                    {
+                        await ReleaseDetachedAsync(failed).ConfigureAwait(false);
+                    }
+                    return await BuildTestCasesAsync(store).ConfigureAwait(false);
+                }));
             }
 
             build = _currentBuild;
@@ -266,10 +275,6 @@ internal sealed class NextUnitFramework :
             // Each caller cancels only its own wait. Binding the build to whichever request happened
             // to start it would let a cancelled discovery abort an unrelated run that is merely
             // awaiting the same result.
-            if (failed is not null)
-            {
-                await ReleaseDetachedAsync(failed).ConfigureAwait(false);
-            }
             var result = await build.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
@@ -408,7 +413,7 @@ internal sealed class NextUnitFramework :
         }
     }
 
-    private static void Abandon(TestCaseBuild build, CancellationTokenSource cancellation)
+    private static void Abandon(TestCaseBuild build, CancellationTokenSource? cancellation)
     {
         try
         {
@@ -451,7 +456,7 @@ internal sealed class NextUnitFramework :
         {
             return null;
         }
-        if (!build.Task.IsCompleted && cancellation is not null)
+        if (!build.Task.IsCompleted)
         {
             Abandon(build, cancellation);
             return null;
@@ -544,9 +549,6 @@ internal sealed class NextUnitFramework :
         }
 
         // Get global lifecycle methods from the registry and set on engine (one-time).
-        // A registry with no asynchronous data source completes this method without ever awaiting,
-        // so this can run while GetTestCasesAsync still holds the gate. That reentrancy is
-        // deliberate and safe: System.Threading.Lock is recursive for the thread that owns it.
         lock (_testCasesGate)
         {
             cancellationToken.ThrowIfCancellationRequested();

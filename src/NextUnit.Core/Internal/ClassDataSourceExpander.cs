@@ -32,8 +32,8 @@ internal static class ClassDataSourceExpander
     /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<ClassDataSourceDescriptor> descriptors,
-        int? registryMaxTestCasesPerMethod = null,
-        SharedInstanceStore? store = null)
+        int? registryMaxTestCasesPerMethod,
+        SharedInstanceStore store)
     {
         foreach (var descriptor in descriptors)
         {

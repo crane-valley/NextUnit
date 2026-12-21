@@ -54,8 +54,12 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
         {
             lock (_initializationLock)
             {
+                if (_factory is not null)
+                {
+                    return _factory;
+                }
                 ObjectDisposedException.ThrowIf(_disposal is not null, this);
-                return _factory ??= CreateFactory();
+                return _factory = CreateFactory();
             }
         }
     }
@@ -70,8 +74,12 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
         {
             lock (_initializationLock)
             {
+                if (_client is not null)
+                {
+                    return _client;
+                }
                 ObjectDisposedException.ThrowIf(_disposal is not null, this);
-                return _client ??= CreateClient();
+                return _client = CreateClient();
             }
         }
     }
@@ -206,7 +214,15 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         try
         {
-            await DisposeAsyncCore().ConfigureAwait(false);
+            try
+            {
+                await DisposeAsyncCore().ConfigureAwait(false);
+            }
+            finally
+            {
+                // An override can fail before calling the base implementation.
+                await ReleaseResourcesAsync().ConfigureAwait(false);
+            }
             GC.SuppressFinalize(this);
             completion.SetResult();
         }
@@ -220,10 +236,19 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     /// Asynchronously releases the managed resources used by the test class.
     /// </summary>
     [SuppressMessage("Naming", "IDE1006:Naming Styles", Justification = "Matches the standard async dispose pattern.")]
-    protected virtual async ValueTask DisposeAsyncCore()
+    protected virtual ValueTask DisposeAsyncCore() => ReleaseResourcesAsync();
+
+    private async ValueTask ReleaseResourcesAsync()
     {
-        var factory = Interlocked.Exchange(ref _factory, null);
-        var client = Interlocked.Exchange(ref _client, null);
+        TestWebApplicationFactory<TEntryPoint>? factory;
+        HttpClient? client;
+        lock (_initializationLock)
+        {
+            factory = _factory;
+            client = _client;
+            _factory = null;
+            _client = null;
+        }
         try
         {
             if (factory is not null)

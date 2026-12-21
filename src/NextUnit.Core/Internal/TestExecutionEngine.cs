@@ -1123,7 +1123,7 @@ internal sealed class TestExecutionEngine
         OperationCanceledException? teardownCancellation = null;
         try
         {
-            var body = await RunAttemptBodyAsync(testCase, instance, effectiveToken, timeoutCts, budget, cancellationToken).ConfigureAwait(false);
+            var body = await RunAttemptBodyAsync(testCase, instance, currentContext, effectiveToken, timeoutCts, budget, cancellationToken).ConfigureAwait(false);
             result = body.Result;
             cleanupFailures = body.Failures;
             teardownCancellation = body.Cancellation;
@@ -1207,6 +1207,7 @@ internal sealed class TestExecutionEngine
     private static async Task<(AttemptResult Result, List<Exception>? Failures, OperationCanceledException? Cancellation)> RunAttemptBodyAsync(
         TestCaseDescriptor testCase,
         object instance,
+        ITestContext currentContext,
         CancellationToken effectiveToken,
         CancellationTokenSource? timeoutCts,
         AttemptBudget budget,
@@ -1249,7 +1250,7 @@ internal sealed class TestExecutionEngine
                 {
                     await testCase.TestMethodWithArguments(
                         instance,
-                        TestContext.Current!.Arguments ?? Array.Empty<object?>(),
+                        currentContext.Arguments ?? Array.Empty<object?>(),
                         effectiveToken).ConfigureAwait(false);
                 }
                 else

@@ -21,8 +21,8 @@ public sealed class RegistryDescriptorReaderCapTests
     {
         var descriptor = CreateDescriptor(valuesPerParameter: 40);
 
-        var generous = RegistryDescriptorReader.CreateCombinedExpander(typeof(GenerousRegistry));
-        var strict = RegistryDescriptorReader.CreateCombinedExpander(typeof(StrictRegistry));
+        var generous = RegistryDescriptorReader.CreateCombinedExpander(typeof(GenerousRegistry), new SharedInstanceStore());
+        var strict = RegistryDescriptorReader.CreateCombinedExpander(typeof(StrictRegistry), new SharedInstanceStore());
 
         Assert.Equal(40, generous([descriptor]).Count());
         Assert.Throws<InvalidOperationException>(() => strict([descriptor]).ToList());
@@ -36,7 +36,7 @@ public sealed class RegistryDescriptorReaderCapTests
     public void CreateCombinedExpander_RegistryWithoutTheProperty_UsesTheBuiltInDefault()
     {
         var descriptor = CreateDescriptor(valuesPerParameter: 40);
-        var expander = RegistryDescriptorReader.CreateCombinedExpander(typeof(RegistryPredatingTheCap));
+        var expander = RegistryDescriptorReader.CreateCombinedExpander(typeof(RegistryPredatingTheCap), new SharedInstanceStore());
 
         Assert.Equal(40, expander([descriptor]).Count());
         Assert.True(TestCaseExpansionPolicy.DefaultMaxTestCasesPerMethod > 40);

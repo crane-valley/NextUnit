@@ -43,7 +43,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
     {
         lock (_runGate)
         {
-            if (_cancellationTokenSource is not null || _cancelling)
+            if (_cancellationTokenSource is not null)
             {
                 throw new InvalidOperationException("This executor already has an active test run.");
             }
@@ -61,6 +61,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 _cancellationTokenSource!.Dispose();
             }
             _cancellationTokenSource = null;
+            _cancelling = false;
         }
     }
 
@@ -234,8 +235,11 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         {
             lock (_runGate)
             {
-                _cancelling = false;
-                if (_cancellationTokenSource is null)
+                if (ReferenceEquals(_cancellationTokenSource, source))
+                {
+                    _cancelling = false;
+                }
+                else
                 {
                     source.Dispose();
                 }

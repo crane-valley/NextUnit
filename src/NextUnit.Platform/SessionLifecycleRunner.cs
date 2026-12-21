@@ -92,9 +92,7 @@ internal sealed class SessionLifecycleRunner
     /// Initializes a new instance of the <see cref="SessionLifecycleRunner"/> class.
     /// </summary>
     /// <param name="disposeSharedInstances">
-    /// Releases the shared data source instances once teardown has run every hook. Defaults to the
-    /// session-owned <see cref="SharedInstanceStore"/>; a test passes its own to observe the ordering
-    /// without emptying the store the rest of the process is using.
+    /// Releases session-owned data sources after teardown. Omit when there is no store to release.
     /// </param>
     public SessionLifecycleRunner(Func<ValueTask>? disposeSharedInstances = null) =>
         _disposeSharedInstances = disposeSharedInstances ?? (() => ValueTask.CompletedTask);
