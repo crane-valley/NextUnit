@@ -21,6 +21,14 @@ public class AssertEqualityTests
     }
 
     [Test]
+    public void Equal_ListsKeepTheirKnownCounts()
+    {
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(new List<int> { 1 }, new List<int> { 2, 3 }));
+        Assert.Contains("Expected count: 1", error.Message);
+        Assert.Contains("Actual count:   2", error.Message);
+    }
+
+    [Test]
     public void Equal_StopsBeforeTheFailingTail()
     {
         static IEnumerable<int> Values()

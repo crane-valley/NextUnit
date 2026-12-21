@@ -22,6 +22,7 @@ public sealed class AttributeEdgeCaseTests
                     Assert.Throws<Exception>({|#1:async () => await Task.Delay(1)|});
                     await Assert.DoesNotThrowAsync({|#2:() => Nested()|});
                     await Assert.ThrowsAsync<Exception>({|#3:Nested|});
+                    await Assert.DoesNotThrowAsync({|#4:async () => { await Nested(); }|});
                     Assert.DoesNotThrow(() => Console.WriteLine(1));
                     await Assert.DoesNotThrowAsync(() => Task.FromResult(1));
                     await Assert.DoesNotThrowAsync(async () => await Task.Delay(1));
@@ -33,7 +34,8 @@ public sealed class AttributeEdgeCaseTests
             CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(0).WithArguments("DoesNotThrow"),
             CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(1).WithArguments("Throws"),
             CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(2).WithArguments("DoesNotThrowAsync"),
-            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(3).WithArguments("ThrowsAsync"));
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(3).WithArguments("ThrowsAsync"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(4).WithArguments("DoesNotThrowAsync"));
     }
 
     [Fact]

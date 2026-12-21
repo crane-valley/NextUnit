@@ -68,8 +68,13 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
             case IAnonymousFunctionOperation or ILocalFunctionOperation:
                 return false;
             case IExpressionStatementOperation statement:
-                return IsTask(statement.Operation.Type, types) &&
-                    statement.Operation is not (IAssignmentOperation or IAwaitOperation);
+                if (statement.Operation is IAwaitOperation { Operation: IInvocationOperation call } &&
+                    call.TargetMethod.Name == "WhenAny" &&
+                    SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType, types.Task))
+                {
+                    return false;
+                }
+                return IsTask(statement.Operation.Type, types) && statement.Operation is not IAssignmentOperation;
             case IReturnOperation { ReturnedValue: { } value }:
                 while (value is IConversionOperation { IsImplicit: true } conversion)
                 {
@@ -88,12 +93,28 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    private static IEnumerable<INamedTypeSymbol> BaseTypesAndSelf(ITypeSymbol? type)
+    {
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var current = type as INamedTypeSymbol; current is not null && current.TypeKind != TypeKind.Error;
+            current = current.BaseType)
+        {
+            // A malformed generic base can repeat a definition with different type arguments.
+            if (!visited.Add(current.OriginalDefinition))
+            {
+                yield break;
+            }
+            yield return current;
+        }
+    }
+
     private static bool IsNested(ITypeSymbol? type, KnownReturnTypes types)
     {
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        foreach (var current in BaseTypesAndSelf(type))
         {
             if (current.TypeArguments.Length == 1 &&
-                SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.GenericTask))
+                (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.GenericTask) ||
+                 SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, types.GenericValueTask)))
             {
                 return IsTask(current.TypeArguments[0], types);
             }
@@ -103,7 +124,7 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
 
     private static bool IsTask(ITypeSymbol? type, KnownReturnTypes types)
     {
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        foreach (var current in BaseTypesAndSelf(type))
         {
             if (SymbolEqualityComparer.Default.Equals(current, types.Task) ||
                 SymbolEqualityComparer.Default.Equals(current, types.ValueTask) ||

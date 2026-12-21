@@ -46,6 +46,20 @@ public sealed class FailurePropagationTests
     }
 
     [Test]
+    public async Task MultipleAssertionsAndSkipsKeepTheirClassificationAsync()
+    {
+        var engine = new TestExecutionEngine();
+        var sink = new RecordingSink();
+        await engine.RunAsync([Case((_, _) => Task.WhenAll(Task.FromException(new AssertionFailedException("first")),
+            Task.FromException(new AssertionFailedException("second"))))], sink, default);
+        await engine.RunAsync([Case((_, _) => Task.WhenAll(Task.FromException(new TestSkippedException("first")),
+            Task.FromException(new TestSkippedException("second"))))], sink, default);
+        Assert.Contains("second", Assert.Single(sink.Failed).Exception.Message);
+        Assert.Contains("second", Assert.Single(sink.Skipped).SkipReason!);
+        Assert.Empty(sink.Errors);
+    }
+
+    [Test]
     public async Task SecondaryCriticalFaultStopsRetriesAsync()
     {
         var calls = 0;
@@ -139,6 +153,17 @@ public sealed class FailurePropagationTests
             Assert.Equal("sink is down", error.InnerExceptions[1].Message);
             Assert.Equal(1, sink.ErrorReportAttempts);
         }
+    }
+
+    [Test]
+    public async Task ReportingCancellationRemainsRunCancellationAsync()
+    {
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            TestExecutionEngine.ReportFinalExceptionAsync(Case(), new ThrowingReportSink(source.Token),
+                new Exception("original"), source.Token));
+        Assert.Equal(source.Token, exception.CancellationToken);
     }
 
     [Test]

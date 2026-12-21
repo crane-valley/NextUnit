@@ -11,6 +11,34 @@ namespace NextUnit.Analyzers.Tests;
 public sealed class UnsupportedMethodReturnTypeAnalyzerTests
 {
     [Fact]
+    public async Task UnfinishedAssertionTypesDoNotBlockLaterDiagnosticsAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Threading.Tasks;
+            class Cycle<T> : Cycle<Cycle<T>> { }
+            class Tests
+            {
+                Cycle<int> Pending() => null!;
+                Unknown Missing() => null!;
+                void Check()
+                {
+                    Assert.DoesNotThrow(() => Pending());
+                    Assert.DoesNotThrow(() => Missing());
+                    Assert.DoesNotThrow(() => Task.Delay(1));
+                }
+            }
+            """;
+        var token = TestContext.Current.CancellationToken;
+        var compilation = CSharpCompilation.Create(
+            "MalformedAssertion", [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            GetPlatformReferences(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var diagnostics = await compilation.WithAnalyzers([new AssertionTaskAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(token).WaitAsync(TimeSpan.FromSeconds(30), token);
+        Xunit.Assert.Equal("NU0024", Xunit.Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
     public async Task NestedTasks_AreRejectedForTestsAndHooksAsync()
     {
         const string source = """

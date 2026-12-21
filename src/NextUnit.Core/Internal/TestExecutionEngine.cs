@@ -187,14 +187,14 @@ internal sealed class TestExecutionEngine
                     }
                     else
                     {
-                        await ReportFinalExceptionAsync(test, trackingSink, setupFailure, forceError: true).ConfigureAwait(false);
+                        await ReportFinalExceptionAsync(test, trackingSink, setupFailure, cancellationToken, forceError: true).ConfigureAwait(false);
                         reported = true;
                     }
                 }
 
                 if (!reported)
                 {
-                    await ReportFinalExceptionAsync(CreateAssemblyScopeTest(testCasesList[0], "AssemblySetup"), sink, setupFailure, forceError: true)
+                    await ReportFinalExceptionAsync(CreateAssemblyScopeTest(testCasesList[0], "AssemblySetup"), sink, setupFailure, cancellationToken, forceError: true)
                         .ConfigureAwait(false);
                 }
             }
@@ -337,7 +337,7 @@ internal sealed class TestExecutionEngine
                 !ExceptionHelper.IsCriticalFailure(ex) &&
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
-                await ReportFinalExceptionAsync(testCase, sink, ex, forceError: true).ConfigureAwait(false);
+                await ReportFinalExceptionAsync(testCase, sink, ex, cancellationToken, forceError: true).ConfigureAwait(false);
                 (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
@@ -768,7 +768,7 @@ internal sealed class TestExecutionEngine
                 // rejected: the VSTest adapter records only the outer Message and StackTrace, so it
                 // would replace what broke with prose and the hook's stack trace with the null one an
                 // exception that was never thrown carries.
-                await ReportFinalExceptionAsync(testCase, sink, setupFailure, forceError: true).ConfigureAwait(false);
+                await ReportFinalExceptionAsync(testCase, sink, setupFailure, cancellationToken, forceError: true).ConfigureAwait(false);
                 return SkipCheckResult.Skip;
             }
 
@@ -922,6 +922,7 @@ internal sealed class TestExecutionEngine
                             "The test failed and the retry policy threw while deciding whether to retry.",
                             failure,
                             decision.PolicyFailure),
+                        cancellationToken,
                         testOutput.GetOutput(),
                         testContext.Artifacts).ConfigureAwait(false);
                     return;
@@ -942,7 +943,7 @@ internal sealed class TestExecutionEngine
             // Attempts are spent, or the policy declined a further one: report the failure.
             AppendAttemptSummary(testOutput, budget);
             await ReportFinalExceptionAsync(
-                testCase, sink, failure, testOutput.GetOutput(), testContext.Artifacts).ConfigureAwait(false);
+                testCase, sink, failure, cancellationToken, testOutput.GetOutput(), testContext.Artifacts).ConfigureAwait(false);
             return;
         }
 
@@ -1219,7 +1220,7 @@ internal sealed class TestExecutionEngine
                 throw teardownCancellation;
             }
 
-            await ReportAttemptOutcomeAsync(testCase, sink, result, testOutput, currentContext, budget).ConfigureAwait(false);
+            await ReportAttemptOutcomeAsync(testCase, sink, result, testOutput, currentContext, budget, cancellationToken).ConfigureAwait(false);
             return result;
         }
 
@@ -1231,7 +1232,7 @@ internal sealed class TestExecutionEngine
         var reportedFailure = CombineWithCleanupFailures(result, cleanupFailures);
         AppendAttemptSummary(testOutput, budget);
         await ReportFinalExceptionAsync(
-            testCase, sink, reportedFailure, testOutput.GetOutput(), currentContext.Artifacts).ConfigureAwait(false);
+            testCase, sink, reportedFailure, cancellationToken, testOutput.GetOutput(), currentContext.Artifacts).ConfigureAwait(false);
 
         if (teardownCancellation is not null)
         {
@@ -1549,7 +1550,8 @@ internal sealed class TestExecutionEngine
         AttemptResult result,
         TestOutputCapture testOutput,
         ITestContext currentContext,
-        AttemptBudget budget)
+        AttemptBudget budget,
+        CancellationToken cancellationToken)
     {
         // Artifacts collected before a timeout or a runtime skip are preserved.
         var artifacts = currentContext.Artifacts;
@@ -1565,7 +1567,7 @@ internal sealed class TestExecutionEngine
         return result.Outcome switch
         {
             AttemptOutcome.Passed => sink.ReportPassedAsync(testCase, testOutput.GetOutput(), artifacts),
-            AttemptOutcome.TimedOut => ReportFinalExceptionAsync(testCase, sink, result.Exception!, testOutput.GetOutput(), artifacts),
+            AttemptOutcome.TimedOut => ReportFinalExceptionAsync(testCase, sink, result.Exception!, cancellationToken, testOutput.GetOutput(), artifacts, forceError: true),
             AttemptOutcome.Skipped => sink.ReportSkippedAsync(testCase.WithSkipReason(result.Exception!.Message), artifacts),
             _ => Task.CompletedTask
         };
@@ -1611,6 +1613,7 @@ internal sealed class TestExecutionEngine
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
         Exception exception,
+        CancellationToken cancellationToken,
         string? output = null,
         IReadOnlyList<Artifact>? artifacts = null,
         bool forceError = false)
@@ -1621,6 +1624,11 @@ internal sealed class TestExecutionEngine
                 ? sink.ReportFailedAsync(testCase, assertion, output, artifacts)
                 : sink.ReportErrorAsync(testCase, exception, output, artifacts);
             await report.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
+        {
+            Diagnostics.SafeWriteError($"Reporting '{testCase.Id.Value}' was cancelled. Original failure", exception);
+            throw;
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
@@ -1842,14 +1850,14 @@ internal sealed class TestExecutionEngine
             try
             {
                 var (unwindFailures, unwindCancellation) = await UnwindLevelsAsync(
-                context.Lifecycle.AfterClassMethods,
-                EffectiveLevels(
-                    context.Lifecycle.ClassLevels,
-                    context.Lifecycle.BeforeClassMethods.Count,
-                    context.Lifecycle.AfterClassMethods.Count),
-                context.Instance!,
-                Volatile.Read(ref context.EnteredLevels),
-                cancellationToken).ConfigureAwait(false);
+                    context.Lifecycle.AfterClassMethods,
+                    EffectiveLevels(
+                        context.Lifecycle.ClassLevels,
+                        context.Lifecycle.BeforeClassMethods.Count,
+                        context.Lifecycle.AfterClassMethods.Count),
+                    context.Instance!,
+                    Volatile.Read(ref context.EnteredLevels),
+                    cancellationToken).ConfigureAwait(false);
 
                 cancellation ??= unwindCancellation;
                 var teardownErrors = unwindFailures ?? new List<Exception>();

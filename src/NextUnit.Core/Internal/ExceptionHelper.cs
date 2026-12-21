@@ -19,6 +19,17 @@ internal static class ExceptionHelper
         }
         catch when (task.Exception is { InnerExceptions.Count: > 1 } failures)
         {
+            if (!IsCriticalFailure(failures))
+            {
+                if (failures.InnerExceptions.All(static error => error is AssertionFailedException))
+                {
+                    throw new AssertionFailedException(failures.Message, failures);
+                }
+                if (failures.InnerExceptions.All(static error => error is TestSkippedException))
+                {
+                    throw new TestSkippedException(failures.Message, failures);
+                }
+            }
             throw failures;
         }
     }

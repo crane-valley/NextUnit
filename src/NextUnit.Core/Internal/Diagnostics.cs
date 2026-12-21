@@ -18,7 +18,21 @@ internal static class Diagnostics
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
-            return new InvalidOperationException($"{error.GetType().FullName}: {Message(error)}");
+            var message = Message(error);
+            var name = error.GetType().FullName;
+            var fallback = new InvalidOperationException(name == message ? message : $"{name}: {message}");
+            try
+            {
+                if (error.StackTrace is { Length: > 0 } trace)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.SetRemoteStackTrace(fallback, trace);
+                }
+            }
+            catch (Exception stackError) when (!ExceptionHelper.IsCriticalFailure(stackError))
+            {
+                // A broken stack accessor must not suppress the type and message.
+            }
+            return fallback;
         }
     }
 

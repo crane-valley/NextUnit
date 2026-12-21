@@ -670,7 +670,7 @@ internal sealed class NextUnitFramework :
                 }
                 else
                 {
-                    await TestExecutionEngine.ReportFinalExceptionAsync(test, sink, failure, forceError: true).ConfigureAwait(false);
+                    await TestExecutionEngine.ReportFinalExceptionAsync(test, sink, failure, cancellationToken, forceError: true).ConfigureAwait(false);
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();

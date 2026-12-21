@@ -185,12 +185,14 @@ internal static class AssertionMessageFormatter
         }
         var sb = new StringBuilder();
         sb.AppendLine("Collection assertion failed:");
-        if (!partial)
+        int? totalExpected = partial ? KnownCount(expected) : expectedCount;
+        int? totalActual = partial ? KnownCount(actual) : actualCount;
+        if (totalExpected.HasValue && totalActual.HasValue)
         {
-            sb.AppendLine($"Expected count: {expectedCount}");
-            sb.AppendLine($"Actual count:   {actualCount}");
+            sb.AppendLine($"Expected count: {totalExpected}");
+            sb.AppendLine($"Actual count:   {totalActual}");
         }
-        else
+        if (partial && (totalExpected != expectedCount || totalActual != actualCount))
         {
             sb.AppendLine("Comparison stopped early. Only the observed differences are shown.");
         }
@@ -201,7 +203,7 @@ internal static class AssertionMessageFormatter
         {
             sb.AppendLine($"  ... and {differenceCount - MaxDisplayedDifferences} more differences");
         }
-        if (!partial && expectedCount <= MaxDisplayedCollectionItems && actualCount <= MaxDisplayedCollectionItems)
+        if (totalExpected == expectedItems.Count && totalActual == actualItems.Count)
         {
             sb.AppendLine();
             sb.AppendLine("Expected: [" + string.Join(", ", expectedItems.Select(FormatItem)) + "]");
@@ -239,6 +241,18 @@ internal static class AssertionMessageFormatter
         sb.AppendLine($"Actual:   {FormatObject(actual)}");
 
         return sb.ToString().TrimEnd();
+    }
+
+    private static int? KnownCount(IEnumerable items)
+    {
+        try
+        {
+            return (items as ICollection)?.Count;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return null;
+        }
     }
 
     private static int FindFirstDifference(string s1, string s2)
