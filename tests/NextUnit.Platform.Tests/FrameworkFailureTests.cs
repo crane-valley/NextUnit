@@ -404,6 +404,7 @@ public sealed class FrameworkFailureTests
         using var cancellation = new CancellationTokenSource();
         var retry = framework.DiscoverAsync(_session, bus, cancellation.Token);
         var other = framework.DiscoverAsync(_session, bus, default);
+        using var replacement = new RegistryScope(new Registry());
         try
         {
             await started.Task.WaitAsync(timeout);

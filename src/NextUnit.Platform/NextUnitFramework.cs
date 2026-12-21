@@ -213,7 +213,7 @@ internal sealed class NextUnitFramework :
     /// Returns the memoized test case list, building it on the first call.
     /// </summary>
     /// <remarks>
-    /// The build task is shared, so the data source members run once per process however many
+    /// The build task is shared, so the data source members run once per successful build however many
     /// requests the platform issues. It runs on its own token rather than any single request's, and
     /// each caller cancels only its own wait, so one cancelled request cannot abort another that is
     /// merely awaiting the same result. A build that ends in failure is dropped rather than
@@ -224,7 +224,9 @@ internal sealed class NextUnitFramework :
     /// of being left cached where every later request would inherit the same stuck work and
     /// whatever resources its data source is holding. The count lives on the build because a
     /// detached generation keeps its own waiters: a shared counter would let a replacement inherit
-    /// them and mistake itself for a build that still has an audience.
+    /// them and mistake itself for a build that still has an audience. An abandoned reader may
+    /// never return, so a replacement uses a separate store and can overlap it. Sources requiring
+    /// exclusive external access must coordinate across these independent lifetimes.
     /// </para>
     /// </remarks>
     private async Task<IReadOnlyList<TestCaseDescriptor>> GetTestCasesAsync(CancellationToken cancellationToken)
@@ -253,6 +255,7 @@ internal sealed class NextUnitFramework :
                 var cancellation = new CancellationTokenSource();
 
                 var store = new SharedInstanceStore(cancellation.Token);
+                var registry = GeneratedTestRegistryStore.Current;
                 // Queue even the synchronous prefix. Providers must never execute under this gate.
                 _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(async () =>
                 {
@@ -262,7 +265,7 @@ internal sealed class NextUnitFramework :
                     {
                         await ReleaseDetachedAsync(failed).ConfigureAwait(false);
                     }
-                    return await BuildTestCasesAsync(store).ConfigureAwait(false);
+                    return await BuildTestCasesAsync(store, registry).ConfigureAwait(false);
                 }));
             }
 
@@ -480,11 +483,11 @@ internal sealed class NextUnitFramework :
         }
     }
 
-    private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(SharedInstanceStore store)
+    private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(
+        SharedInstanceStore store, IGeneratedTestRegistry? generatedRegistry)
     {
         var cancellationToken = store.CancellationToken;
         cancellationToken.ThrowIfCancellationRequested();
-        var generatedRegistry = GeneratedTestRegistryStore.Current;
         if (generatedRegistry is null)
         {
             return Array.Empty<TestCaseDescriptor>();

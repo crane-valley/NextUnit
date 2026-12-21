@@ -26,6 +26,49 @@ public sealed class WebApplicationLifetimeTests
         Assert.Throws<ObjectDisposedException>(() => _ = fixture.Service);
     }
 
+    [Test]
+    public async Task CleanupCanInitializeServicesBeforeBaseDisposalAsync()
+    {
+        var fixture = new Fixture();
+        await fixture.DisposeAsync();
+        Assert.NotNull(fixture.Observed);
+        Assert.False(fixture.HasFactory);
+        Assert.Throws<ObjectDisposedException>(() => _ = fixture.Service);
+    }
+
+    [Test]
+    public async Task CleanupPreservesOverrideAndClientFailuresAsync()
+    {
+        var fixture = new FailingFixture();
+        var error = await Assert.ThrowsAsync<AggregateException>(() => fixture.DisposeAsync().AsTask());
+        Assert.Equal(2, error.InnerExceptions.Count);
+        Assert.Equal("Override failed", error.InnerExceptions[0].Message);
+        Assert.Equal("Client failed", error.InnerExceptions[1].Message);
+    }
+
+    private sealed class FailingFixture : WebApiTestBase
+    {
+        protected override HttpClient CreateClient() => new FailingClient();
+
+        protected override ValueTask DisposeAsyncCore()
+        {
+            _ = Client;
+            throw new InvalidOperationException("Override failed");
+        }
+    }
+
+    private sealed class FailingClient : HttpClient
+    {
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                throw new InvalidOperationException("Client failed");
+            }
+        }
+    }
+
     private sealed class Fixture : WebApiTestBase
     {
         public bool FailCleanup { get; init; }
