@@ -463,7 +463,7 @@ namespace NextUnit.TestAdapter.Tests
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
             new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
             var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
-            Assert.Equal(4, results.Count);
+            Assert.Equal(5, results.Count);
             Assert.Contains(nameof(BrokenMessage), results["Investigation.Error"].ErrorMessage);
             Assert.Contains("inner detail", results["Investigation.Assertion"].ErrorStackTrace);
         }
@@ -478,15 +478,39 @@ namespace NextUnit.TestAdapter.Tests
         }
 
         [Fact]
+        public void AttachmentsRetainLiteralFileNamesAndExtendedWindowsPaths()
+        {
+            var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"trace #{Guid.NewGuid():N}%20.txt"));
+            File.WriteAllText(path, "test");
+            try
+            {
+                var input = OperatingSystem.IsWindows() && !path.StartsWith(@"\\", StringComparison.Ordinal)
+                    ? @"\\?\" + path
+                    : path;
+                Generated.GeneratedTestRegistry.ResetOutcomeCases(input);
+                var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+                new NextUnitTestExecutor().RunTests([Source], null, handle);
+                var output = Assert.Single(((InvestigationFrameworkHandle)handle).Results
+                    .Where(result => result.TestCase.FullyQualifiedName == "Investigation.Output"));
+                var attachment = Assert.Single(Assert.Single(output.Attachments).Attachments);
+                Assert.Equal(path, attachment.Uri.LocalPath);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void RunTests_ReportsFailuresSkipsOutputAndAttachments()
         {
-            Generated.GeneratedTestRegistry.ResetOutcomeCases(Source);
+            Generated.GeneratedTestRegistry.ResetOutcomeCases(Path.GetRelativePath(Environment.CurrentDirectory, Source));
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
 
             new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
 
             var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
-            Assert.Equal(4, results.Count);
+            Assert.Equal(5, results.Count);
             var failure = results["Investigation.Assertion"];
             Assert.Equal(VsOutcome.Failed, failure.Outcome);
             Assert.Contains("assertion failed", failure.ErrorMessage);
@@ -501,7 +525,20 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(VsOutcome.Skipped, skipped.Outcome);
             Assert.Equal("disabled", skipped.ErrorMessage);
 
+            var runtimeSkip = results["Investigation.RuntimeSkip"];
+            Assert.Equal(VsOutcome.Skipped, runtimeSkip.Outcome);
+            Assert.Equal("offline", runtimeSkip.ErrorMessage);
+            var stdout = Assert.Single(runtimeSkip.Messages.Where(message => message.Category == TestResultMessage.StandardOutCategory));
+            Assert.Contains("missing service", stdout.Text);
+            Assert.Empty(runtimeSkip.Attachments);
+            Assert.Contains(runtimeSkip.Messages, message => message.Text?.Contains("removed trace", StringComparison.Ordinal) == true);
+            Assert.Equal(TimeSpan.Zero, skipped.Duration);
             var passed = results["Investigation.Output"];
+            foreach (var executed in new[] { failure, error, runtimeSkip, passed })
+            {
+                Assert.True(executed.StartTime != default && executed.Duration >= TimeSpan.Zero);
+                Assert.Equal(executed.Duration, executed.EndTime - executed.StartTime);
+            }
             Assert.Equal(VsOutcome.Passed, passed.Outcome);
             var message = Assert.Single(passed.Messages);
             Assert.Equal(TestResultMessage.StandardOutCategory, message.Category);
@@ -740,6 +777,21 @@ namespace NextUnit.Generated
                 CreateCase("Assertion", () => throw new AssertionFailedException("assertion failed", new Exception("inner detail"))),
                 CreateCase("Error", () => throw error ?? new InvalidOperationException("unexpected error")),
                 CreateCase("Skip", () => throw new InvalidOperationException("Skipped body ran"), "disabled"),
+                CreateCase("RuntimeSkip", () =>
+                {
+                    var context = Core.TestContext.Current!;
+                    context.Output.WriteLine("missing service");
+                    var temporary = Path.GetTempFileName();
+                    try
+                    {
+                        context.AttachArtifact(temporary, "removed trace");
+                    }
+                    finally
+                    {
+                        File.Delete(temporary);
+                    }
+                    throw new TestSkippedException("offline");
+                }),
                 CreateCase("Output", () =>
                 {
                     var context = Core.TestContext.Current!;

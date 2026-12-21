@@ -90,7 +90,8 @@ internal static class TestFilterConfigurationLoader
             {
                 regexList.Add(new Regex(
                     pattern,
-                    compile ? RegexOptions.IgnoreCase | RegexOptions.Compiled : RegexOptions.IgnoreCase));
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | (compile ? RegexOptions.Compiled : RegexOptions.None),
+                    TestFilterConfiguration.MatchTimeout));
             }
             catch (ArgumentException ex)
             {
@@ -135,9 +136,174 @@ internal static class TestFilterConfigurationLoader
         var envValue = Environment.GetEnvironmentVariable(environmentVariableName);
         if (!string.IsNullOrWhiteSpace(envValue))
         {
-            return envValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return optionName == NextUnitCommandLineOptionsProvider.TestNameRegexOption
+                ? SplitRegexPatterns(envValue)
+                : envValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
         return Array.Empty<string>();
+    }
+
+    // Commas separate environment entries only at the top level of a pattern.
+    // Leave escapes intact for the regex engine, including a literal comma written as \,.
+    private static List<string> SplitRegexPatterns(string value)
+    {
+        var patterns = new List<string>();
+        var start = 0;
+        var lastEscapeEnd = 0;
+        var groups = new Stack<bool>();
+        var ignoreWhitespace = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\\')
+            {
+                i = SkipEscape(value, i);
+                lastEscapeEnd = i + 1;
+                continue;
+            }
+
+            switch (value[i])
+            {
+                case '[':
+                    i = SkipCharacterClass(value, i);
+                    break;
+                case '#' when ignoreWhitespace:
+                    i = SkipComment(value, i, '\n');
+                    break;
+                case '(' when value.AsSpan(i).StartsWith("(?#", StringComparison.Ordinal):
+                    i = SkipComment(value, i, ')');
+                    break;
+                case '(':
+                    groups.Push(ignoreWhitespace);
+                    if (i + 1 < value.Length && value[i + 1] == '?')
+                    {
+                        var end = ReadOptions(value, i + 2, ref ignoreWhitespace);
+                        if (end < value.Length && value[end] == ')')
+                        {
+                            // A standalone (?x) changes the rest of the enclosing group.
+                            groups.Pop();
+                            i = end;
+                        }
+                    }
+                    break;
+                case ')' when groups.Count > 0:
+                    ignoreWhitespace = groups.Pop();
+                    break;
+                case '{':
+                    i = SkipQuantifier(value, i);
+                    break;
+                case ',' when groups.Count == 0:
+                    AddPattern(i);
+                    start = i + 1;
+                    ignoreWhitespace = false;
+                    break;
+            }
+        }
+        AddPattern(value.Length);
+        return patterns;
+
+        void AddPattern(int end)
+        {
+            var raw = value.AsSpan(start, end - start);
+            // A trailing escaped space belongs to the pattern. The backslash in \c\ is itself data.
+            var length = Math.Max(raw.TrimEnd().Length, lastEscapeEnd - start);
+            var pattern = raw[..length].TrimStart().ToString();
+            if (pattern.Length != 0)
+            {
+                patterns.Add(pattern);
+            }
+        }
+    }
+
+    // The third character in \cX may be a bracket or a backslash. Leave validation to Regex.
+    private static int SkipEscape(string value, int start) =>
+        start + 2 < value.Length && value[start + 1] == 'c'
+            ? start + 2
+            : Math.Min(start + 1, value.Length - 1);
+
+    private static int SkipCharacterClass(string value, int start)
+    {
+        var depth = 1;
+        var first = start + 1;
+        for (var i = first; i < value.Length; i++)
+        {
+            if (i == first && value[i] == '^')
+            {
+                first++;
+                i++;
+                if (i == value.Length)
+                {
+                    break;
+                }
+            }
+            if (value[i] == '\\')
+            {
+                i = SkipEscape(value, i);
+            }
+            else if (i > first && value[i] == ']' && --depth == 0)
+            {
+                return i;
+            }
+            else if (i > first && value[i] == '-' && i + 1 < value.Length && value[i + 1] == '[')
+            {
+                // Only subtraction starts a nested class. The first ] after [ or [^ is literal.
+                depth++;
+                first = i + 2;
+                i++;
+            }
+        }
+        return value.Length - 1;
+    }
+
+    private static int SkipComment(string value, int start, char terminator)
+    {
+        var end = value.IndexOf(terminator, start + 1);
+        return end >= 0 ? end : value.Length - 1;
+    }
+
+    private static int ReadOptions(string value, int index, ref bool ignoreWhitespace)
+    {
+        var enable = true;
+        while (index < value.Length)
+        {
+            switch (char.ToLowerInvariant(value[index]))
+            {
+                case '-':
+                    enable = false;
+                    break;
+                case '+':
+                    enable = true;
+                    break;
+                case 'x':
+                    ignoreWhitespace = enable;
+                    break;
+                case 'i' or 'm' or 'n' or 's':
+                    break;
+                default:
+                    return index;
+            }
+            index++;
+        }
+        return index;
+    }
+
+    private static int SkipQuantifier(string value, int start)
+    {
+        // Only a complete {n,m} or {n,} quantifier protects its comma.
+        var end = start + 1;
+        while (end < value.Length && char.IsAsciiDigit(value[end]))
+        {
+            end++;
+        }
+        if (end == start + 1 || end == value.Length || value[end] != ',')
+        {
+            return start;
+        }
+        end++;
+        while (end < value.Length && char.IsAsciiDigit(value[end]))
+        {
+            end++;
+        }
+        return end < value.Length && value[end] == '}' ? end : start;
     }
 }
