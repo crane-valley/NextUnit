@@ -20,7 +20,7 @@ public static partial class Assert
         if (!collection.Contains(expected))
         {
             throw new AssertionFailedException(
-                message ?? $"Collection does not contain expected element: {expected}");
+                message ?? $"Collection does not contain expected element: {DescribeValue(expected)}");
         }
     }
 
@@ -65,7 +65,7 @@ public static partial class Assert
         if (collection.Contains(notExpected))
         {
             throw new AssertionFailedException(
-                message ?? $"Collection should not contain element: {notExpected}");
+                message ?? $"Collection should not contain element: {DescribeValue(notExpected)}");
         }
     }
 
@@ -337,7 +337,7 @@ public static partial class Assert
             if (!supersetSet.Contains(item))
             {
                 throw new AssertionFailedException(
-                    message ?? $"Subset contains element '{item}' not found in superset.");
+                    message ?? $"Subset contains element '{DescribeValue(item)}' not found in superset.");
             }
         }
     }
@@ -362,7 +362,7 @@ public static partial class Assert
             if (set1.Contains(item))
             {
                 throw new AssertionFailedException(
-                    message ?? $"Collections have common element: {item}");
+                    message ?? $"Collections have common element: {DescribeValue(item)}");
             }
         }
     }

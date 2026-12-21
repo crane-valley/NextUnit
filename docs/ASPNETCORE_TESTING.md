@@ -198,7 +198,11 @@ public class MockWeatherService : IWeatherService
 
 ## TestWebApplicationFactory
 
-For more control, use `TestWebApplicationFactory<TEntryPoint>` directly:
+Use `TestWebApplicationFactory<TEntryPoint>` directly to configure a host for a single test.
+Register callbacks before creating a client or resolving services.
+Host callbacks run in registration order, followed by test-service callbacks in registration
+order. Adding configuration after host configuration has started throws `InvalidOperationException`.
+If host startup fails, use a fresh factory to register different callbacks.
 
 ```csharp
 [NotInParallel("WebApplicationFactory")]

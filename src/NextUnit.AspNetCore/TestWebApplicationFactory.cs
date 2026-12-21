@@ -13,6 +13,8 @@ namespace NextUnit.AspNetCore;
 public class TestWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEntryPoint>
     where TEntryPoint : class
 {
+    private readonly Lock _configurationLock = new();
+    private bool _configurationStarted;
     private Action<IWebHostBuilder>? _webHostConfiguration;
     private Action<IServiceCollection>? _testServicesConfiguration;
 
@@ -21,9 +23,17 @@ public class TestWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEnt
     /// </summary>
     /// <param name="configuration">The configuration action to apply to the web host builder.</param>
     /// <returns>This factory instance for method chaining.</returns>
+    /// <remarks>Callbacks of the same kind run in registration order.</remarks>
+    /// <exception cref="ArgumentNullException">The configuration callback is null.</exception>
+    /// <exception cref="InvalidOperationException">Host configuration has already started.</exception>
     public new TestWebApplicationFactory<TEntryPoint> WithWebHostBuilder(Action<IWebHostBuilder> configuration)
     {
-        _webHostConfiguration = configuration;
+        ArgumentNullException.ThrowIfNull(configuration);
+        lock (_configurationLock)
+        {
+            ThrowIfConfigurationStarted();
+            _webHostConfiguration += configuration;
+        }
         return this;
     }
 
@@ -32,20 +42,40 @@ public class TestWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEnt
     /// </summary>
     /// <param name="configuration">The configuration action to apply to the service collection.</param>
     /// <returns>This factory instance for method chaining.</returns>
+    /// <remarks>Callbacks of the same kind run in registration order.</remarks>
+    /// <exception cref="ArgumentNullException">The configuration callback is null.</exception>
+    /// <exception cref="InvalidOperationException">Host configuration has already started.</exception>
     public TestWebApplicationFactory<TEntryPoint> WithTestServices(Action<IServiceCollection> configuration)
     {
-        _testServicesConfiguration = configuration;
+        ArgumentNullException.ThrowIfNull(configuration);
+        lock (_configurationLock)
+        {
+            ThrowIfConfigurationStarted();
+            _testServicesConfiguration += configuration;
+        }
         return this;
     }
 
     /// <inheritdoc />
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        lock (_configurationLock)
+        {
+            _configurationStarted = true;
+        }
         _webHostConfiguration?.Invoke(builder);
 
         if (_testServicesConfiguration is not null)
         {
             builder.ConfigureTestServices(_testServicesConfiguration);
+        }
+    }
+
+    private void ThrowIfConfigurationStarted()
+    {
+        if (_configurationStarted)
+        {
+            throw new InvalidOperationException("Register configuration before creating a client or resolving services.");
         }
     }
 

@@ -62,27 +62,24 @@ public class TestExecutionBenchmarks
 
         public Task ReportPassedAsync(
             TestCaseDescriptor test,
-            string? output = null,
-            IReadOnlyList<Artifact>? artifacts = null) =>
+            TestResultDetails details = default) =>
             Count(ref Passed);
 
         public Task ReportFailedAsync(
             TestCaseDescriptor test,
             AssertionFailedException ex,
-            string? output = null,
-            IReadOnlyList<Artifact>? artifacts = null) =>
+            TestResultDetails details = default) =>
             Count(ref Unexpected);
 
         public Task ReportErrorAsync(
             TestCaseDescriptor test,
             Exception ex,
-            string? output = null,
-            IReadOnlyList<Artifact>? artifacts = null) =>
+            TestResultDetails details = default) =>
             Count(ref Unexpected);
 
         public Task ReportSkippedAsync(
             TestCaseDescriptor test,
-            IReadOnlyList<Artifact>? artifacts = null) =>
+            TestResultDetails details = default) =>
             Count(ref Unexpected);
     }
 }
