@@ -40,7 +40,7 @@ internal static class TestDataExpander
     /// Expands a collection of test data descriptors into test case descriptors.
     /// </summary>
     /// <param name="testDataDescriptors">The test data descriptors to expand.</param>
-    /// <param name="cancellationToken">The token that cancels enumeration of an asynchronous source.</param>
+    /// <param name="cancellationToken">The token that cancels row enumeration.</param>
     /// <param name="registryMaxTestCasesPerMethod">
     /// The cap carried by the registry these descriptors came from, or <see langword="null"/> when
     /// the caller has no registry to read it from.
@@ -69,7 +69,7 @@ internal static class TestDataExpander
     /// asynchronous data source members instead of blocking on them.
     /// </summary>
     /// <param name="testDataDescriptors">The test data descriptors to expand.</param>
-    /// <param name="cancellationToken">The token that cancels enumeration of an asynchronous source.</param>
+    /// <param name="cancellationToken">The token that cancels row enumeration.</param>
     /// <param name="registryMaxTestCasesPerMethod">
     /// The cap carried by the registry these descriptors came from, or <see langword="null"/> when
     /// the caller has no registry to read it from.
@@ -84,6 +84,7 @@ internal static class TestDataExpander
 
         foreach (var descriptor in testDataDescriptors)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             TestCaseExpansionLimits.EnsureRepeatWithinLimit(
                 descriptor.MethodName,
                 descriptor.RepeatCount,
@@ -95,8 +96,7 @@ internal static class TestDataExpander
                 continue;
             }
 
-            var rows = await ResolveRowsAsync(descriptor, cancellationToken).ConfigureAwait(false);
-            testCases.AddRange(ExpandRows(descriptor, rows));
+            testCases.AddRange(await ExpandRowsAsync(descriptor, cancellationToken).ConfigureAwait(false));
         }
 
         return testCases;
@@ -125,12 +125,15 @@ internal static class TestDataExpander
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
+        return await ExpandRowsAsync(descriptor, cancellationToken).ConfigureAwait(false);
+    }
 
-        // Checked before the provider runs. A source is deferred precisely because reading it is
-        // expensive, so a run that was cancelled before its first test must not start reading one.
+    private static async ValueTask<IReadOnlyList<TestCaseDescriptor>> ExpandRowsAsync(
+        TestDataDescriptor descriptor, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var projector = new RowProjector(descriptor);
+        var projector = new RowProjector(descriptor, cancellationToken);
 
         if (descriptor.AsyncDataSourceProvider is { } asyncProvider)
         {
@@ -142,57 +145,32 @@ internal static class TestDataExpander
                 .ConfigureAwait(false);
         }
 
-        return ProjectSyncRows(projector, ResolveSyncRows(descriptor), cancellationToken);
+        var cases = new List<TestCaseDescriptor>();
+        var index = 0;
+        foreach (var row in ReadRows(ResolveSyncRows(descriptor), cancellationToken))
+        {
+            projector.ProjectInto(cases, row, index++);
+        }
+        return cases;
     }
 
-    /// <summary>
-    /// Projects a synchronous deferred source into test cases, checking the run token as it goes.
-    /// </summary>
-    /// <remarks>
-    /// The per-row check has no counterpart on the discovery paths, and deliberately so: a lazy
-    /// synchronous sequence is enumerated on the calling thread, so nothing outside this loop can
-    /// interrupt one that keeps yielding. During discovery that only delays startup, but here the
-    /// user has already asked a running test session to stop.
-    /// <para>
-    /// Enumerated explicitly rather than with <c>foreach</c> so the token is checked before each
-    /// <c>MoveNext</c> instead of after it. Producing the next row is the expensive half of a lazy
-    /// source, and a <c>foreach</c> would always advance the producer once more before the body
-    /// could observe cancellation, making the run pay for a row it will never use. Disposal is not
-    /// lost with the <c>foreach</c>: the enumerator is still released by a <c>using</c>.
-    /// </para>
-    /// </remarks>
-    private static List<TestCaseDescriptor> ProjectSyncRows(
-        RowProjector projector,
-        IEnumerable data,
-        CancellationToken cancellationToken)
+    // Check before moving too, as the next row can start expensive user code.
+    internal static IEnumerable<object?> ReadRows(IEnumerable source, CancellationToken cancellationToken)
     {
-        var testCases = new List<TestCaseDescriptor>();
-        var index = 0;
-        var enumerator = data.GetEnumerator();
-
-        // IEnumerable.GetEnumerator returns the non-generic IEnumerator, which does not implement
-        // IDisposable, so the enumerator cannot be declared with using directly. The compiler
-        // generated iterators this actually receives do implement it, and using on a null-valued
-        // IDisposable is a no-op, so this covers both without a hand-written finally.
-        using var enumeratorDisposal = enumerator as IDisposable;
-
+        cancellationToken.ThrowIfCancellationRequested();
+        var iterator = source.GetEnumerator();
+        using var cleanup = iterator as IDisposable;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (!enumerator.MoveNext())
+            var hasRow = iterator.MoveNext();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!hasRow)
             {
-                break;
+                yield break;
             }
-
-            projector.ProjectInto(testCases, enumerator.Current, index);
-            index++;
+            yield return iterator.Current;
         }
-
-        // No check covers the MoveNext that ends the sequence -- the loop breaks on it rather than
-        // coming back round -- so a token cancelled during that step would otherwise go unobserved.
-        cancellationToken.ThrowIfCancellationRequested();
-        return testCases;
     }
 
     /// <summary>
@@ -207,7 +185,7 @@ internal static class TestDataExpander
     /// Expands a single test data descriptor into test case descriptors.
     /// </summary>
     /// <param name="descriptor">The test data descriptor to expand.</param>
-    /// <param name="cancellationToken">The token that cancels enumeration of an asynchronous source.</param>
+    /// <param name="cancellationToken">The token that cancels row enumeration.</param>
     /// <param name="registryMaxTestCasesPerMethod">
     /// The cap carried by the registry this descriptor came from, or <see langword="null"/> when the
     /// caller has no registry to read it from, in which case the built-in default applies.
@@ -218,6 +196,7 @@ internal static class TestDataExpander
         CancellationToken cancellationToken,
         int? registryMaxTestCasesPerMethod = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         // Checked before the deferred branch as well as before the member is read, so a deferred
         // source is refused for a repeat count the cap would refuse anywhere else. The check needs no
         // rows, which is what lets it run on the one path that must not read any.
@@ -232,7 +211,20 @@ internal static class TestDataExpander
             yield break;
         }
 
-        foreach (var testCase in ExpandRows(descriptor, ResolveRows(descriptor, cancellationToken)))
+        if (descriptor.AsyncDataSourceProvider is not null)
+        {
+            // VSTest is synchronous. Start the asynchronous provider off the caller's context.
+            var rows = Task.Run(() => ExpandRowsAsync(descriptor, cancellationToken).AsTask(), cancellationToken)
+                .GetAwaiter().GetResult();
+            foreach (var row in rows)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return row;
+            }
+            yield break;
+        }
+
+        foreach (var testCase in ExpandRows(descriptor, ResolveSyncRows(descriptor), cancellationToken))
         {
             yield return testCase;
         }
@@ -262,9 +254,9 @@ internal static class TestDataExpander
         return $"{descriptor.BaseId}:{dataSourceType.FullName}.{descriptor.DataSourceName}";
     }
 
-    private static IEnumerable<TestCaseDescriptor> ExpandRows(TestDataDescriptor descriptor, IEnumerable data)
+    private static IEnumerable<TestCaseDescriptor> ExpandRows(TestDataDescriptor descriptor, IEnumerable data, CancellationToken cancellationToken)
     {
-        var projector = new RowProjector(descriptor);
+        var projector = new RowProjector(descriptor, cancellationToken);
 
         // One buffer reused across rows rather than a collection per row: [Repeat] makes a single row
         // expand into several test cases, and this path stays lazy, so a caller that stops early
@@ -272,13 +264,14 @@ internal static class TestDataExpander
         var rowTestCases = new List<TestCaseDescriptor>();
 
         var index = 0;
-        foreach (var dataRow in data)
+        foreach (var row in ReadRows(data, cancellationToken))
         {
             rowTestCases.Clear();
-            projector.ProjectInto(rowTestCases, dataRow, index);
+            projector.ProjectInto(rowTestCases, row, index);
 
             foreach (var testCase in rowTestCases)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return testCase;
             }
 
@@ -302,8 +295,11 @@ internal static class TestDataExpander
         private readonly string _idPrefix;
         private readonly int? _repeatCount;
 
-        public RowProjector(TestDataDescriptor descriptor)
+        private readonly CancellationToken _cancellationToken;
+
+        public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken)
         {
+            _cancellationToken = cancellationToken;
             _seed = new TestCaseSeed(descriptor);
             _testMethod = _seed.ResolveTestInvoker();
             _idPrefix = BuildRowIdPrefix(descriptor);
@@ -332,6 +328,7 @@ internal static class TestDataExpander
 
             for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
             {
+                _cancellationToken.ThrowIfCancellationRequested();
                 // The suffix is emitted whenever the attribute is present, [Repeat(1)] included,
                 // which is what TestCaseEmitter does for every compile-time expansion. Suppressing it
                 // for a count of one would make the id depend on the count rather than on the
@@ -349,47 +346,6 @@ internal static class TestDataExpander
     }
 
     /// <summary>
-    /// Resolves the rows of one descriptor, blocking when the source is asynchronous.
-    /// </summary>
-    /// <remarks>
-    /// The blocking wait is a deliberate boundary, not an oversight. <c>ITestDiscoverer</c> and
-    /// <c>ITestExecutor</c> in the VSTest adapter are synchronous contracts, and that adapter
-    /// already blocks on the execution engine for the same reason. Running the drain through
-    /// <see cref="Task.Run(Func{Task})"/> detaches it from any ambient synchronization context, so
-    /// nothing the source awaits can post a continuation back to the thread being blocked here.
-    /// Microsoft.Testing.Platform never reaches this branch: it calls <see cref="ExpandAsync"/>.
-    /// </remarks>
-    private static IEnumerable ResolveRows(TestDataDescriptor descriptor, CancellationToken cancellationToken)
-    {
-        if (descriptor.AsyncDataSourceProvider is { } asyncProvider)
-        {
-            return Task
-                .Run(() => MaterializeAsync<object?>(asyncProvider, cancellationToken, KeepRow).AsTask())
-                .GetAwaiter()
-                .GetResult();
-        }
-
-        return ResolveSyncRows(descriptor);
-    }
-
-    private static async ValueTask<IEnumerable> ResolveRowsAsync(
-        TestDataDescriptor descriptor,
-        CancellationToken cancellationToken)
-    {
-        if (descriptor.AsyncDataSourceProvider is { } asyncProvider)
-        {
-            return await MaterializeAsync<object?>(asyncProvider, cancellationToken, KeepRow).ConfigureAwait(false);
-        }
-
-        return ResolveSyncRows(descriptor);
-    }
-
-    /// <summary>
-    /// The identity projection used by the discovery paths, which map the rows afterwards.
-    /// </summary>
-    private static void KeepRow(List<object?> rows, object? row, int index) => rows.Add(row);
-
-    /// <summary>
     /// Drains an asynchronous row sequence into a list, projecting each row as it arrives.
     /// </summary>
     /// <remarks>
@@ -405,10 +361,7 @@ internal static class TestDataExpander
     /// walked away from, reintroducing the hang the race exists to prevent.
     /// </para>
     /// <para>
-    /// The projection exists so the deferred path can build test cases directly and keep exactly one
-    /// collection proportional to the source. The discovery paths pass <see cref="KeepRow"/> and are
-    /// unaffected; routing both through one method keeps the cancellation and disposal handling
-    /// above in a single place rather than duplicating it for the deferred case. It appends to the
+    /// Project before the next move so a provider may reuse its row buffer. Append to the
     /// destination rather than returning one result per row because <c>[Repeat]</c> makes a single
     /// row expand into several test cases.
     /// </para>

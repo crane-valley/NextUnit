@@ -289,6 +289,119 @@ public sealed class FrameworkFailureTests
             return Task.CompletedTask;
         }).Build();
 
+    [Test]
+    public async Task IndependentSessions_DisposeOnlyTheirOwnSourcesAsync()
+    {
+        var disposals = new List<int>();
+        var created = 0;
+        Source Create()
+        {
+            var id = ++created;
+            return new Source(() => disposals.Add(id));
+        }
+        using var scope = new RegistryScope(SharedSourceRegistry(Create, static _ => [1]));
+        using var first = FilterEnvironmentConstraint.CreateFramework();
+        using var second = FilterEnvironmentConstraint.CreateFramework();
+        Assert.True((await first.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.True((await second.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(2, created);
+        Assert.True((await first.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        first.Dispose();
+        Assert.Equal(1, Assert.Single(disposals));
+        Assert.True((await second.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(new[] { 1, 2 }, disposals.ToArray());
+    }
+
+    [Test]
+    public async Task AbandonedDiscovery_ReleasesSourcesOnlyAfterTheirLastUseAsync()
+    {
+        foreach (var pauseInFactory in new[] { true, false })
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timeout = TimeSpan.FromSeconds(10);
+            var calls = 0;
+            void Pause()
+            {
+                entered.SetResult();
+                resume.Task.WaitAsync(timeout).GetAwaiter().GetResult();
+            }
+
+            using var scope = new RegistryScope(SharedSourceRegistry(() =>
+            {
+                if (pauseInFactory)
+                {
+                    Pause();
+                }
+                return new Source(() =>
+                {
+                    Interlocked.Increment(ref calls);
+                    disposed.TrySetResult();
+                });
+            }, _ =>
+            {
+                if (!pauseInFactory)
+                {
+                    Pause();
+                }
+                return [1];
+            }));
+            using var framework = FilterEnvironmentConstraint.CreateFramework();
+            using var cts = new CancellationTokenSource();
+            var request = Task.Run(() => framework.CreateTestSessionAsync(cts.Token));
+            try
+            {
+                await entered.Task.WaitAsync(timeout);
+                cts.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => request.WaitAsync(timeout));
+                framework.Dispose();
+                Assert.False(disposed.Task.IsCompleted);
+            }
+            finally
+            {
+                resume.TrySetResult();
+            }
+            await disposed.Task.WaitAsync(timeout);
+            Assert.Equal(1, calls);
+        }
+    }
+
+    [Test]
+    public async Task AlreadyCancelledRequests_DoNotReadOrPublishEvenWhenCachedAsync()
+    {
+        var created = 0;
+        using var scope = new RegistryScope(SharedSourceRegistry(() =>
+        {
+            created++;
+            return new Source(() => { });
+        }, static _ => [1]));
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
+        var cancelled = new CancellationToken(true);
+        var bus = new RecordingMessageBus();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => framework.DiscoverAsync(_session, bus, cancelled));
+        Assert.Equal(0, created);
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => framework.CreateTestSessionAsync(cancelled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => framework.DiscoverAsync(_session, bus, cancelled));
+        Assert.Empty(bus.TestNodeUpdates);
+    }
+
+    private static Registry SharedSourceRegistry(DataSourceProviderDelegate factory, Func<object, IEnumerable<object?>> read) =>
+        new()
+        {
+            ClassDataSourceDescriptors = [new ClassDataSourceDescriptor
+            {
+                BaseId = "Tests.Shared",
+                MethodName = "Shared",
+                SharedType = SharedType.PerSession,
+                DataSourceTypes = [typeof(Source)],
+                DataSourceFactories = [factory],
+                DataSourceRowReaders = [value => read(value)],
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            }]
+        };
+
     private sealed class Source(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();

@@ -31,7 +31,7 @@ internal sealed class NextUnitFramework :
     // requests may overlap, so the one-time initialization below has to be guarded rather than relying
     // on a single caller. The memoized value is the build *task*, not the finished list: expanding a
     // data source can now await an asynchronous member, and nothing may be awaited while a lock is
-    // held. _testCasesGate covers both _testCasesTask and _assemblyLifecycleInitialized because they
+    // held. _testCasesGate covers both _currentBuild and _assemblyLifecycleInitialized because they
     // are published together by the same one-time build in GetTestCasesAsync.
     private readonly Lock _testCasesGate = new();
     // The build is shared by every request, so it cannot borrow any single request's token; each
@@ -41,7 +41,7 @@ internal sealed class NextUnitFramework :
     private readonly TestFilterConfiguration _filterConfig;
     private readonly NextUnitTrxCapability? _trx;
 
-    private readonly SessionLifecycleRunner _sessionHooks = new();
+    private readonly SessionLifecycleRunner _sessionHooks;
     private volatile string? _discoveryError;
     private bool _assemblyLifecycleInitialized;
     private bool _disposed;
@@ -55,6 +55,7 @@ internal sealed class NextUnitFramework :
         ITestFrameworkCapabilities capabilities,
         IServiceProvider services)
     {
+        _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
         _services = services;
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
@@ -122,6 +123,7 @@ internal sealed class NextUnitFramework :
         // without ever reaching session setup: checking there would let an empty second session open
         // and only refuse it at the close that follows.
         _sessionHooks.ThrowIfSessionClosed();
+        cancellationToken.ThrowIfCancellationRequested();
 
         // The host can still send a request after a failed create. Do not re-enumerate
         // a failed source in that request or run tests against a partial registry.
@@ -227,7 +229,9 @@ internal sealed class NextUnitFramework :
     /// </remarks>
     private async Task<IReadOnlyList<TestCaseDescriptor>> GetTestCasesAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         TestCaseBuild build;
+        TestCaseBuild? failed = null;
 
         lock (_testCasesGate)
         {
@@ -240,6 +244,7 @@ internal sealed class NextUnitFramework :
             // rebuilds, rather than being handed a failure that belonged to someone else.
             if (_currentBuild is { Task: { IsCompleted: true, IsCompletedSuccessfully: false } })
             {
+                failed = _currentBuild;
                 _currentBuild = null;
             }
 
@@ -247,9 +252,9 @@ internal sealed class NextUnitFramework :
             {
                 var cancellation = new CancellationTokenSource();
 
-                // BuildTestCasesAsync runs synchronously up to its first await, so the synchronous
-                // data sources are still expanded under the gate exactly as they were before.
-                _currentBuild = new TestCaseBuild(cancellation, StartBuild(cancellation.Token));
+                var store = new SharedInstanceStore(cancellation.Token);
+                // Queue even the synchronous prefix. Providers must never execute under this gate.
+                _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(() => BuildTestCasesAsync(store)));
             }
 
             build = _currentBuild;
@@ -261,7 +266,13 @@ internal sealed class NextUnitFramework :
             // Each caller cancels only its own wait. Binding the build to whichever request happened
             // to start it would let a cancelled discovery abort an unrelated run that is merely
             // awaiting the same result.
-            return await build.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (failed is not null)
+            {
+                await ReleaseDetachedAsync(failed).ConfigureAwait(false);
+            }
+            var result = await build.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return result;
         }
         finally
         {
@@ -307,7 +318,10 @@ internal sealed class NextUnitFramework :
         // Cancelled outside the gate: Cancel runs its registered callbacks inline, and running
         // arbitrary continuation work while holding the lock every request needs is how a
         // discovery-time stall turns into a deadlock.
-        CancelAndDispose(abandoned);
+        if (abandoned is not null)
+        {
+            Abandon(build, abandoned);
+        }
     }
 
     /// <summary>
@@ -323,11 +337,14 @@ internal sealed class NextUnitFramework :
     {
         private CancellationTokenSource? _cancellation;
 
-        public TestCaseBuild(CancellationTokenSource cancellation, Task<IReadOnlyList<TestCaseDescriptor>> task)
+        public TestCaseBuild(CancellationTokenSource cancellation, SharedInstanceStore store, Task<IReadOnlyList<TestCaseDescriptor>> task)
         {
+            Store = store;
             _cancellation = cancellation;
             Task = task;
         }
+
+        public SharedInstanceStore Store { get; }
 
         public Task<IReadOnlyList<TestCaseDescriptor>> Task { get; }
 
@@ -391,108 +408,77 @@ internal sealed class NextUnitFramework :
         }
     }
 
-    /// <summary>
-    /// Cancels and releases the shared build.
-    /// </summary>
-    /// <remarks>
-    /// The build no longer belongs to any single request, so disposal is where its lifetime ends:
-    /// once the framework is gone, nothing can still want the result. A host that never disposes the
-    /// framework loses nothing but the early cancellation, because the build dies with the process
-    /// and every caller already cancels its own wait independently.
-    /// <para>
-    /// This is also the backstop for the shared data source instances. Session teardown releases them
-    /// on the normal path, but the platform closes a session only after the request completed, so a
-    /// cancelled or failed request would otherwise leave whatever they hold alive until the process
-    /// exits.
-    /// </para>
-    /// </remarks>
-    public void Dispose()
-    {
-        CancellationTokenSource? abandoned = null;
-
-        // Idempotent: Cancel() on an already-disposed source throws, and a host is free to dispose
-        // an extension more than once.
-        lock (_testCasesGate)
-        {
-            if (!_disposed)
-            {
-                _disposed = true;
-                abandoned = _currentBuild?.TakeCancellation();
-                _currentBuild = null;
-            }
-        }
-
-        CancelAndDispose(abandoned);
-
-        // Deliberately outside the idempotence guard. A data source whose constructor finished after
-        // an earlier pass had taken its snapshot is left for the next cleanup by design, and a second
-        // Dispose is the only next cleanup it can still get.
-        DisposeSharedInstances();
-    }
-
-    /// <summary>
-    /// Releases any shared data source instance session teardown did not get to.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A no-op on the normal path: <see cref="SessionLifecycleRunner.RunTeardownAsync"/> already
-    /// emptied the store, and emptying it again removes nothing. Blocking is acceptable here for the
-    /// same reason it is in the VSTest adapter, and unavoidable in a synchronous
-    /// <see cref="IDisposable.Dispose"/>.
-    /// </para>
-    /// <para>
-    /// One case is knowingly left alone. A cancelled request can leave a build detached and still
-    /// expanding, because a synchronous data source neither observes the token nor is awaited by the
-    /// waiter that walked away, so this can release an instance that build is enumerating. Releasing
-    /// the resources of a cancelled run is worth that: the detached build's rows are already
-    /// discarded, its failure is already swallowed by the continuation in
-    /// <see cref="StartBuild"/>, and the alternative is leaking a connection or a container on every
-    /// cancelled run. Arbitrating it properly means waiting on user code from
-    /// <see cref="IDisposable.Dispose"/>, which is worse than either.
-    /// </para>
-    /// </remarks>
-    private static void DisposeSharedInstances()
+    private static void Abandon(TestCaseBuild build, CancellationTokenSource cancellation)
     {
         try
         {
-            SharedInstanceStore.DisposeAll();
+            CancelAndDispose(cancellation);
+        }
+        finally
+        {
+            // A synchronous reader can outlive its final waiter. It still owns its store until
+            // it actually exits, even if another request has already started a replacement.
+            AbandonedWork.Observe(Task.Run(() => ReleaseDetachedAsync(build)));
+        }
+    }
+
+    private static async Task ReleaseDetachedAsync(TestCaseBuild build)
+    {
+        await ((Task)build.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            await build.Store.DisposeAllAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (!IsCriticalFailure(ex))
         {
-            // Nothing downstream can act on this. Dispose runs while the host is tearing the run
-            // down, often with an exception already propagating, and replacing that exception with a
-            // cleanup failure would hide why the run ended. Session close reports the same failure
-            // properly whenever it gets to run.
+            Diagnostics.SafeWriteError("Failed to dispose abandoned data sources", ex);
         }
     }
 
-    /// <summary>
-    /// Starts the shared build and makes sure its failure is observed.
-    /// </summary>
-    /// <remarks>
-    /// Now that a caller can cancel its own wait and leave, a failing build may end up with nobody
-    /// awaiting it. Reading the exception here keeps that case out of
-    /// <see cref="TaskScheduler.UnobservedTaskException"/>; the failure still propagates normally to
-    /// anyone who does await the task.
-    /// </remarks>
-    private Task<IReadOnlyList<TestCaseDescriptor>> StartBuild(CancellationToken cancellationToken)
+    private SharedInstanceStore? DetachBuild()
     {
-        var buildTask = BuildTestCasesAsync(cancellationToken);
+        TestCaseBuild? build;
+        CancellationTokenSource? cancellation;
+        lock (_testCasesGate)
+        {
+            _disposed = true;
+            build = _currentBuild;
+            _currentBuild = null;
+            cancellation = build?.TakeCancellation();
+        }
 
-        _ = buildTask.ContinueWith(
-            static failed => _ = failed.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
-        return buildTask;
+        if (build is null)
+        {
+            return null;
+        }
+        if (!build.Task.IsCompleted && cancellation is not null)
+        {
+            Abandon(build, cancellation);
+            return null;
+        }
+        cancellation?.Dispose();
+        _ = build.Task.Exception;
+        return build.Store;
     }
 
-    /// <summary>
-    /// Builds the filtered test case list.
-    /// </summary>
-    private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(CancellationToken cancellationToken)
+    private ValueTask CloseBuildAsync() => DetachBuild()?.DisposeAllAsync() ?? ValueTask.CompletedTask;
+
+    public void Dispose()
     {
+        try
+        {
+            DetachBuild()?.DisposeAll();
+        }
+        catch (Exception ex) when (!IsCriticalFailure(ex))
+        {
+            Diagnostics.SafeWriteError("Failed to dispose shared data sources", ex);
+        }
+    }
+
+    private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(SharedInstanceStore store)
+    {
+        var cancellationToken = store.CancellationToken;
+        cancellationToken.ThrowIfCancellationRequested();
         var generatedRegistry = GeneratedTestRegistryStore.Current;
         if (generatedRegistry is null)
         {
@@ -532,13 +518,13 @@ internal sealed class NextUnitFramework :
         AddFilteredExpansion(
             generatedRegistry.ClassDataSourceDescriptors,
             cd => _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
-            descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod),
+            descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
         AddFilteredExpansion(
             generatedRegistry.CombinedDataSourceDescriptors,
             cd => _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
-            descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod),
+            descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
         // Apply category and tag filtering to static test cases
@@ -563,6 +549,7 @@ internal sealed class NextUnitFramework :
         // deliberate and safe: System.Threading.Lock is recursive for the thread that owns it.
         lock (_testCasesGate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!_assemblyLifecycleInitialized)
             {
                 _engine.SetGlobalAssemblyLifecycle(
@@ -628,6 +615,7 @@ internal sealed class NextUnitFramework :
             // assembly and exits with code 8, however many nodes were published, so every consumer
             // that lists before running -- --list-tests, and any IDE that discovers through the
             // platform -- sees no tests at all.
+            cancellationToken.ThrowIfCancellationRequested();
             var testNode = TestNodeFactory.CreateWithOwnedProperties(
                 testCase,
                 [DiscoveredTestNodeStateProperty.CachedInstance],

@@ -435,6 +435,26 @@ public sealed class SessionLifecycleRunnerTests
     }
 
     [Test]
+    public async Task Close_ObservesCancellationEvenWhenFinalHookReturnsNormallyAsync()
+    {
+        using var cts = new CancellationTokenSource();
+        var disposed = false;
+        var runner = new SessionLifecycleRunner(() =>
+        {
+            disposed = true;
+            return ValueTask.CompletedTask;
+        });
+        runner.AddMethods(null, [(_, _) =>
+        {
+            cts.Cancel();
+            return Task.CompletedTask;
+        }]);
+        await runner.RunSetupOnceAsync(cts.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => runner.RunTeardownAsync(cts.Token));
+        Assert.True(disposed);
+    }
+
+    [Test]
     public async Task RunTeardownAsync_SkipsHooksWhenTheRunSelectedNoTestAsync()
     {
         var disposed = false;

@@ -107,7 +107,7 @@ public sealed class SharedInstanceStoreTests
     {
         ExpandClassDataSource(typeof(RecordingSource<DisposalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(new[] { "created", "disposed" }, Entries<DisposalScope>());
 
@@ -132,7 +132,7 @@ public sealed class SharedInstanceStoreTests
             typeof(FirstTestClass),
             rowReaders: [static source => DataSourceAdapter.FromEnumerable<object?[]>((IEnumerable<object?[]>)source)]);
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(new[] { "created", "disposed" }, Entries<ReaderDisposalScope>());
     }
@@ -142,7 +142,7 @@ public sealed class SharedInstanceStoreTests
     {
         ExpandClassDataSource(typeof(RecordingSource<UnsharedDisposalScope>), SharedType.None, typeof(FirstTestClass));
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         // SharedType.None never enters the store: the instance belongs to the single expansion that
         // asked for it, and disposing it here would be disposing something the store never owned.
@@ -154,7 +154,7 @@ public sealed class SharedInstanceStoreTests
     {
         ExpandClassDataSource(typeof(DualDisposableSource<DualDisposalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(new[] { "created", "disposed-async" }, Entries<DualDisposalScope>());
     }
@@ -164,7 +164,7 @@ public sealed class SharedInstanceStoreTests
     {
         ExpandValuesFrom(typeof(AsyncDisposableSource<AsyncDisposalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(new[] { "created", "disposed-async" }, Entries<AsyncDisposalScope>());
     }
@@ -175,7 +175,7 @@ public sealed class SharedInstanceStoreTests
         ExpandClassDataSource(typeof(RecordingSource<FirstCreatedScope>), SharedType.PerSession, typeof(FirstTestClass));
         ExpandClassDataSource(typeof(RecordingSource<SecondCreatedScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(
             new[] { $"{nameof(SecondCreatedScope)}:disposed", $"{nameof(FirstCreatedScope)}:disposed" },
@@ -191,7 +191,7 @@ public sealed class SharedInstanceStoreTests
         // Reverse creation order disposes the failing instance first, so the surviving one proves that
         // a failure does not abandon the instances behind it.
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => SharedInstanceStore.DisposeAllAsync().AsTask());
+            () => SharedInstanceStore.Standalone.DisposeAllAsync().AsTask());
 
         Assert.Equal("dispose boom", exception.Message);
         Assert.Equal(new[] { "created", "disposed" }, Entries<SurvivingScope>());
@@ -249,7 +249,7 @@ public sealed class SharedInstanceStoreTests
         ExpandClassDataSource(typeof(CriticallyFailingSource<CriticalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
         var exception = await Assert.ThrowsAsync<AggregateException>(
-            () => SharedInstanceStore.DisposeAllAsync().AsTask());
+            () => SharedInstanceStore.Standalone.DisposeAllAsync().AsTask());
 
         // The disposer's own aggregate, not the store's "one or more instances failed" wrapper.
         Assert.True(exception.Message.StartsWith("cleanup failed", StringComparison.Ordinal));
@@ -268,7 +268,7 @@ public sealed class SharedInstanceStoreTests
 
         Assert.Equal(new[] { "created" }, Entries<RacingScope>());
 
-        await SharedInstanceStore.DisposeAllAsync();
+        await SharedInstanceStore.Standalone.DisposeAllAsync();
 
         Assert.Equal(new[] { "created", "disposed" }, Entries<RacingScope>());
     }
@@ -504,7 +504,7 @@ public sealed class SharedInstanceStoreTests
     {
         public SelfDisposingStoreSource()
         {
-            SharedInstanceStore.DisposeAll();
+            SharedInstanceStore.Standalone.DisposeAll();
             Record(typeof(TScope), "created");
         }
 

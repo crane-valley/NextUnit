@@ -93,11 +93,11 @@ internal sealed class SessionLifecycleRunner
     /// </summary>
     /// <param name="disposeSharedInstances">
     /// Releases the shared data source instances once teardown has run every hook. Defaults to the
-    /// process-wide <see cref="SharedInstanceStore"/>; a test passes its own to observe the ordering
+    /// session-owned <see cref="SharedInstanceStore"/>; a test passes its own to observe the ordering
     /// without emptying the store the rest of the process is using.
     /// </param>
     public SessionLifecycleRunner(Func<ValueTask>? disposeSharedInstances = null) =>
-        _disposeSharedInstances = disposeSharedInstances ?? SharedInstanceStore.DisposeAllAsync;
+        _disposeSharedInstances = disposeSharedInstances ?? (() => ValueTask.CompletedTask);
 
     /// <summary>
     /// Gets the reason a session setup hook gave for skipping the session, or <see langword="null"/>
@@ -253,6 +253,11 @@ internal sealed class SessionLifecycleRunner
             () => _disposeSharedInstances().AsTask(),
             "Disposing a shared data source instance threw OperationCanceledException that does not represent run cancellation.")
             .ConfigureAwait(false);
+
+        if (cancellation is null && cancellationToken.IsCancellationRequested)
+        {
+            cancellation = new OperationCanceledException(cancellationToken);
+        }
 
         if (failures.Count == 0)
         {

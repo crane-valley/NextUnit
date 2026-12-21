@@ -28,14 +28,16 @@ internal static class ClassDataSourceExpander
     /// The cap carried by the registry these descriptors came from, or <see langword="null"/> when
     /// the caller has no registry to read it from.
     /// </param>
+    /// <param name="store">The store owned by this discovery or run.</param>
     /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<ClassDataSourceDescriptor> descriptors,
-        int? registryMaxTestCasesPerMethod = null)
+        int? registryMaxTestCasesPerMethod = null,
+        SharedInstanceStore? store = null)
     {
         foreach (var descriptor in descriptors)
         {
-            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod))
+            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store))
             {
                 yield return testCase;
             }
@@ -50,11 +52,15 @@ internal static class ClassDataSourceExpander
     /// The cap carried by the registry this descriptor came from, or <see langword="null"/> when the
     /// caller has no registry to read it from, in which case the built-in default applies.
     /// </param>
+    /// <param name="store">The store owned by this discovery or run.</param>
     /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> ExpandSingle(
         ClassDataSourceDescriptor descriptor,
-        int? registryMaxTestCasesPerMethod = null)
+        int? registryMaxTestCasesPerMethod = null,
+        SharedInstanceStore? store = null)
     {
+        store ??= SharedInstanceStore.Standalone;
+        store.CancellationToken.ThrowIfCancellationRequested();
         // Checked before the source types are instantiated: a refused expansion must not first run
         // the user's data source classes and dispose of nothing.
         TestCaseExpansionLimits.EnsureRepeatWithinLimit(
@@ -67,6 +73,7 @@ internal static class ClassDataSourceExpander
 
         for (var sourceIndex = 0; sourceIndex < descriptor.DataSourceTypes.Length; sourceIndex++)
         {
+            store.CancellationToken.ThrowIfCancellationRequested();
             var sourceType = descriptor.DataSourceTypes[sourceIndex];
             var factory = sourceIndex < descriptor.DataSourceFactories.Length
                 ? descriptor.DataSourceFactories[sourceIndex]
@@ -74,7 +81,7 @@ internal static class ClassDataSourceExpander
             var reader = sourceIndex < descriptor.DataSourceRowReaders.Length
                 ? descriptor.DataSourceRowReaders[sourceIndex]
                 : null;
-            var instance = SharedInstanceStore.GetOrCreate(
+            var instance = store.GetOrCreate(
                 sourceType,
                 descriptor.SharedType,
                 descriptor.SharedKey,
@@ -88,11 +95,12 @@ internal static class ClassDataSourceExpander
                 // implementing IEnumerable<T> more than once dispatches the non-generic read below
                 // to whichever arm its type mapped that interface to, which is not the arm NU0009
                 // validated, and no cast here can change that because the instance arrives as object.
+                store.CancellationToken.ThrowIfCancellationRequested();
                 var rows = reader is not null ? reader(instance) : instance as IEnumerable;
 
                 if (rows is not null)
                 {
-                    foreach (var item in rows)
+                    foreach (var item in TestDataExpander.ReadRows(rows, store.CancellationToken))
                     {
                         allData.Add(TestDataRowResolver.Resolve(item));
                     }
@@ -131,6 +139,7 @@ internal static class ClassDataSourceExpander
                 // attribute, and raising [Repeat(1)] to [Repeat(2)] would then rename the first
                 // iteration's test case. A method with no [Repeat] keeps the bare row id it has
                 // always had.
+                store.CancellationToken.ThrowIfCancellationRequested();
                 yield return seed.CreateTestCase(
                     descriptor.RepeatCount.HasValue ? $"{rowId}#{repeatIndex}" : rowId,
                     row.Arguments,

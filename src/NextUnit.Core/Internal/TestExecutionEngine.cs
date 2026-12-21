@@ -64,7 +64,7 @@ internal sealed class TestExecutionEngine
     // for the brief windows that touch the assembly flags, and holding it for a whole run would make
     // every setup and reset wait on the run it is part of.
     private int _runInProgress;
-    private bool _assemblySetupExecuted;
+    private bool _assemblySetupEntered;
     private string? _assemblySkipReason;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
@@ -240,10 +240,7 @@ internal sealed class TestExecutionEngine
                 cleanupCritical ??= ExceptionDispatchInfo.Capture(ex);
             }
 
-            // Assembly setup is guarded by a flag while teardown is unguarded and runs at the end of
-            // every run, so the flag has to be released here: a reused engine would otherwise run
-            // teardown a second time with no matching setup. Reset outside the guard above so a failing
-            // teardown cannot strand the flag and silently skip setup for every later run.
+            // Reset even after a teardown failure so a reused engine starts outside assembly scope.
             await ResetAssemblyScopeStateAsync().ConfigureAwait(false);
         }
 
@@ -451,6 +448,7 @@ internal sealed class TestExecutionEngine
         {
             foreach (var test in batch.Tests)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await sink.ReportErrorAsync(test, new InvalidOperationException(
                     $"Unresolved dependency cycle prevents '{test.Id.Value}' from running.")).ConfigureAwait(false);
             }
@@ -464,6 +462,7 @@ internal sealed class TestExecutionEngine
         {
             foreach (var test in batch.Tests)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await sink.ReportSkippedAsync(test).ConfigureAwait(false);
             }
             return;
@@ -489,10 +488,37 @@ internal sealed class TestExecutionEngine
                 CancellationToken = cancellationToken
             };
 
-            await Parallel.ForEachAsync(batch.Tests, options, async (test, ct) =>
+            // Parallel.ForEachAsync can surface just one worker error, or only cancellation.
+            // Keep the original faults until every worker has unwound.
+            ConcurrentQueue<Exception>? faults = null;
+            try
             {
-                await ExecuteSingleAsync(test, sink, ct).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+                await Parallel.ForEachAsync(batch.Tests, options, async (test, ct) =>
+                {
+                    try
+                    {
+                        await ExecuteSingleAsync(test, sink, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (ExceptionHelper.IsCriticalFailure(ex) ||
+                            ex is not OperationCanceledException canceled ||
+                            !(IsRunCancellation(canceled, ct) || IsRunCancellation(canceled, cancellationToken)))
+                        {
+                            LazyInitializer.EnsureInitialized(ref faults)!.Enqueue(ex);
+                        }
+                        throw;
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch when (faults is not null)
+            {
+                if (faults.Count == 1)
+                {
+                    ExceptionDispatchInfo.Capture(faults.Single()).Throw();
+                }
+                throw new AggregateException("Parallel test execution failed.", faults);
+            }
         }
     }
 
@@ -501,7 +527,7 @@ internal sealed class TestExecutionEngine
     /// </summary>
     private async Task<Exception?> ExecuteAssemblySetupAsync(List<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
     {
-        if (testCases.Count == 0 || _assemblyBeforeMethods.Count == 0)
+        if (testCases.Count == 0)
         {
             return null;
         }
@@ -510,10 +536,7 @@ internal sealed class TestExecutionEngine
         await _assemblySetupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_assemblySetupExecuted)
-            {
-                return null;
-            }
+            _assemblySetupEntered = true;
 
             try
             {
@@ -535,7 +558,6 @@ internal sealed class TestExecutionEngine
                     "Assembly setup threw OperationCanceledException that does not represent run cancellation.");
             }
 
-            _assemblySetupExecuted = true;
             return null;
         }
         finally
@@ -557,7 +579,7 @@ internal sealed class TestExecutionEngine
         await _assemblySetupLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            _assemblySetupExecuted = false;
+            _assemblySetupEntered = false;
             _assemblySkipReason = null;
         }
         finally
@@ -576,7 +598,7 @@ internal sealed class TestExecutionEngine
     private async Task<(OperationCanceledException? Cancellation, List<Exception> Failures)> ExecuteAssemblyTeardownAsync(
         List<TestCaseDescriptor> testCases, ITestExecutionSink sink, CancellationToken cancellationToken)
     {
-        if (_assemblyAfterMethods.Count == 0 || testCases.Count == 0)
+        if (!_assemblySetupEntered || _assemblyAfterMethods.Count == 0 || testCases.Count == 0)
         {
             return (null, new List<Exception>());
         }
@@ -689,15 +711,7 @@ internal sealed class TestExecutionEngine
             return;
         }
 
-        try
-        {
-            await ExecuteWithRetryAsync(testCase, sink, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            // Always clear the test context, even if instance creation fails
-            TestContext.SetCurrent(null);
-        }
+        await ExecuteWithRetryAsync(testCase, sink, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -782,7 +796,7 @@ internal sealed class TestExecutionEngine
             fullyQualifiedName: testCase.Id.Value,
             categories: testCase.Categories,
             tags: testCase.Tags,
-            arguments: testCase.Arguments,
+            arguments: testCase.Arguments is { Length: > 0 } args ? [.. args] : testCase.Arguments,
             timeoutMs: testCase.TimeoutMs,
             repeatIndex: testCase.RepeatIndex,
             retryAttempt: retryAttempt,
@@ -845,16 +859,19 @@ internal sealed class TestExecutionEngine
                 ? new CancellationTokenSource(testCase.TimeoutMs.Value)
                 : null;
             using var linkedCts = timeoutCts is not null
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token)
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
                 : null;
+            // A linked source alone cannot drain an in-flight timer callback before disposal.
+            await using var timeoutRegistration = timeoutCts?.Token.UnsafeRegister(
+                static state => ((CancellationTokenSource)state!).Cancel(), linkedCts) ?? default;
             var effectiveToken = linkedCts?.Token ?? cancellationToken;
 
             var testOutput = new TestOutputCapture();
             var testContext = CreateTestContext(testCase, effectiveToken, testOutput, attempt);
-            TestContext.SetCurrent(testContext);
+            using var contextScope = TestContext.Enter(testContext);
 
             var attemptResult = await ExecuteSingleAttemptAsync(
-                testCase, sink, effectiveToken, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
+                testCase, sink, effectiveToken, timeoutCts, timeoutRegistration, testOutput, budget, cancellationToken).ConfigureAwait(false);
 
             if (attemptResult.IsTerminal)
             {
@@ -1064,12 +1081,13 @@ internal sealed class TestExecutionEngine
         ITestExecutionSink sink,
         CancellationToken effectiveToken,
         CancellationTokenSource? timeoutCts,
+        CancellationTokenRegistration timeoutRegistration,
         TestOutputCapture testOutput,
         AttemptBudget budget,
         CancellationToken cancellationToken)
     {
         // Create test instance (each test gets its own instance)
-        // TestContext.Current is guaranteed non-null because SetCurrent() is called in ExecuteWithRetryAsync before this method
+        // TestContext.Current is guaranteed non-null because Enter() is called in ExecuteWithRetryAsync before this method
         var currentContext = TestContext.Current
             ?? throw new InvalidOperationException("TestContext.Current must be initialized before executing a test attempt.");
         object instance;
@@ -1083,17 +1101,20 @@ internal sealed class TestExecutionEngine
         }
         catch (OperationCanceledException) when (budget.Expired(timeoutCts))
         {
+            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
             var timeout = AttemptResult.TimedOut(new TestTimeoutException(testCase.TimeoutMs!.Value));
             await ReportAttemptOutcomeAsync(testCase, sink, timeout, testOutput, currentContext, budget).ConfigureAwait(false);
             return timeout;
         }
         catch (TestSkippedException ex)
         {
+            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
             await sink.ReportSkippedAsync(testCase.WithSkipReason(ex.Message), currentContext.Artifacts).ConfigureAwait(false);
             return AttemptResult.Reported;
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
+            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
             return AttemptResult.Retriable(ex);
         }
 
@@ -1111,6 +1132,7 @@ internal sealed class TestExecutionEngine
         {
             try
             {
+                await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
                 await DisposeInstanceAsync(instance).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
@@ -1227,7 +1249,7 @@ internal sealed class TestExecutionEngine
                 {
                     await testCase.TestMethodWithArguments(
                         instance,
-                        testCase.Arguments ?? Array.Empty<object?>(),
+                        TestContext.Current!.Arguments ?? Array.Empty<object?>(),
                         effectiveToken).ConfigureAwait(false);
                 }
                 else

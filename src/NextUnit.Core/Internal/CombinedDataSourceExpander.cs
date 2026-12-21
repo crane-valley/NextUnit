@@ -31,14 +31,16 @@ internal static class CombinedDataSourceExpander
     /// The cap carried by the registry these descriptors came from, or <see langword="null"/> when
     /// the caller has no registry to read it from.
     /// </param>
+    /// <param name="store">The store owned by this discovery or run.</param>
     /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<CombinedDataSourceDescriptor> descriptors,
-        int? registryMaxTestCasesPerMethod)
+        int? registryMaxTestCasesPerMethod,
+        SharedInstanceStore? store = null)
     {
         foreach (var descriptor in descriptors)
         {
-            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod))
+            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store))
             {
                 yield return testCase;
             }
@@ -53,11 +55,15 @@ internal static class CombinedDataSourceExpander
     /// The cap carried by the registry this descriptor came from, or <see langword="null"/> when the
     /// caller has no registry to read it from.
     /// </param>
+    /// <param name="store">The store owned by this discovery or run.</param>
     /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> ExpandSingle(
         CombinedDataSourceDescriptor descriptor,
-        int? registryMaxTestCasesPerMethod)
+        int? registryMaxTestCasesPerMethod,
+        SharedInstanceStore? store = null)
     {
+        store ??= SharedInstanceStore.Standalone;
+        store.CancellationToken.ThrowIfCancellationRequested();
         // Taken from the caller rather than read from GeneratedTestRegistryStore.Current, which is a
         // single last-writer-wins static: the VSTest adapter reads each source assembly's registry by
         // reflection off that assembly's own type, so in a run over two assemblies Current is
@@ -88,11 +94,12 @@ internal static class CombinedDataSourceExpander
             // across a method stays near the limit instead of growing with the parameter count. A
             // lazy [ValuesFromMember] sequence long enough to exhaust the host does so while being
             // drained, so a limit checked only against the finished product never runs at all.
+            store.CancellationToken.ThrowIfCancellationRequested();
             var perSourceCap = PerSourceCap(projected, maxTestCasesPerMethod);
 
             try
             {
-                var resolved = ResolveParameterValues(source, descriptor.TestClass, perSourceCap);
+                var resolved = ResolveParameterValues(source, descriptor.TestClass, perSourceCap, store);
                 parameterValues.Add(resolved.Values);
 
                 truncated |= resolved.Truncated;
@@ -147,6 +154,7 @@ internal static class CombinedDataSourceExpander
                     ? $"{combinedId}#{repeatIndex}"
                     : combinedId;
 
+                store.CancellationToken.ThrowIfCancellationRequested();
                 yield return seed.CreateTestCase(
                     suffixedId,
                     combination,
@@ -178,13 +186,13 @@ internal static class CombinedDataSourceExpander
     private static ResolvedSource ResolveParameterValues(
         ParameterDataSource source,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)] Type testClass,
-        int maxValues)
+        int maxValues, SharedInstanceStore store)
     {
         return source.Kind switch
         {
             ParameterDataSourceKind.Inline => new ResolvedSource(source.InlineValues ?? [], truncated: false),
-            ParameterDataSourceKind.Member => ResolveMemberValues(source, testClass, maxValues),
-            ParameterDataSourceKind.Class => ResolveClassValues(source, testClass, maxValues),
+            ParameterDataSourceKind.Member => ResolveMemberValues(source, testClass, maxValues, store),
+            ParameterDataSourceKind.Class => ResolveClassValues(source, testClass, maxValues, store),
             _ => new ResolvedSource([], truncated: false)
         };
     }
@@ -192,11 +200,11 @@ internal static class CombinedDataSourceExpander
     private static ResolvedSource ResolveMemberValues(
         ParameterDataSource source,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)] Type testClass,
-        int maxValues)
+        int maxValues, SharedInstanceStore store)
     {
         if (source.MemberProvider is not null)
         {
-            return EnumerateToArray(source.MemberProvider(), maxValues);
+            return EnumerateToArray(source.MemberProvider(), maxValues, store);
         }
 
         var memberType = source.MemberType ?? testClass;
@@ -209,7 +217,7 @@ internal static class CombinedDataSourceExpander
         // taken over once the hierarchy is in scope.
         if (DataSourceMemberLookup.TryReadStaticMember(memberType, memberName, out var value))
         {
-            return EnumerateToArray(value, maxValues);
+            return EnumerateToArray(value, maxValues, store);
         }
 
         throw new InvalidOperationException(
@@ -217,21 +225,21 @@ internal static class CombinedDataSourceExpander
             "The member must be a static property, field, or parameterless method.");
     }
 
-    private static ResolvedSource ResolveClassValues(ParameterDataSource source, Type testClass, int maxValues)
+    private static ResolvedSource ResolveClassValues(ParameterDataSource source, Type testClass, int maxValues, SharedInstanceStore store)
     {
         if (source.ClassDataSourceType is null)
         {
             throw new InvalidOperationException("ClassDataSourceType is required for ValuesFrom");
         }
 
-        var instance = SharedInstanceStore.GetOrCreate(
+        var instance = store.GetOrCreate(
             source.ClassDataSourceType,
             source.SharedType,
             source.SharedKey,
             testClass,
             source.ClassDataSourceFactory);
 
-        return EnumerateToArray(instance, maxValues);
+        return EnumerateToArray(instance, maxValues, store);
     }
 
     /// <summary>
@@ -244,7 +252,7 @@ internal static class CombinedDataSourceExpander
     /// second one. Its length still reaches the expansion check, so an oversized array is rejected
     /// there -- with its real count, since nothing was cut off.
     /// </remarks>
-    private static ResolvedSource EnumerateToArray(object? value, int maxValues)
+    private static ResolvedSource EnumerateToArray(object? value, int maxValues, SharedInstanceStore store)
     {
         if (value is null)
         {
@@ -262,7 +270,7 @@ internal static class CombinedDataSourceExpander
             // PerSourceCap keeps maxValues below int.MaxValue precisely so this addition cannot
             // wrap: a negative count makes Take yield nothing, which would turn an oversized source
             // into a silently empty one.
-            var drawn = enumerable.Cast<object?>().Take(maxValues + 1).ToArray();
+            var drawn = TestDataExpander.ReadRows(enumerable, store.CancellationToken).Take(maxValues + 1).ToArray();
 
             return drawn.Length > maxValues
                 ? new ResolvedSource(drawn[..maxValues], truncated: true)

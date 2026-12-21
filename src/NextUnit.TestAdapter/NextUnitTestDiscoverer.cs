@@ -29,6 +29,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
         IMessageLogger logger,
         ITestCaseDiscoverySink discoverySink)
     {
+        var store = new SharedInstanceStore();
         logger.SendMessage(TestMessageLevel.Informational, "NextUnit: Starting test discovery");
 
         try
@@ -37,7 +38,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
             {
                 try
                 {
-                    DiscoverTestsInAssembly(source, logger, discoverySink);
+                    DiscoverTestsInAssembly(source, logger, discoverySink, store);
                 }
                 catch (Exception ex)
                 {
@@ -56,14 +57,15 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
         {
             // Every source has been reported by now, so nothing can still enumerate a data source the
             // expansion above instantiated.
-            SharedInstanceCleanup.Run(logger);
+            SharedInstanceCleanup.Run(logger, store);
         }
     }
 
     private static void DiscoverTestsInAssembly(
         string source,
         IMessageLogger logger,
-        ITestCaseDiscoverySink discoverySink)
+        ITestCaseDiscoverySink discoverySink,
+        SharedInstanceStore store)
     {
         var registryType = RegistryDescriptorReader.TryResolveRegistryType(source, logger);
         if (registryType is null)
@@ -110,7 +112,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
             registryType,
             "ClassDataSourceDescriptors",
             "class data source",
-            RegistryDescriptorReader.CreateClassDataSourceExpander(registryType),
+            RegistryDescriptorReader.CreateClassDataSourceExpander(registryType, store),
             source,
             logger,
             discoverySink);
@@ -119,7 +121,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
             registryType,
             "CombinedDataSourceDescriptors",
             "combined data source",
-            RegistryDescriptorReader.CreateCombinedExpander(registryType),
+            RegistryDescriptorReader.CreateCombinedExpander(registryType, store),
             source,
             logger,
             discoverySink);

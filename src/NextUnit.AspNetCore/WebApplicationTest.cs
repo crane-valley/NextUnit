@@ -41,7 +41,7 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
 {
     private TestWebApplicationFactory<TEntryPoint>? _factory;
     private HttpClient? _client;
-    private bool _disposed;
+    private TaskCompletionSource? _disposal;
     private readonly object _initializationLock = new();
 
     /// <summary>
@@ -52,14 +52,11 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         get
         {
-            if (_factory is null)
+            lock (_initializationLock)
             {
-                lock (_initializationLock)
-                {
-                    _factory ??= CreateFactory();
-                }
+                ObjectDisposedException.ThrowIf(_disposal is not null, this);
+                return _factory ??= CreateFactory();
             }
-            return _factory;
         }
     }
 
@@ -71,26 +68,23 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         get
         {
-            if (_client is null)
+            lock (_initializationLock)
             {
-                lock (_initializationLock)
-                {
-                    _client ??= CreateClient();
-                }
+                ObjectDisposedException.ThrowIf(_disposal is not null, this);
+                return _client ??= CreateClient();
             }
-            return _client;
         }
     }
 
     /// <summary>
     /// Gets a value indicating whether the factory has been initialized.
     /// </summary>
-    protected bool IsFactoryInitialized => _factory is not null;
+    protected bool IsFactoryInitialized => Volatile.Read(ref _factory) is not null;
 
     /// <summary>
     /// Gets a value indicating whether the client has been initialized.
     /// </summary>
-    protected bool IsClientInitialized => _client is not null;
+    protected bool IsClientInitialized => Volatile.Read(ref _client) is not null;
 
     /// <summary>
     /// Called to configure the web host builder before the factory is created.
@@ -183,28 +177,43 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        if (SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default)
         {
+            Task.Run(() => DisposeAsync().AsTask()).GetAwaiter().GetResult();
             return;
         }
-
-        // Call DisposeAsync synchronously to avoid blocking issues with WebApplicationFactory
-        DisposeAsyncCore().AsTask().GetAwaiter().GetResult();
-        _disposed = true;
-        GC.SuppressFinalize(this);
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync()
     {
-        if (_disposed)
+        TaskCompletionSource completion;
+        lock (_initializationLock)
         {
-            return;
+            if (_disposal is not null)
+            {
+                return new ValueTask(_disposal.Task);
+            }
+            completion = _disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        await DisposeAsyncCore();
-        _disposed = true;
-        GC.SuppressFinalize(this);
+        _ = FinishDisposalAsync(completion);
+        return new ValueTask(completion.Task);
+    }
+
+    private async Task FinishDisposalAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await DisposeAsyncCore().ConfigureAwait(false);
+            GC.SuppressFinalize(this);
+            completion.SetResult();
+        }
+        catch (Exception ex)
+        {
+            completion.SetException(ex);
+        }
     }
 
     /// <summary>
@@ -213,16 +222,18 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     [SuppressMessage("Naming", "IDE1006:Naming Styles", Justification = "Matches the standard async dispose pattern.")]
     protected virtual async ValueTask DisposeAsyncCore()
     {
-        if (_factory is not null)
+        var factory = Interlocked.Exchange(ref _factory, null);
+        var client = Interlocked.Exchange(ref _client, null);
+        try
         {
-            await _factory.DisposeAsync();
-            _factory = null;
+            if (factory is not null)
+            {
+                await factory.DisposeAsync().ConfigureAwait(false);
+            }
         }
-
-        if (_client is not null)
+        finally
         {
-            _client.Dispose();
-            _client = null;
+            client?.Dispose();
         }
     }
 }
