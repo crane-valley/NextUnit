@@ -27,6 +27,38 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public void TrxReporting_PreservesLoaderDiagnostics()
+    {
+        var error = new System.Reflection.ReflectionTypeLoadException([null], [new TypeLoadException("missing dependency")]);
+        var node = TestNodeFactory.Create(Case("Load", () => { }), [new ErrorTestNodeStateProperty(error)], includeTrx: true);
+        Assert.Contains("missing dependency", Assert.Single(node.Properties.OfType<TrxExceptionProperty>()).StackTrace!);
+    }
+
+    [Test]
+    public async Task RuntimeSkipRetainsOutputAndTimeAsync()
+    {
+        var test = Case("Skip", () =>
+        {
+            TestContext.Current!.Output.WriteLine("missing service");
+            Assert.Skip("offline");
+        });
+        using var scope = new RegistryScope(new Registry { TestCases = [test] });
+        var capabilities = new NextUnitFrameworkCapabilities();
+        Assert.Single(capabilities.Capabilities.OfType<ITrxReportCapability>()).Enable();
+        using var framework = FilterEnvironmentConstraint.CreateFramework(capabilities);
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+        var properties = Assert.Single(bus.TestNodeUpdates).TestNode.Properties;
+        Assert.Single(properties.OfType<SkippedTestNodeStateProperty>());
+        Assert.Contains("missing service", Assert.Single(properties.OfType<StandardOutputProperty>()).StandardOutput);
+        var messages = Assert.Single(properties.OfType<TrxMessagesProperty>()).Messages;
+        Assert.Equal("missing service", Assert.Single(messages.OfType<StandardOutputTrxMessage>()).Message?.TrimEnd());
+        var timing = Assert.Single(properties.OfType<TimingProperty>()).GlobalTiming;
+        Assert.True(timing.Duration > TimeSpan.Zero);
+        Assert.Equal(timing.Duration, timing.EndTime - timing.StartTime);
+    }
+
+    [Test]
     public async Task TrxReporting_EnrichesResultsOnlyWhenEnabledAsync()
     {
         using var scope = new RegistryScope(new Registry
@@ -76,6 +108,7 @@ public sealed class FrameworkFailureTests
         foreach (var update in bus.TestNodeUpdates)
         {
             var node = update.TestNode;
+            Assert.True(Assert.Single(node.Properties.OfType<TimingProperty>()).GlobalTiming.Duration > TimeSpan.Zero);
             var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
             Assert.Equal(typeof(object).FullName, Assert.Single(node.Properties.OfType<TrxFullyQualifiedTypeNameProperty>()).FullyQualifiedTypeName);
             Assert.Equal(node.Uid.Value == "Failure" ? "check failed" : "bad input", exception.Message);
@@ -250,7 +283,10 @@ public sealed class FrameworkFailureTests
         var artifact = Assert.Single(properties.OfType<FileArtifactProperty>());
         Assert.Equal(path, artifact.FileInfo.FullName);
         Assert.Equal("binary", artifact.Description);
-        Assert.Equal(5, properties.OfType<TestMetadataProperty>().Count());
+        var metadata = properties.OfType<TestMetadataProperty>().ToDictionary(property => property.Key, property => property.Value);
+        Assert.Equal(7, metadata.Count);
+        Assert.Equal("application/octet-stream", metadata["Artifact[0].MimeType"]);
+        Assert.True(metadata.ContainsKey("Artifact[1].MimeType"));
     }
 
     [Test]
@@ -273,6 +309,19 @@ public sealed class FrameworkFailureTests
         Assert.False(invalid.IsValid);
         Assert.Contains("NEXTUNIT_TEST_NAME_REGEX", invalid.ErrorMessage!);
         Assert.True((await provider.ValidateCommandLineOptionsAsync(new Options(["^A{1,2}$"]))).IsValid);
+    }
+
+    [Test]
+    public void RegexEnvironmentPreservesQuantifiersGroupsAndCharacterClasses()
+    {
+        using var guard = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", @"^Case[0-9]{2,3}$, ^[a,b]$, ^(c,d)$, ^x\,y$, ^z{2,}$");
+        var patterns = TestFilterConfigurationLoader.GetRegexPatterns(null);
+        Assert.Equal(new[] { "^Case[0-9]{2,3}$", "^[a,b]$", "^(c,d)$", @"^x\,y$", "^z{2,}$" }, patterns.ToArray());
+        var config = new TestFilterConfiguration { TestNameRegexPatterns = TestFilterConfigurationLoader.CompileRegexPatterns(patterns) };
+        Assert.True(config.ShouldIncludeTest([], [], "Case123"));
+        Assert.True(config.ShouldIncludeTest([], [], "x,y"));
+        Assert.False(config.ShouldIncludeTest([], [], "Case1"));
+        Assert.False(config.ShouldIncludeTest([], [], "Case1234"));
     }
 
     private sealed class Options(string[]? patterns) : ICommandLineOptions

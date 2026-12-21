@@ -722,21 +722,20 @@ internal sealed class NextUnitFramework :
             _includeTrx = includeTrx;
         }
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, output, artifacts);
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
+            PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, details);
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, new FailedTestNodeStateProperty(Diagnostics.ForReporting(ex), ex.Message), output, artifacts);
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
+            PublishStateAsync(test, new FailedTestNodeStateProperty(Diagnostics.ForReporting(ex), ex.Message), details);
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, new ErrorTestNodeStateProperty(Diagnostics.ForReporting(ex)), output, artifacts);
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) =>
+            PublishStateAsync(test, new ErrorTestNodeStateProperty(Diagnostics.ForReporting(ex)), details);
 
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) =>
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             PublishStateAsync(
                 test,
                 new SkippedTestNodeStateProperty(test.SkipReason ?? "Test was skipped"),
-                output: null,
-                artifacts);
+                details);
 
         /// <summary>
         /// Publishes one test node state to the platform message bus.
@@ -748,12 +747,15 @@ internal sealed class NextUnitFramework :
         private async Task PublishStateAsync(
             TestCaseDescriptor test,
             IProperty state,
-            string? output,
-            IReadOnlyList<Artifact>? artifacts)
+            TestResultDetails details)
         {
             var properties = new List<IProperty> { state };
+            if (details.WasExecuted)
+            {
+                properties.Add(new TimingProperty(new TimingInfo(details.StartTime, details.EndTime, details.Duration)));
+            }
 
-            if (!string.IsNullOrEmpty(output))
+            if (details.Output is { Length: > 0 } output)
             {
                 properties.Add(new StandardOutputProperty(output));
                 if (_includeTrx)
@@ -764,7 +766,7 @@ internal sealed class NextUnitFramework :
                 properties.Add(new TestMetadataProperty("TestOutput", output));
             }
 
-            AddArtifactProperties(properties, artifacts);
+            AddArtifactProperties(properties, details.Artifacts);
 
             var testNode = TestNodeFactory.CreateWithOwnedProperties(test, properties, _includeTrx);
 
@@ -794,6 +796,10 @@ internal sealed class NextUnitFramework :
                 }
 
                 properties.Add(new TestMetadataProperty($"Artifact[{i}].FilePath", artifact.FilePath));
+                if (artifact.MimeType is not null)
+                {
+                    properties.Add(new TestMetadataProperty($"Artifact[{i}].MimeType", artifact.MimeType));
+                }
                 if (artifact.Description is not null)
                 {
                     properties.Add(new TestMetadataProperty($"Artifact[{i}].Description", artifact.Description));

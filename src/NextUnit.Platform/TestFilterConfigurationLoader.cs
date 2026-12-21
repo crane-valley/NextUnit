@@ -90,7 +90,8 @@ internal static class TestFilterConfigurationLoader
             {
                 regexList.Add(new Regex(
                     pattern,
-                    compile ? RegexOptions.IgnoreCase | RegexOptions.Compiled : RegexOptions.IgnoreCase));
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | (compile ? RegexOptions.Compiled : RegexOptions.None),
+                    TestFilterConfiguration.MatchTimeout));
             }
             catch (ArgumentException ex)
             {
@@ -135,9 +136,83 @@ internal static class TestFilterConfigurationLoader
         var envValue = Environment.GetEnvironmentVariable(environmentVariableName);
         if (!string.IsNullOrWhiteSpace(envValue))
         {
-            return envValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return optionName == NextUnitCommandLineOptionsProvider.TestNameRegexOption
+                ? SplitRegexPatterns(envValue)
+                : envValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
         return Array.Empty<string>();
+    }
+
+    // Commas separate environment entries only at the top level of a pattern.
+    // Leave escapes intact for the regex engine, including a literal comma written as \,.
+    private static List<string> SplitRegexPatterns(string value)
+    {
+        var patterns = new List<string>();
+        var start = 0;
+        var groups = 0;
+        var inClass = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\\')
+            {
+                i++;
+                continue;
+            }
+
+            if (inClass)
+            {
+                inClass = value[i] != ']';
+                continue;
+            }
+
+            switch (value[i])
+            {
+                case '[':
+                    inClass = true;
+                    break;
+                case '(':
+                    groups++;
+                    break;
+                case ')' when groups > 0:
+                    groups--;
+                    break;
+                case '{':
+                    // Skip the comma in {n,m} and {n,}. Literal braces do not group patterns.
+                    var end = i + 1;
+                    while (end < value.Length && char.IsAsciiDigit(value[end]))
+                    {
+                        end++;
+                    }
+                    if (end > i + 1 && end < value.Length && value[end] == ',')
+                    {
+                        var comma = end++;
+                        while (end < value.Length && char.IsAsciiDigit(value[end]))
+                        {
+                            end++;
+                        }
+                        if (end < value.Length && value[end] == '}')
+                        {
+                            i = comma;
+                        }
+                    }
+                    break;
+                case ',' when groups == 0:
+                    AddPattern(i);
+                    start = i + 1;
+                    break;
+            }
+        }
+        AddPattern(value.Length);
+        return patterns;
+
+        void AddPattern(int end)
+        {
+            var pattern = value[start..end].Trim();
+            if (pattern.Length != 0)
+            {
+                patterns.Add(pattern);
+            }
+        }
     }
 }

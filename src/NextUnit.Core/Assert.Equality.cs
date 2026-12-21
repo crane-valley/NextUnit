@@ -109,7 +109,7 @@ public static partial class Assert
             }
 
             throw new AssertionFailedException(
-                message ?? $"Expected: {expected}; Actual: {actual}");
+                message ?? $"Expected: {DescribeValue(expected)}; Actual: {DescribeValue(actual)}");
         }
     }
 
@@ -145,7 +145,7 @@ public static partial class Assert
         if (!comparer.Equals(expected, actual))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {expected}; Actual: {actual}");
+                message ?? $"Expected: {DescribeValue(expected)}; Actual: {DescribeValue(actual)}");
         }
     }
 
@@ -242,7 +242,7 @@ public static partial class Assert
         if (EqualityComparer<T>.Default.Equals(notExpected, actual))
         {
             throw new AssertionFailedException(
-                message ?? $"Did not expect: {actual}");
+                message ?? $"Did not expect: {DescribeValue(actual)}");
         }
     }
 

@@ -7,6 +7,7 @@ namespace NextUnit.Platform;
 /// </summary>
 internal sealed class TestFilterConfiguration
 {
+    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
     private IReadOnlyList<string> _testNamePatterns = Array.Empty<string>();
     private IReadOnlyList<Regex> _compiledWildcardPatterns = Array.Empty<Regex>();
 
@@ -145,11 +146,13 @@ internal sealed class TestFilterConfiguration
 
         return patterns.Select(pattern =>
         {
-            var regexPattern = "^" + Regex.Escape(pattern)
+            var regexPattern = @"\A" + Regex.Escape(pattern)
                 .Replace("\\*", ".*")
-                .Replace("\\?", ".") + "$";
+                .Replace("\\?", ".") + @"\z";
 
-            return new Regex(regexPattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            return new Regex(regexPattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.Compiled,
+                MatchTimeout);
         }).ToList();
     }
 }

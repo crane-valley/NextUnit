@@ -555,29 +555,26 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             _source = source;
         }
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, output, artifacts);
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, details);
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) =>
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
 
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) =>
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             RecordResult(
                 test,
                 Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Skipped,
-                output: null,
-                artifacts,
+                details,
                 errorMessage: test.SkipReason ?? "Test was skipped");
 
         /// <summary>
         /// Records one outcome against the VSTest framework handle.
         /// </summary>
         /// <remarks>
-        /// Duration is always zero: the engine owns timing and does not report it through this
-        /// sink, so reporting anything else here would be invented data.
         /// <para>
         /// Traits are attached to the result's test case even though discovery already sent them for
         /// every test it reported. A deferred data source's rows are not among those: their ids come
@@ -590,8 +587,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         private Task RecordResult(
             TestCaseDescriptor test,
             Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome outcome,
-            string? output,
-            IReadOnlyList<Artifact>? artifacts,
+            TestResultDetails details,
             string? errorMessage = null,
             string? errorStackTrace = null)
         {
@@ -601,15 +597,20 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 Outcome = outcome,
                 ErrorMessage = errorMessage,
                 ErrorStackTrace = errorStackTrace,
-                Duration = TimeSpan.Zero
+                Duration = details.Duration
             };
+            if (details.WasExecuted)
+            {
+                result.StartTime = details.StartTime;
+                result.EndTime = details.EndTime;
+            }
 
-            if (!string.IsNullOrEmpty(output))
+            if (details.Output is { Length: > 0 } output)
             {
                 result.Messages.Add(new TestResultMessage(TestResultMessage.StandardOutCategory, output));
             }
 
-            AttachArtifacts(result, artifacts);
+            AttachArtifacts(result, details.Artifacts);
             _frameworkHandle.RecordResult(result);
             return Task.CompletedTask;
         }

@@ -854,13 +854,13 @@ public sealed class SessionLifecycleRunnerTests
 
         public CancellingSink(CancellationTokenSource cts) => _cts = cts;
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) => Task.CompletedTask;
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) => Task.CompletedTask;
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) => Task.CompletedTask;
 
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default)
         {
             _cts.Cancel();
             return Task.CompletedTask;

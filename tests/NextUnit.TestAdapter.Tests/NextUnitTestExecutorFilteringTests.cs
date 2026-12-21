@@ -463,7 +463,7 @@ namespace NextUnit.TestAdapter.Tests
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
             new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
             var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
-            Assert.Equal(4, results.Count);
+            Assert.Equal(5, results.Count);
             Assert.Contains(nameof(BrokenMessage), results["Investigation.Error"].ErrorMessage);
             Assert.Contains("inner detail", results["Investigation.Assertion"].ErrorStackTrace);
         }
@@ -486,7 +486,7 @@ namespace NextUnit.TestAdapter.Tests
             new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
 
             var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
-            Assert.Equal(4, results.Count);
+            Assert.Equal(5, results.Count);
             var failure = results["Investigation.Assertion"];
             Assert.Equal(VsOutcome.Failed, failure.Outcome);
             Assert.Contains("assertion failed", failure.ErrorMessage);
@@ -501,7 +501,17 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(VsOutcome.Skipped, skipped.Outcome);
             Assert.Equal("disabled", skipped.ErrorMessage);
 
+            var runtimeSkip = results["Investigation.RuntimeSkip"];
+            Assert.Equal(VsOutcome.Skipped, runtimeSkip.Outcome);
+            Assert.Equal("offline", runtimeSkip.ErrorMessage);
+            Assert.Contains("missing service", Assert.Single(runtimeSkip.Messages).Text);
+            Assert.Equal(TimeSpan.Zero, skipped.Duration);
             var passed = results["Investigation.Output"];
+            foreach (var executed in new[] { failure, error, runtimeSkip, passed })
+            {
+                Assert.True(executed.Duration > TimeSpan.Zero);
+                Assert.Equal(executed.Duration, executed.EndTime - executed.StartTime);
+            }
             Assert.Equal(VsOutcome.Passed, passed.Outcome);
             var message = Assert.Single(passed.Messages);
             Assert.Equal(TestResultMessage.StandardOutCategory, message.Category);
@@ -740,6 +750,11 @@ namespace NextUnit.Generated
                 CreateCase("Assertion", () => throw new AssertionFailedException("assertion failed", new Exception("inner detail"))),
                 CreateCase("Error", () => throw error ?? new InvalidOperationException("unexpected error")),
                 CreateCase("Skip", () => throw new InvalidOperationException("Skipped body ran"), "disabled"),
+                CreateCase("RuntimeSkip", () =>
+                {
+                    Core.TestContext.Current!.Output.WriteLine("missing service");
+                    throw new TestSkippedException("offline");
+                }),
                 CreateCase("Output", () =>
                 {
                     var context = Core.TestContext.Current!;

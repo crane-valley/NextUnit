@@ -82,7 +82,7 @@ public static partial class Assert
         if (!ReferenceEquals(expected, actual))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected both arguments to reference the same instance.\nExpected: {expected}\nActual: {actual}");
+                message ?? $"Expected both arguments to reference the same instance.\nExpected: {DescribeValue(expected)}\nActual: {DescribeValue(actual)}");
         }
     }
 
@@ -108,6 +108,18 @@ public static partial class Assert
         {
             throw new AssertionFailedException(
                 message ?? "Expected the arguments to reference different instances, but they were the same instance.");
+        }
+    }
+
+    private static string DescribeValue<T>(T value)
+    {
+        try
+        {
+            return $"{value}";
+        }
+        catch (Exception ex) when (!Internal.ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return "<error>";
         }
     }
 

@@ -17,7 +17,7 @@ public static partial class Assert
         if (actual.CompareTo(min) < 0 || actual.CompareTo(max) > 0)
         {
             throw new AssertionFailedException(
-                message ?? $"Value {actual} is not in range [{min}, {max}].");
+                message ?? $"Value {DescribeValue(actual)} is not in range [{DescribeValue(min)}, {DescribeValue(max)}].");
         }
     }
 
@@ -37,7 +37,7 @@ public static partial class Assert
         if (actual.CompareTo(min) >= 0 && actual.CompareTo(max) <= 0)
         {
             throw new AssertionFailedException(
-                message ?? $"Value {actual} is in range [{min}, {max}] but should not be.");
+                message ?? $"Value {DescribeValue(actual)} is in range [{DescribeValue(min)}, {DescribeValue(max)}] but should not be.");
         }
     }
 }
