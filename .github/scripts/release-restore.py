@@ -15,7 +15,10 @@ def graph_digest(solution):
     root = Path(solution).parent
     for node in ET.parse(solution).iter("Project"):
         path = node.attrib["Path"]
-        lock = json.loads((root / Path(path).parent / "packages.lock.json").read_bytes())
+        lock_path = root / Path(path).parent / "packages.lock.json"
+        if not lock_path.is_file():
+            raise FileNotFoundError(f"No lock file for {path} after restore. Expected {lock_path}")
+        lock = json.loads(lock_path.read_bytes())
         graph[path] = lock["dependencies"]
         for packages in graph[path].values():
             for name, entry in packages.items():
@@ -35,6 +38,8 @@ def restore(expected_sdk=None, expected_digest=None):
         raise ValueError("Supply the build SDK and digest together")
     if expected_sdk is None:
         installed = re.findall(r"^10\.0\.(\d+) ", dotnet("--list-sdks"), re.MULTILINE)
+        if not installed:
+            raise ValueError("Release builds require an installed stable .NET 10.0 SDK")
         expected_sdk = f"10.0.{max(map(int, installed))}"
     if not re.fullmatch(r"10\.0\.\d+", expected_sdk):
         raise ValueError("Expected an exact .NET 10 SDK")
@@ -53,10 +58,27 @@ def restore(expected_sdk=None, expected_digest=None):
     print(f"SDK {expected_sdk}, package graph SHA-256 {digest}")
     if expected_digest is not None and digest != expected_digest:
         raise ValueError("Smoke restore differs from the release build")
-    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+    return expected_sdk, digest
+
+
+def main():
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if not output_path:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("Cannot pass the release SDK and digest without GITHUB_OUTPUT")
+        # Leave the SDK pinned for subsequent workflow steps only in CI.
+        settings = Path("global.json")
+        original = settings.read_bytes()
+        try:
+            restore(*sys.argv[1:])
+        finally:
+            settings.write_bytes(original)
+        return
+    expected_sdk, digest = restore(*sys.argv[1:])
+    with open(output_path, "a") as output:
         print(f"sdk={expected_sdk}", file=output)
         print(f"digest={digest}", file=output)
 
 
 if __name__ == "__main__":
-    restore(*sys.argv[1:])
+    main()

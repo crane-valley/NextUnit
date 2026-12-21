@@ -20,7 +20,7 @@ class ReleaseTests(unittest.TestCase):
             root = Path(directory)
             solution = root / "Release.slnx"
             solution.write_text('<Solution><Folder><Project Path="Lib/Lib.csproj"/></Folder></Solution>')
-            with self.assertRaises(FileNotFoundError):
+            with self.assertRaisesRegex(FileNotFoundError, "Lib/Lib.csproj"):
                 graph_digest(solution)
             lock = root / "Lib/packages.lock.json"
             lock.parent.mkdir()
