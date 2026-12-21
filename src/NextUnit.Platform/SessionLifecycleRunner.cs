@@ -82,9 +82,12 @@ internal sealed class SessionLifecycleRunner
     private readonly List<LifecycleMethodDelegate> _afterMethods = new();
     private readonly Func<ValueTask> _disposeSharedInstances;
     private int _teardownClaimed;
-    private int _setupEntered;
+    private const int SetupActive = 1;
+    private const int SetupUnwound = 2;
+    private int _setupState;
     private string? _skipReason;
     private Exception? _setupFailure;
+    private Exception? _rollbackFailure;
 
     public Exception? SetupFailure => Volatile.Read(ref _setupFailure);
 
@@ -145,7 +148,7 @@ internal sealed class SessionLifecycleRunner
     }
 
     /// <summary>
-    /// Runs the session setup hooks at most once.
+    /// Runs setup once on success. A retry first unwinds an earlier, incomplete setup.
     /// </summary>
     /// <returns>
     /// An error message describing the failure, or <see langword="null"/> when setup succeeded or a
@@ -220,37 +223,11 @@ internal sealed class SessionLifecycleRunner
                 "instance.");
         }
 
-        OperationCanceledException? cancellation = null;
-        var failures = new List<Exception>();
-
-        if (Volatile.Read(ref _setupEntered) == 0)
+        var (failures, cancellation) = await CleanUpAsync(cancellationToken, closing: true).ConfigureAwait(false);
+        if (Volatile.Read(ref _rollbackFailure) is AggregateException rollbackFailure)
         {
-            ReportSkippedTeardown();
+            failures.Insert(0, rollbackFailure);
         }
-        else
-        {
-            // Session lifecycle methods MUST be static (enforced by generator/runtime). The null! instance
-            // parameter is safe because generated delegates for static methods do not use it - they call
-            // TypeName.Method() directly.
-            // Catch per hook so a hook observing cancellation (or failing) still runs every remaining hook.
-            for (var i = _afterMethods.Count - 1; i >= 0; i--)
-            {
-                var afterMethod = _afterMethods[i];
-
-                await RunGuardedAsync(
-                    () => afterMethod(null!, cancellationToken),
-                    "A session teardown method threw OperationCanceledException that does not represent run cancellation.")
-                    .ConfigureAwait(false);
-            }
-        }
-
-        // Disposal follows the hooks rather than preceding them: an [After(Session)] hook is entitled
-        // to read whatever a session-shared data source is still holding, and releasing the instances
-        // first would hand that hook an already-disposed object.
-        await RunGuardedAsync(
-            () => _disposeSharedInstances().AsTask(),
-            "Disposing a shared data source instance threw OperationCanceledException that does not represent run cancellation.")
-            .ConfigureAwait(false);
 
         if (cancellation is null && cancellationToken.IsCancellationRequested)
         {
@@ -276,6 +253,45 @@ internal sealed class SessionLifecycleRunner
         return cancellation is null
             ? $"Session teardown failed: {Diagnostics.Describe(error)}"
             : $"The test run was cancelled and session teardown failed: {Diagnostics.Describe(error)}";
+    }
+
+    private async Task<(List<Exception> Failures, OperationCanceledException? Cancellation)> CleanUpAsync(
+        CancellationToken cancellationToken, bool closing)
+    {
+        OperationCanceledException? cancellation = null;
+        var failures = new List<Exception>();
+
+        var prior = Interlocked.Exchange(ref _setupState, SetupUnwound);
+        if (prior == SetupActive)
+        {
+            // Session lifecycle methods MUST be static (enforced by generator/runtime). The null! instance
+            // parameter is safe because generated delegates for static methods do not use it - they call
+            // TypeName.Method() directly.
+            // Catch per hook so a hook observing cancellation (or failing) still runs every remaining hook.
+            for (var i = _afterMethods.Count - 1; i >= 0; i--)
+            {
+                var afterMethod = _afterMethods[i];
+
+                await RunGuardedAsync(
+                    () => afterMethod(null!, cancellationToken),
+                    "A session teardown method threw OperationCanceledException that does not represent run cancellation.")
+                    .ConfigureAwait(false);
+            }
+        }
+        else if (closing && prior == 0)
+        {
+            ReportSkippedTeardown();
+        }
+
+        // A retry still needs the rows discovered before setup. Only session close owns the store.
+        if (closing)
+        {
+            await RunGuardedAsync(
+                () => _disposeSharedInstances().AsTask(),
+                "Disposing a shared data source instance threw OperationCanceledException that does not represent run cancellation.")
+                .ConfigureAwait(false);
+        }
+        return (failures, cancellation);
 
         // Every step of teardown is classified the same way, so the classification lives here once
         // rather than beside each step: cancellation carrying the run token is held for the caller,
@@ -384,15 +400,43 @@ internal sealed class SessionLifecycleRunner
 
     private async Task ExecuteSetupAsync(CancellationToken cancellationToken)
     {
-        // Marked before the hooks run, and never cleared, because this is what pairs the two phases:
-        // a [Before(Session)] that threw halfway may already hold what an [After(Session)] releases,
-        // and a session declaring only [After(Session)] hooks has no first [Before(Session)] to start.
-        //
-        // Inside the gate's operation rather than at the top of RunSetupOnceAsync, because the gate's
-        // WaitAsync throws on an already-cancelled token before the operation starts: marking outside
-        // would call a setup entered that never reached a hook, and hand its [After(Session)] hooks a
-        // session with nothing to release.
-        Volatile.Write(ref _setupEntered, 1);
+        if (Volatile.Read(ref _rollbackFailure) is { } rollbackFailure)
+        {
+            ExceptionDispatchInfo.Capture(rollbackFailure).Throw();
+        }
+
+        // The gate reopens after failure or cancellation. Pair each entered setup with exactly
+        // one unwind, without releasing session-owned data needed by the next attempt.
+        if (Volatile.Read(ref _setupState) == SetupActive)
+        {
+            var (failures, cancellation) = await CleanUpAsync(cancellationToken, closing: false).ConfigureAwait(false);
+            if (cancellation is not null)
+            {
+                if (failures.Count == 0)
+                {
+                    // The current run is cancelled. A later run cannot assume the interrupted hook released its resources.
+                    var interrupted = new InvalidOperationException("Cannot retry session setup after its cleanup was cancelled.", cancellation);
+                    Volatile.Write(ref _rollbackFailure, interrupted);
+                    Volatile.Write(ref _setupFailure, interrupted);
+                    ExceptionDispatchInfo.Capture(cancellation).Throw();
+                }
+                failures.Add(cancellation);
+            }
+            if (failures.Count > 0)
+            {
+                if (SetupFailure is { } original)
+                {
+                    failures.Insert(0, original);
+                }
+                var error = new AggregateException("Failed to clean up the previous session setup.", failures);
+                Volatile.Write(ref _rollbackFailure, error);
+                Volatile.Write(ref _setupFailure, error);
+                throw error;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        Volatile.Write(ref _setupState, SetupActive);
 
         // Session lifecycle methods MUST be static (enforced by generator/runtime). The null! instance
         // parameter is safe because generated delegates for static methods do not use it - they call

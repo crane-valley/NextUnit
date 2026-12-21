@@ -5,6 +5,9 @@ below measures complete test-process wall-clock time, including process startup,
 execution, and result reporting. It is a startup-heavy workload, not an isolated assertion or
 steady-state throughput microbenchmark.
 
+The sample and comparison runners apply separate [process deadlines](../tools/speed-comparison/README.md#process-deadlines)
+to builds and test runs.
+
 ## Cross-framework comparison
 
 The checked-in unified suite compiles shared test bodies into 127 tests for NextUnit, TUnit, MSTest,

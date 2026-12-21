@@ -239,7 +239,7 @@ internal static class CombinedDataSourceExpander
             testClass,
             source.ClassDataSourceFactory);
 
-        return EnumerateToArray(instance, maxValues, store);
+        return EnumerateToArray(instance, maxValues, store, ownedSource: instance);
     }
 
     /// <summary>
@@ -252,7 +252,8 @@ internal static class CombinedDataSourceExpander
     /// second one. Its length still reaches the expansion check, so an oversized array is rejected
     /// there -- with its real count, since nothing was cut off.
     /// </remarks>
-    private static ResolvedSource EnumerateToArray(object? value, int maxValues, SharedInstanceStore store)
+    private static ResolvedSource EnumerateToArray(
+        object? value, int maxValues, SharedInstanceStore store, object? ownedSource = null)
     {
         if (value is null)
         {
@@ -270,7 +271,7 @@ internal static class CombinedDataSourceExpander
             // PerSourceCap keeps maxValues below int.MaxValue precisely so this addition cannot
             // wrap: a negative count makes Take yield nothing, which would turn an oversized source
             // into a silently empty one.
-            var drawn = TestDataExpander.ReadRows(enumerable, store.CancellationToken).Take(maxValues + 1).ToArray();
+            var drawn = TestDataExpander.ReadRows(enumerable, store.CancellationToken, ownedSource).Take(maxValues + 1).ToArray();
 
             return drawn.Length > maxValues
                 ? new ResolvedSource(drawn[..maxValues], truncated: true)

@@ -9,9 +9,8 @@ namespace NextUnit.Generator.Tests;
 /// the expander are exercised without going through a full generator run.
 /// </summary>
 /// <remarks>
-/// Every descriptor uses <see cref="SharedType.None"/>, which the shared instance store neither
-/// records nor disposes, so nothing here touches the process-wide store the sharing tests populate.
-/// Disposal under a real sharing scope is pinned in <c>SharedInstanceStoreTests</c>.
+/// These sources are non-disposable and use <see cref="SharedType.None"/>. Ownership of
+/// disposable sources is covered by <c>SharedInstanceStoreTests</c>.
 /// </remarks>
 public sealed class ClassDataSourceRowReaderTests
 {

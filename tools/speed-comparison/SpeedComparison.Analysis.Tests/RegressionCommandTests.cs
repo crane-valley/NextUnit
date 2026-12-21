@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using BenchmarkSupport;
 using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
@@ -78,27 +79,10 @@ public class RegressionCommandTests
             startInfo.ArgumentList.Add(option);
         }
 
-        using var process = Process.Start(startInfo)!;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var error = process.StandardError.ReadToEndAsync(timeout.Token);
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        finally
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync(CancellationToken.None);
-            }
-        }
-
-        var stderr = await error;
+        var (exitCode, output, stderr, _) = await BenchmarkProcess.RunAsync(
+            startInfo, TimeSpan.FromSeconds(30), cancellationToken);
         var success = expectedError.Length == 0;
-        Assert.Equal(success ? 0 : 1, process.ExitCode, stderr + await output);
+        Assert.Equal(success ? 0 : 1, exitCode, stderr + output);
         if (!success)
         {
             Assert.Contains(expectedError, stderr);

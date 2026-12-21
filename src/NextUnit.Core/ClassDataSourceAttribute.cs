@@ -5,22 +5,23 @@ namespace NextUnit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The scope is shared across attributes, not per attribute: one data source type used by both
+/// Sharing applies across attributes: one data source type used by both
 /// <see cref="ClassDataSourceAttribute{T}"/> and <see cref="ValuesFromAttribute{T}"/> under the same
-/// scope is one instance.
+/// scope other than <see cref="None"/> is one instance.
 /// </para>
 /// <para>
-/// Every shared instance is disposed at the end of the test session, after the
+/// Every disposable instance, including one created with <see cref="None"/>, is disposed at the end of the test session, after the
 /// <c>[After(LifecycleScope.Session)]</c> hooks have run, preferring <see cref="IAsyncDisposable"/>
 /// over <see cref="IDisposable"/> when a data source implements both. Under VSTest, which has no
-/// session, each discovery and each run releases what it created. An instance created for
-/// <see cref="None"/> is not shared and is not disposed by the framework.
+/// session, each discovery and each run releases what it created. Tests may borrow resources
+/// owned by a source until then and should leave their disposal to the source.
+/// A source shared across multiple reads must support repeated enumeration.
 /// </para>
 /// </remarks>
 public enum SharedType
 {
     /// <summary>
-    /// New instance for each test method (default).
+    /// New instance for each source declaration (default).
     /// </summary>
     None = 0,
 
@@ -57,7 +58,7 @@ public enum SharedType
 /// <para>
 /// Use the <see cref="Shared"/> property to control instance lifetime:
 /// <list type="bullet">
-///   <item><see cref="SharedType.None"/>: New instance for each test method (default)</item>
+///   <item><see cref="SharedType.None"/>: New instance for each source declaration (default)</item>
 ///   <item><see cref="SharedType.Keyed"/>: Shared by <see cref="Key"/> value</item>
 ///   <item><see cref="SharedType.PerClass"/>: Shared within the test class</item>
 ///   <item><see cref="SharedType.PerAssembly"/>: Shared across the assembly</item>

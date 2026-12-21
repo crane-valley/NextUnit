@@ -1,1 +1,3 @@
 #nullable enable
+NextUnit.Internal.LifecycleInfo.ClassInstanceFactory.get -> NextUnit.Internal.TestClassFactoryDelegate?
+NextUnit.Internal.LifecycleInfo.ClassInstanceFactory.init -> void

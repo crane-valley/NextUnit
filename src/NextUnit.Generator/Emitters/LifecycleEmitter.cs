@@ -20,7 +20,7 @@ internal static class LifecycleEmitter
     /// once for the whole run, and running them once per derived class instead is not the same
     /// thing.
     /// </remarks>
-    public static void EmitLifecycleInfo(CodeWriter writer, TestLifecycleMethods lifecycleMethods)
+    public static void EmitLifecycleInfo(CodeWriter writer, TestMethodDescriptor test, TestLifecycleMethods lifecycleMethods)
     {
         writer.WriteLine("new global::NextUnit.Internal.LifecycleInfo");
         writer.WriteLine("{");
@@ -30,6 +30,13 @@ internal static class LifecycleEmitter
         var testAfter = SelectEmitted(lifecycleMethods, isBefore: false, LifecycleScopeConstants.Test);
         var classBefore = SelectEmitted(lifecycleMethods, isBefore: true, LifecycleScopeConstants.Class);
         var classAfter = SelectEmitted(lifecycleMethods, isBefore: false, LifecycleScopeConstants.Class);
+
+        if (classBefore.Count != 0 || classAfter.Count != 0)
+        {
+            var requiresInstance = classBefore.Any(static hook => !hook.IsStatic) || classAfter.Any(static hook => !hook.IsStatic);
+            var factory = CodeBuilder.BuildTestClassFactory(test.FullyQualifiedTypeName, test.ConstructorKind, requiresInstance);
+            writer.WriteLine($"ClassInstanceFactory = {factory},");
+        }
 
         EmitMethodArrayProperty(writer, "BeforeTestMethods", testBefore);
         EmitMethodArrayProperty(writer, "AfterTestMethods", testAfter);

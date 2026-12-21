@@ -146,6 +146,12 @@ public sealed class LifecycleLevel
 public sealed class LifecycleInfo
 {
     /// <summary>
+    /// Creates the instance for class hooks, or returns null for static hooks. Older registries
+    /// omit the factory and use the test's factory for both scopes.
+    /// </summary>
+    public TestClassFactoryDelegate? ClassInstanceFactory { get; init; }
+
+    /// <summary>
     /// Gets or initializes the delegates to execute before each test.
     /// </summary>
     public IReadOnlyList<LifecycleMethodDelegate> BeforeTestMethods { get; init; } = Array.Empty<LifecycleMethodDelegate>();

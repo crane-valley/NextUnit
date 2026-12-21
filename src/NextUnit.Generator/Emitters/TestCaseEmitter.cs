@@ -316,7 +316,7 @@ internal static class TestCaseEmitter
         TestLifecycleMethods lifecycleMethods)
     {
         writer.Write("Lifecycle = ");
-        LifecycleEmitter.EmitLifecycleInfo(writer, lifecycleMethods);
+        LifecycleEmitter.EmitLifecycleInfo(writer, test, lifecycleMethods);
         writer.WriteLine(",");
 
         writer.WriteLine("Parallel = new global::NextUnit.Internal.ParallelInfo");
@@ -446,9 +446,7 @@ internal static class TestCaseEmitter
             lifecycleMethods.BaseToDerived.Any(static lifecycle =>
                 !lifecycle.IsStatic &&
                 (lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Test) ||
-                 lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test) ||
-                 lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Class) ||
-                 lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Class)));
+                 lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test)));
 
         return CodeBuilder.BuildTestClassFactory(
             test.FullyQualifiedTypeName,

@@ -334,6 +334,36 @@ either. A deferred source is also not read at all when a session setup hook requ
 the test itself is skipped. Do not write a data source that depends on lifecycle state; the ordering
 differs between the two modes and is not a contract to build on.
 
+Cancellation can finish a request while an asynchronous provider is still unwinding. In particular,
+a deferred provider's pending read or `DisposeAsync` may finish after `[After(LifecycleScope.Session)]`.
+Keep the provider's resources local to the provider. Pass the cancellation token to I/O, check it
+again after an await that cannot be interrupted, and avoid accessing session state in cleanup:
+
+```csharp
+public static async IAsyncEnumerable<object[]> ReadRows(
+    [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+{
+    using var reader = File.OpenText("cases.txt");
+    while (await reader.ReadLineAsync(cancellationToken) is { } line)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        yield return [line];
+    }
+}
+```
+
+### Data source ownership
+
+NextUnit disposes the instances it constructs for `[ClassDataSource]` and `[ValuesFrom]`, including
+the default `SharedType.None`. This happens after session hooks under Microsoft.Testing.Platform
+and at the end of each discovery or run under VSTest. A row can borrow resources from the source.
+Leave those resources for the source to release. If the source returns itself as its enumerator,
+it stays alive until the same boundary. Shared sources must support repeated reads.
+
+Automatic display names preview arrays and common built-in collections such as lists, queues,
+sets and dictionaries. For arbitrary sequences, the automatic name uses a type label to avoid
+consuming data before the test. Supply a row name to identify individual streams.
+
 ## Running Tests
 
 ### Command Line
@@ -538,6 +568,15 @@ public class DatabaseTests
     public void SecondTest() { }
 }
 ```
+
+The class instance is created only when a class hook needs one. Static class setup hooks run before
+the first test instance is constructed. A static test with only static test hooks needs no test
+instance, even if its class uses an instance for class hooks.
+
+If a host retries a failed session setup, NextUnit first runs the previous attempt's session
+teardown hooks in reverse order. If a hook fails or is interrupted by cancellation, the host
+cannot retry setup again in the same session. Cancellation still propagates to the caller.
+Close releases the session's data sources without running those hooks twice.
 
 ### When a run selects no tests
 

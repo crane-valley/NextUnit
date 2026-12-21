@@ -1752,7 +1752,9 @@ internal sealed class TestExecutionEngine
                 try
                 {
                     // GetOrAdd can run several factories. Only the setup lock's owner creates the fixture.
-                    context.Instance = TestInstanceActivator.Create(context.RepresentativeTest, NullTestOutput.Instance, NullTestContext.Instance);
+                    context.Instance = context.Lifecycle.ClassInstanceFactory is { } create
+                        ? create(NullTestOutput.Instance, NullTestContext.Instance)
+                        : TestInstanceActivator.Create(context.RepresentativeTest, NullTestOutput.Instance, NullTestContext.Instance);
                     var before = context.Lifecycle.BeforeClassMethods;
                     var levels = EffectiveLevels(
                         context.Lifecycle.ClassLevels, before.Count, context.Lifecycle.AfterClassMethods.Count);

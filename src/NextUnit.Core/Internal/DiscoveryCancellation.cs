@@ -17,9 +17,23 @@ internal sealed class DiscoveryCancellation : IDisposable
 
     public Task CancelAsync() => _source.CancelAsync();
 
+    public void Cancel() => _source.Cancel();
+
+    public Scope Enter()
+    {
+        var previous = _current.Value;
+        _current.Value = this;
+        return new Scope(previous);
+    }
+
+    internal readonly struct Scope(DiscoveryCancellation? previous) : IDisposable
+    {
+        public void Dispose() => _current.Value = previous;
+    }
+
     public async Task<T> RunAsync<T>(Func<Task<T>> operation)
     {
-        _current.Value = this;
+        using var scope = Enter();
         return await operation().ConfigureAwait(false);
     }
 

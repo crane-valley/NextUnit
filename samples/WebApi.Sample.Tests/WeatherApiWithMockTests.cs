@@ -33,7 +33,7 @@ public class WeatherApiWithMockTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecastByCity_WithMock_ReturnsOkForMockCityAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast/MockCity");
+        using var response = await Client.GetAsync("/weatherforecast/MockCity");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -41,7 +41,7 @@ public class WeatherApiWithMockTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecastByCity_WithMock_ReturnsNotFoundForOtherCitiesAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast/Tokyo");
+        using var response = await Client.GetAsync("/weatherforecast/Tokyo");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

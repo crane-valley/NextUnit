@@ -59,7 +59,7 @@ public class WeatherApiTests : WebApplicationTest<Program>
     [Test]
     public async Task GetWeatherForecast_ReturnsOk()
     {
-        var response = await Client.GetAsync("/weatherforecast");
+        using var response = await Client.GetAsync("/weatherforecast");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -218,7 +218,7 @@ public class AdvancedTests
             });
 
         using var client = factory.CreateClient();
-        var response = await client.GetAsync("/weatherforecast");
+        using var response = await client.GetAsync("/weatherforecast");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

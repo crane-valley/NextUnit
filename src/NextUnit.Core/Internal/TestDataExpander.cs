@@ -148,12 +148,13 @@ internal static class TestDataExpander
         return ExpandRows(projector, ResolveSyncRows(descriptor), cancellationToken).ToList();
     }
 
-    internal static IEnumerable<object?> ReadRows(IEnumerable source, CancellationToken cancellationToken) =>
-        ReadRows(source, cancellationToken, static row => row);
+    internal static IEnumerable<object?> ReadRows(
+        IEnumerable source, CancellationToken cancellationToken, object? ownedSource = null) =>
+        ReadRows(source, cancellationToken, static row => row, ownedSource);
 
     // Keep projection inside the guard so a failed Dispose cannot replace a row conversion error.
     internal static IEnumerable<T> ReadRows<T>(
-        IEnumerable source, CancellationToken cancellationToken, Func<object?, T> project)
+        IEnumerable source, CancellationToken cancellationToken, Func<object?, T> project, object? ownedSource = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var iterator = source.GetEnumerator();
@@ -186,7 +187,13 @@ internal static class TestDataExpander
         {
             try
             {
-                (iterator as IDisposable)?.Dispose();
+                // A class source can return itself as the enumerator. Rows can still borrow
+                // that object, so only the owning store may close it.
+                var inner = iterator is DataSourceAdapter.ITypedEnumerator typed ? typed.Inner : iterator;
+                if (!ReferenceEquals(inner, ownedSource))
+                {
+                    (iterator as IDisposable)?.Dispose();
+                }
             }
             catch (Exception ex) when (failure is not null)
             {
