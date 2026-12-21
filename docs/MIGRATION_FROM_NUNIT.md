@@ -252,6 +252,9 @@ public class ContainerTests
 Hooks may return `void`, `Task`, `Task<T>`, `ValueTask`, or `ValueTask<T>`, so NUnit's async setup
 converts directly.
 
+Await nested tasks inside the test or hook. For example, return `Task` from an async hook and
+await both operations there. A return type such as `Task<Task>` triggers `NU0011`.
+
 Class-, assembly-, and session-scoped hooks are declared `static` in the examples above, and that is
 not a style choice. NextUnit builds one instance of the class to run the class-scoped hooks on, and a
 separate instance for each test, so an instance `[Before(LifecycleScope.Class)]` compiles and runs but

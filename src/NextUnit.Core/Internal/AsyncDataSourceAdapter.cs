@@ -28,12 +28,42 @@ public static class AsyncDataSourceAdapter
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        await foreach (var row in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        cancellationToken.ThrowIfCancellationRequested();
+        var iterator = source.GetAsyncEnumerator(cancellationToken);
+        Exception? failure = null;
+        try
         {
-            // A user iterator is free to ignore the token it was handed, so the token is enforced
-            // here as well: discovery has to stay interruptible whatever the source does with it.
-            cancellationToken.ThrowIfCancellationRequested();
-            yield return row;
+            while (true)
+            {
+                TRow row;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!await iterator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    row = iterator.Current;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                    throw;
+                }
+                yield return row;
+            }
+        }
+        finally
+        {
+            try
+            {
+                await iterator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (failure is not null)
+            {
+                TestDataExpander.HandleDisposalFailure(failure, ex, cancellationToken);
+            }
         }
     }
 
@@ -58,7 +88,7 @@ public static class AsyncDataSourceAdapter
         Task<TRows> source,
         CancellationToken cancellationToken)
         where TRows : IEnumerable =>
-        StreamAsync(source, static rows => rows, cancellationToken);
+        TrackAndStream(source, static rows => rows, cancellationToken);
 
     /// <summary>
     /// Streams the rows of a task-wrapped collection data source member, read through the row type
@@ -84,7 +114,18 @@ public static class AsyncDataSourceAdapter
         Task<TRows> source,
         Func<TRows, IEnumerable<object?>?> reader,
         CancellationToken cancellationToken) =>
-        StreamAsync(source, reader, cancellationToken);
+        TrackAndStream(source, reader, cancellationToken);
+
+    private static IAsyncEnumerable<object?> TrackAndStream<TRows>(
+        Task<TRows> source, Func<TRows, IEnumerable?> reader, CancellationToken cancellationToken)
+    {
+        // The task already exists. Cancellation can win before the first MoveNextAsync.
+        if (source is not null)
+        {
+            DiscoveryCancellation.Track(source, cancellationToken);
+        }
+        return StreamAsync(source!, reader, cancellationToken);
+    }
 
     /// <summary>
     /// Awaits the member's task and streams what <paramref name="reader"/> reads from it.
@@ -126,6 +167,7 @@ public static class AsyncDataSourceAdapter
         // The reader answers null for the same thing the awaited value being null answers: a source
         // that produced no collection to read. Both reach the run as the one message that names the
         // failure, rather than as a NullReferenceException from inside the enumeration.
+        cancellationToken.ThrowIfCancellationRequested();
         var readRows = rows is null ? null : reader(rows);
 
         if (readRows is null)
@@ -136,9 +178,8 @@ public static class AsyncDataSourceAdapter
 
         // Non-generic here on purpose: the arm was already chosen by the reader's own parameter
         // type, and what it returns is the sequence that choice produced.
-        foreach (var row in readRows)
+        foreach (var row in TestDataExpander.ReadRows(readRows, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
             yield return row;
         }
     }

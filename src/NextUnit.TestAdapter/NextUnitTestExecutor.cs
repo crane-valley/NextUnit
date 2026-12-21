@@ -158,8 +158,8 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         var cancellationToken = BeginRun();
         var store = new SharedInstanceStore(cancellationToken);
 
-        // Group tests by source
-        var testsBySource = tests.GroupBy(t => t.Source);
+        // GroupBy buffers its entire input before the first group is visible.
+        var testsBySource = tests.TakeWhile(_ => !cancellationToken.IsCancellationRequested).GroupBy(t => t.Source);
 
         try
         {
@@ -364,7 +364,12 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             registryType, "GlobalAfterAssemblyMethods");
         engine.SetGlobalAssemblyLifecycle(globalBeforeAssembly, globalAfterAssembly);
 
-        // Run tests synchronously (VSTest expects this)
+        // A test can capture the context before the engine reaches its first await.
+        if (SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default)
+        {
+            Task.Run(() => engine.RunAsync(allTestCases, sink, cancellationToken)).GetAwaiter().GetResult();
+            return;
+        }
         engine.RunAsync(allTestCases, sink, cancellationToken).GetAwaiter().GetResult();
     }
 

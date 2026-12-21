@@ -1,6 +1,7 @@
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Messages;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using NextUnit.Core;
@@ -205,6 +206,8 @@ public sealed class FrameworkFailureTests
         Assert.False(result.IsSuccess);
         Assert.Contains("enumeration failed", result.ErrorMessage!);
         var bus = new RecordingMessageBus();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            framework.DiscoverAsync(_session, bus, new CancellationToken(true)));
         await framework.DiscoverAsync(_session, bus, CancellationToken.None);
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
         Assert.Empty(bus.TestNodeUpdates);
@@ -427,6 +430,126 @@ public sealed class FrameworkFailureTests
             started.TrySetResult();
             return new ValueTask(resume.Task);
         }
+    }
+
+    [Test]
+    public async Task CancelledSetup_CanRetryWithoutStartingLaterHooksAsync()
+    {
+        using var run = new CancellationTokenSource();
+        var first = 0;
+        var second = 0;
+        var after = 0;
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("Case", () => { })],
+            GlobalBeforeSessionMethods =
+            [
+                (_, _) => { first++; run.Cancel(); return Task.CompletedTask; },
+                (_, _) => { second++; return Task.CompletedTask; }
+            ],
+            GlobalAfterSessionMethods = [(_, _) => { after++; return Task.CompletedTask; }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => framework.CreateTestSessionAsync(run.Token));
+        Assert.Equal(0, second);
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(2, first);
+        Assert.Equal(1, second);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(1, after);
+    }
+
+    [Test]
+    public async Task LastErrorPublication_CanCancelRunAsync()
+    {
+        foreach (var missing in new[] { true, false })
+        {
+            using var run = new CancellationTokenSource();
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = [new TestCaseDescriptor
+                {
+                    Id = new("Suite.Dependent"),
+                    Dependencies = missing ? [new("Absent")] : [],
+                    DependencyInfos = missing ? [new() { DependsOnId = new("Absent") }] : [],
+                    TestMethod = static (_, _) => Task.CompletedTask
+                }],
+                GlobalBeforeSessionMethods = missing ? [] : [(_, _) => throw new InvalidOperationException("setup")]
+            });
+            using var framework = FilterEnvironmentConstraint.CreateFramework();
+            Assert.Equal(missing, (await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                framework.RunAsync(_session, new CancellingBus(run), run.Token, new NopFilter()));
+            Assert.True(run.IsCancellationRequested);
+        }
+    }
+
+    private sealed class CancellingBus(CancellationTokenSource run) : IMessageBus
+    {
+        public Task PublishAsync(IDataProducer producer, IData data)
+        {
+            run.Cancel();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task AbandonedDiscovery_DoesNotBlockOnCallbacksOrInvalidateProviderTokenAsync()
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumeRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<int[]> ReadAsync(CancellationToken token)
+        {
+            using var registration = token.Register(() =>
+            {
+                callback.TrySetResult();
+                resume.Task.WaitAsync(timeout).GetAwaiter().GetResult();
+            });
+            entered.SetResult();
+            await resumeRead.Task.WaitAsync(timeout);
+            try
+            {
+                result.SetResult(token.WaitHandle.WaitOne(0));
+            }
+            catch (Exception ex)
+            {
+                result.SetException(ex);
+            }
+            return [1];
+        }
+
+        using var scope = new RegistryScope(new Registry
+        {
+            TestDataDescriptors = [new TestDataDescriptor
+            {
+                BaseId = "Suite.Case",
+                MethodName = "Case",
+                DataSourceName = "Rows",
+                AsyncDataSourceProvider = ct => AsyncDataSourceAdapter.FromTaskAsync(ReadAsync(ct), ct),
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
+        using var run = new CancellationTokenSource();
+        var request = framework.DiscoverAsync(_session, new RecordingMessageBus(), run.Token);
+        await entered.Task.WaitAsync(timeout);
+        var cancel = run.CancelAsync();
+        try
+        {
+            await callback.Task.WaitAsync(timeout);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => request.WaitAsync(timeout));
+        }
+        finally
+        {
+            resume.TrySetResult();
+            resumeRead.TrySetResult();
+        }
+        await cancel.WaitAsync(timeout);
+        Assert.True(await result.Task.WaitAsync(timeout));
     }
 
     private static Registry SharedSourceRegistry(DataSourceProviderDelegate factory, Func<object, IEnumerable<object?>> read) =>

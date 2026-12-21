@@ -247,6 +247,9 @@ Hooks may return `void`, `Task`, `Task<T>`, `ValueTask`, or `ValueTask<T>`, so t
 MSTest supports convert directly. A class-scoped hook takes no `TestContext` parameter; inject
 `ITestContext` into the test class when a test needs the context.
 
+Await nested tasks inside the test or hook. For example, return `Task` from an async hook and
+await both operations there. A return type such as `Task<Task>` triggers `NU0011`.
+
 Hooks on a shared base class convert in place. Like MSTest's inherited `[TestInitialize]`, a
 `[Before]` or `[After]` declared on a base test class runs for every class derived from it, base
 first for `[Before]` and derived first for `[After]`. The hook has to be `public` or `internal`,

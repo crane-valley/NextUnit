@@ -143,7 +143,7 @@ internal static class DiagnosticDescriptors
     public static readonly DiagnosticDescriptor UnsupportedMethodReturnType = new(
         id: "NU0011",
         title: "Test or lifecycle method return type is unsupported",
-        messageFormat: "Method '{0}' has unsupported return type '{1}'; use void, Task, Task<T>, ValueTask, or ValueTask<T>",
+        messageFormat: "Method '{0}' has unsupported return type '{1}'. Use void, Task, Task<T>, ValueTask, or ValueTask<T> without nesting tasks.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,

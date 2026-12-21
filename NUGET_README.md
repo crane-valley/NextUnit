@@ -98,7 +98,7 @@ Microsoft.Testing.Platform in the repository's `global.json`:
 
 - **Zero-reflection execution** - Fast test discovery via source generators
 - **Rich assertions** - Collections, strings, numerics, reference identity, and tolerance comparisons
-- **Async tests** - `Task`, `Task<T>`, `ValueTask`, and `ValueTask<T>` return types for tests and lifecycle hooks
+- **Async tests** - Tests and hooks accept `Task`, `Task<T>`, `ValueTask`, and `ValueTask<T>` without nested tasks
 - **Test artifacts** - Attach screenshots, logs, videos to test results
 - **Async data sources** - `[TestData]` accepts `IAsyncEnumerable<T>` and task-wrapped collection members
 - **Deferred data sources** - opt a very large `[TestData]` source out of discovery-time enumeration

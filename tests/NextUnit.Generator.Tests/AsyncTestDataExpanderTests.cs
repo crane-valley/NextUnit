@@ -292,6 +292,136 @@ public sealed class AsyncTestDataExpanderTests
                 TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task AbandonedMove_DisposesOnlyWhenTheMoveFinishesAsync()
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<object?> Rows()
+        {
+            try
+            {
+                entered.SetResult();
+                await resume.Task.WaitAsync(timeout, TestContext.Current.CancellationToken);
+                yield return new[] { 1, 2, 3 };
+            }
+            finally
+            {
+                disposed.SetResult();
+            }
+        }
+
+        using var run = new CancellationTokenSource();
+        var expansion = TestDataExpander.ExpandAsync([CreateDescriptor("Rows", _ => Rows())], run.Token).AsTask();
+        await entered.Task.WaitAsync(timeout, TestContext.Current.CancellationToken);
+        await run.CancelAsync();
+        try
+        {
+            await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(() => expansion.WaitAsync(timeout, TestContext.Current.CancellationToken));
+            Xunit.Assert.False(disposed.Task.IsCompleted);
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+        await disposed.Task.WaitAsync(timeout, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ProjectionCancellation_DoesNotFetchAnotherRowAsync()
+    {
+        foreach (var stream in new[] { true, false })
+        {
+            using var run = new CancellationTokenSource();
+            var steps = 0;
+            IEnumerable<object?> Rows()
+            {
+                steps++;
+                yield return new CancellingRow(run);
+                steps++;
+                yield return 2;
+            }
+
+            async IAsyncEnumerable<object?> StreamAsync()
+            {
+                await Task.Yield();
+                foreach (var row in Rows())
+                {
+                    yield return row;
+                }
+            }
+
+            var descriptor = new TestDataDescriptor
+            {
+                BaseId = "Suite.Case",
+                MethodName = "Case",
+                DataSourceName = "Rows",
+                AsyncDataSourceProvider = ct => stream
+                    ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(StreamAsync(), ct)
+                    : AsyncDataSourceAdapter.FromTaskAsync(Task.FromResult(Rows()), ct),
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            };
+            await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                TestDataExpander.ExpandAsync([descriptor], run.Token).AsTask());
+            Xunit.Assert.Equal(1, steps);
+        }
+    }
+
+    private sealed class CancellingRow(CancellationTokenSource run)
+    {
+        public override string ToString()
+        {
+            run.Cancel();
+            return "row";
+        }
+    }
+
+    [Fact]
+    public async Task EnumerationAndDisposalFailures_PreserveBothCausesAsync()
+    {
+        foreach (var generated in new[] { true, false })
+        {
+            var descriptor = CreateDescriptor("Rows", ct => generated
+                ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(new FailingRows(), ct)
+                : new FailingRows());
+            var error = await Xunit.Assert.ThrowsAsync<AggregateException>(() =>
+                TestDataExpander.ExpandAsync([descriptor], TestContext.Current.CancellationToken).AsTask());
+            Xunit.Assert.Equal(["move", "dispose"], error.InnerExceptions.Select(ex => ex.Message));
+        }
+    }
+
+    [Fact]
+    public async Task CancelledMove_WithFailingCleanup_RemainsCancellationAsync()
+    {
+        foreach (var generated in new[] { true, false })
+        {
+            using var run = new CancellationTokenSource();
+            var descriptor = CreateDescriptor("Rows", ct => generated
+                ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(new FailingRows(run), ct)
+                : new FailingRows(run));
+            var error = await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                TestDataExpander.ExpandAsync([descriptor], run.Token).AsTask());
+            Xunit.Assert.Equal(run.Token, error.CancellationToken);
+        }
+    }
+
+    private sealed class FailingRows(CancellationTokenSource? run = null) : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
+    {
+        public object? Current => null;
+        public IAsyncEnumerator<object?> GetAsyncEnumerator(CancellationToken cancellationToken) => this;
+        public ValueTask<bool> MoveNextAsync()
+        {
+            run?.Cancel();
+            return run is null
+                ? ValueTask.FromException<bool>(new InvalidOperationException("move"))
+                : ValueTask.FromCanceled<bool>(run.Token);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.FromException(new InvalidOperationException("dispose"));
+    }
+
     private static TestDataDescriptor CreateDescriptor(
         string dataSourceName,
         AsyncDataSourceProviderDelegate asyncProvider) => new()

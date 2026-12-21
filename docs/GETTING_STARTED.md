@@ -842,6 +842,11 @@ attempt separately. A retry count below 1 is reported as `NU0017`. A timeout mus
 method, class and assembly scope (`NU0006`). If the analyzer is disabled, an invalid timeout
 falls back to the enclosing scope.
 
+A test body receives a token scoped to its current attempt. NextUnit waits for cancellation
+callbacks to finish before disposing the instance. During disposal, read `TestContext.Current.CancellationToken`
+again to observe host cancellation. A token saved from the body stops receiving new notifications
+when the attempt ends. A timeout that already fired remains visible.
+
 Pass the supplied cancellation token to asynchronous work. If the timeout fires and the test returns
 normally, NextUnit still reports a timeout. It cannot forcibly interrupt code that ignores cancellation.
 An ordinary constructor failure follows the test's retry policy. A failed class fixture constructor

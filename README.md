@@ -14,7 +14,7 @@ it stood for an earlier release, check out that release's git tag.
 
 - **Zero-reflection execution** - Source generators produce delegate-based test registry
 - **Familiar assertions** - `Assert.Equal`, `Assert.True`, `Assert.Throws`, `Assert.Same`, `Assert.DoesNotThrow`, etc.
-- **Async tests** - `Task`, `Task<T>`, `ValueTask`, and `ValueTask<T>` return types for tests and lifecycle hooks
+- **Async tests** - Tests and hooks accept `Task`, `Task<T>`, `ValueTask`, and `ValueTask<T>` without nested tasks
 - **Multi-scope lifecycle** - `[Before]`/`[After]` at Test, Class, Assembly, or Session level, with
   Test and Class hooks inherited from base test classes
 - **Fine-grained parallelism** - `[ParallelLimit(N)]`, `[NotInParallel("key")]`, `[ParallelGroup]`

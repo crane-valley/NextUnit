@@ -23,6 +23,62 @@ namespace NextUnit.TestAdapter.Tests
         public void Dispose() => Generated.GeneratedTestRegistry.Clear();
 
         [Fact]
+        public void Selection_StopsGroupingOnCancellation()
+        {
+            var executor = new NextUnitTestExecutor();
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            var read = 0;
+            IEnumerable<TestCase> Selection()
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    if (++read == 2)
+                    {
+                        executor.Cancel();
+                    }
+                    yield return new TestCase("Selected", new Uri(NextUnitTestExecutor.ExecutorUri), Source);
+                }
+            }
+            executor.RunTests(Selection(), null, handle);
+            Assert.Equal(2, read);
+            Assert.Empty(((InvestigationFrameworkHandle)handle).Results);
+        }
+
+        [Fact]
+        public async Task SyncEntry_DoesNotCaptureTheBlockedCallerContextAsync()
+        {
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            Generated.GeneratedTestRegistry.ResetAsyncCase();
+            var context = new CaptureContext();
+            await Task.Run(() =>
+            {
+                var previous = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(context);
+                try
+                {
+                    new NextUnitTestExecutor().RunTests([Source], null, handle);
+                }
+                finally
+                {
+                    SynchronizationContext.SetSynchronizationContext(previous);
+                }
+            }, TestContext.Current.CancellationToken);
+            Assert.False(context.Posted);
+            Assert.Equal(VsOutcome.Passed, Assert.Single(((InvestigationFrameworkHandle)handle).Results).Outcome);
+        }
+
+        private sealed class CaptureContext : SynchronizationContext
+        {
+            public bool Posted { get; private set; }
+
+            public override void Post(SendOrPostCallback callback, object? state)
+            {
+                Posted = true;
+                base.Post(callback, state);
+            }
+        }
+
+        [Fact]
         public void Overlap_CannotReplaceTheActiveCancellationSource()
         {
             var executor = new NextUnitTestExecutor();
@@ -542,6 +598,20 @@ namespace NextUnit.Generated
             TestCases = [];
             TestDataDescriptors = [];
             DependencyExecutions.Clear();
+        }
+
+        public static void ResetAsyncCase()
+        {
+            Clear();
+            TestCases = [new TestCaseDescriptor
+            {
+                Id = new("Investigation.Async"),
+                DisplayName = "Async",
+                TestClass = typeof(TestAdapter.Tests.InvestigationTarget),
+                TestClassFactory = static (_, _) => new TestAdapter.Tests.InvestigationTarget(),
+                Parallel = new ParallelInfo { ParallelLimit = 1 },
+                TestMethod = static async (_, _) => await Task.Yield()
+            }];
         }
 
         public static void ResetOutcomeCases(string path)
