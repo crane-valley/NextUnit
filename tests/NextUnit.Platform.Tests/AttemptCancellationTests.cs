@@ -104,6 +104,58 @@ public sealed class AttemptCancellationTests
     }
 
     [Test]
+    public async Task AsyncDisposal_ObservesRunCancellationWithoutRestartingBodyCallbacksAsync()
+    {
+        foreach (var timeout in new int?[] { null, 30000 })
+        {
+            using var run = new CancellationTokenSource();
+            var entered = Signal();
+            var callbackRan = false;
+            var instance = new WaitingDisposer(entered);
+            var test = new TestCaseDescriptor
+            {
+                Id = new("Suite.Dispose"),
+                TestClassFactory = (_, _) => instance,
+                Parallel = new ParallelInfo { ParallelLimit = 1 },
+                TimeoutMs = timeout,
+                TestMethod = (_, token) =>
+                {
+                    token.Register(() => callbackRan = true);
+                    return Task.CompletedTask;
+                }
+            };
+            var sink = new RecordingSink();
+            var execution = new TestExecutionEngine().RunAsync([test], sink, run.Token);
+            await entered.Task.WaitAsync(_limit);
+            await run.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => execution.WaitAsync(_limit));
+            Assert.True(instance.Cancelled);
+            Assert.False(callbackRan);
+            Assert.Empty(sink.Passed);
+            Assert.Empty(sink.Errors);
+        }
+    }
+
+    private sealed class WaitingDisposer(TaskCompletionSource entered) : IAsyncDisposable
+    {
+        public bool Cancelled { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            var token = Core.TestContext.Current!.CancellationToken;
+            entered.SetResult();
+            try
+            {
+                await Task.Delay(_limit, token);
+            }
+            finally
+            {
+                Cancelled = token.IsCancellationRequested;
+            }
+        }
+    }
+
+    [Test]
     public async Task DisposalCancellation_SuppressesPassAsync()
     {
         using var run = new CancellationTokenSource();

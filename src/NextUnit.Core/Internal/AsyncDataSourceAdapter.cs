@@ -62,7 +62,7 @@ public static class AsyncDataSourceAdapter
             }
             catch (Exception ex) when (failure is not null)
             {
-                throw new AggregateException(failure, ex);
+                TestDataExpander.HandleDisposalFailure(failure, ex, cancellationToken);
             }
         }
     }
@@ -88,7 +88,7 @@ public static class AsyncDataSourceAdapter
         Task<TRows> source,
         CancellationToken cancellationToken)
         where TRows : IEnumerable =>
-        StreamAsync(source, static rows => rows, cancellationToken);
+        TrackAndStream(source, static rows => rows, cancellationToken);
 
     /// <summary>
     /// Streams the rows of a task-wrapped collection data source member, read through the row type
@@ -114,7 +114,18 @@ public static class AsyncDataSourceAdapter
         Task<TRows> source,
         Func<TRows, IEnumerable<object?>?> reader,
         CancellationToken cancellationToken) =>
-        StreamAsync(source, reader, cancellationToken);
+        TrackAndStream(source, reader, cancellationToken);
+
+    private static IAsyncEnumerable<object?> TrackAndStream<TRows>(
+        Task<TRows> source, Func<TRows, IEnumerable?> reader, CancellationToken cancellationToken)
+    {
+        // The task already exists. Cancellation can win before the first MoveNextAsync.
+        if (source is not null)
+        {
+            DiscoveryCancellation.Track(source, cancellationToken);
+        }
+        return StreamAsync(source!, reader, cancellationToken);
+    }
 
     /// <summary>
     /// Awaits the member's task and streams what <paramref name="reader"/> reads from it.
@@ -139,7 +150,7 @@ public static class AsyncDataSourceAdapter
         TRows rows;
         try
         {
-            rows = await source.WaitAsync(AbandonedWork.WaitToken(cancellationToken)).ConfigureAwait(false);
+            rows = await source.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {

@@ -13,6 +13,9 @@ internal sealed class TestContextCapture : ITestContext
     private readonly object _artifactsLock = new();
     private ConcurrentDictionary<string, object?>? _stateBag;
     private List<Artifact>? _artifacts;
+    private readonly CancellationToken _attemptToken;
+    private CancellationToken _disposalToken;
+    private bool _disposing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TestContextCapture"/> class.
@@ -53,7 +56,7 @@ internal sealed class TestContextCapture : ITestContext
         TimeoutMs = timeoutMs;
         RepeatIndex = repeatIndex;
         RetryAttempt = retryAttempt;
-        CancellationToken = cancellationToken;
+        _attemptToken = cancellationToken;
         Output = output;
     }
 
@@ -88,7 +91,16 @@ internal sealed class TestContextCapture : ITestContext
     public int RetryAttempt { get; }
 
     /// <inheritdoc/>
-    public CancellationToken CancellationToken { get; }
+    public CancellationToken CancellationToken =>
+        Volatile.Read(ref _disposing) ? _disposalToken : _attemptToken;
+
+    internal void BeginDisposal(CancellationToken runToken)
+    {
+        // Previous registrations belong to the body. A disposer can still wait for host
+        // cancellation without firing those callbacks against a half-disposed instance.
+        _disposalToken = _attemptToken.IsCancellationRequested && !runToken.IsCancellationRequested ? _attemptToken : runToken;
+        Volatile.Write(ref _disposing, true);
+    }
 
     /// <inheritdoc/>
     public ITestOutput Output { get; }

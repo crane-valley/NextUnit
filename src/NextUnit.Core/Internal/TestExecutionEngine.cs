@@ -871,7 +871,7 @@ internal sealed class TestExecutionEngine
             using var contextScope = TestContext.Enter(testContext);
 
             var attemptResult = await ExecuteSingleAttemptAsync(
-                testCase, sink, attemptSource, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
+                testCase, sink, testContext, attemptSource, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
 
             if (attemptResult.IsTerminal)
             {
@@ -1043,7 +1043,7 @@ internal sealed class TestExecutionEngine
             _timeoutMs is int ms && ms != Timeout.Infinite && (timer?.IsCancellationRequested == true ||
                 Stopwatch.GetElapsedTime(_started) >= TimeSpan.FromMilliseconds(ms));
 
-        public void CheckTimeout(CancellationTokenSource? timer, CancellationToken runToken)
+        public void CheckSetupCancellation(CancellationTokenSource? timer, CancellationToken runToken)
         {
             runToken.ThrowIfCancellationRequested();
             if (Expired(timer))
@@ -1099,14 +1099,13 @@ internal sealed class TestExecutionEngine
     private async Task<AttemptResult> ExecuteSingleAttemptAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
+        TestContextCapture currentContext,
         CancellationTokenSource? attemptSource,
         CancellationTokenSource? timeoutCts,
         TestOutputCapture testOutput,
         AttemptBudget budget,
         CancellationToken cancellationToken)
     {
-        var currentContext = TestContext.Current
-            ?? throw new InvalidOperationException("TestContext.Current must be initialized before executing a test attempt.");
         var notification = attemptSource is null ? null : new AttemptNotification(attemptSource);
         var runRegistration = notification?.Register(cancellationToken) ?? default;
         var timerRegistration = notification?.Register(timeoutCts?.Token ?? default) ?? default;
@@ -1173,7 +1172,13 @@ internal sealed class TestExecutionEngine
                 {
                     try
                     {
+                        currentContext.BeginDisposal(cancellationToken);
                         await DisposeInstanceAsync(instance).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException ex) when (
+                        !ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
+                    {
+                        teardownCancellation ??= ex;
                     }
                     catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
                     {
@@ -1277,13 +1282,13 @@ internal sealed class TestExecutionEngine
                 var index = 0;
                 for (var level = 0; level < LevelCount(levels); level++)
                 {
-                    budget.CheckTimeout(timeoutCts, cancellationToken);
+                    budget.CheckSetupCancellation(timeoutCts, cancellationToken);
                     enteredLevels = level + 1;
                     var end = LevelEnd(levels, level, index, before.Count, isBefore: true);
                     for (; index < end; index++)
                     {
                         await before[index](instance, effectiveToken).ConfigureAwait(false);
-                        budget.CheckTimeout(timeoutCts, cancellationToken);
+                        budget.CheckSetupCancellation(timeoutCts, cancellationToken);
                     }
                 }
 

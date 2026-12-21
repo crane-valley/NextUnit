@@ -357,7 +357,6 @@ internal static class TestDataExpander
     /// provider delegate wraps.
     /// <para>
     /// When a move is still in progress, cleanup runs only after it completes.
-    /// An owned discovery build can wait for both without holding its callers.
     /// </para>
     /// <para>
     /// Project before the next move so a provider may reuse its row buffer. Append to the
@@ -380,7 +379,6 @@ internal static class TestDataExpander
         var enumerator = asyncProvider(cancellationToken).GetAsyncEnumerator(cancellationToken);
         var enumeratorIsDisposable = true;
         Exception? failure = null;
-        var waitToken = AbandonedWork.WaitToken(cancellationToken);
 
         try
         {
@@ -401,7 +399,7 @@ internal static class TestDataExpander
                     var moveTask = move.AsTask();
                     try
                     {
-                        hasRow = await moveTask.WaitAsync(waitToken).ConfigureAwait(false);
+                        hasRow = await moveTask.WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -411,11 +409,13 @@ internal static class TestDataExpander
 
                         if (!enumeratorIsDisposable)
                         {
-                            AbandonedWork.Observe(Task.Run(async () =>
+                            var cleanup = Task.Run(async () =>
                             {
                                 await ((Task)moveTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                                 await enumerator.DisposeAsync().ConfigureAwait(false);
-                            }));
+                            });
+                            DiscoveryCancellation.Track(cleanup, cancellationToken);
+                            AbandonedWork.Observe(cleanup);
                         }
                         else if (!moveTask.IsCompletedSuccessfully)
                         {
@@ -449,12 +449,11 @@ internal static class TestDataExpander
             {
                 try
                 {
-                    await DisposeEnumeratorAsync(enumerator, cancellationToken, suppressCancellation: failure is not null)
-                        .ConfigureAwait(false);
+                    await DisposeEnumeratorAsync(enumerator, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (failure is not null)
                 {
-                    throw new AggregateException(failure, ex);
+                    HandleDisposalFailure(failure, ex, cancellationToken);
                 }
             }
         }
@@ -468,6 +467,23 @@ internal static class TestDataExpander
         return rows;
     }
 
+    internal static void HandleDisposalFailure(Exception primary, Exception cleanup, CancellationToken token)
+    {
+        if (token.IsCancellationRequested && cleanup is OperationCanceledException && !ExceptionHelper.IsCriticalFailure(cleanup))
+        {
+            // A disposer can cancel discovery but throw with a token of its own.
+            return;
+        }
+        if (!ExceptionHelper.IsCriticalFailure(cleanup) &&
+            (ExceptionHelper.IsCriticalFailure(primary) ||
+             primary is OperationCanceledException cancelled && RunCancellationClassifier.IsRunCancellation(cancelled, token)))
+        {
+            Diagnostics.SafeWriteError("Disposing an interrupted data source failed", cleanup);
+            return;
+        }
+        throw new AggregateException(primary, cleanup);
+    }
+
     /// <summary>
     /// Disposes a row enumerator without letting cleanup outlast a cancelled request.
     /// </summary>
@@ -477,53 +493,28 @@ internal static class TestDataExpander
     /// against the token too. Disposal that completes synchronously, which is the usual case for a
     /// compiler-generated iterator, never reaches the race. Abandoning cleanup can leak whatever
     /// the source held; that is the accepted cost of guaranteeing that cancellation returns.
-    /// <para>
-    /// Cancellation is swallowed only when <paramref name="suppressCancellation"/> says an exception
-    /// is already unwinding, since this runs from a <c>finally</c> and rethrowing there would
-    /// replace whatever actually ended the enumeration with a cancellation that says nothing about
-    /// it. When enumeration succeeded, cancellation during cleanup is the only failure there is and
-    /// must reach the caller: reporting a cancelled request as a successful discovery is worse than
-    /// either outcome it is chosen between.
-    /// </para>
     /// </remarks>
-    private static async ValueTask DisposeEnumeratorAsync(
-        IAsyncDisposable enumerator,
-        CancellationToken cancellationToken,
-        bool suppressCancellation)
+    private static async ValueTask DisposeEnumeratorAsync(IAsyncDisposable enumerator, CancellationToken cancellationToken)
     {
+        var dispose = enumerator.DisposeAsync();
+        if (dispose.IsCompleted)
+        {
+            dispose.GetAwaiter().GetResult();
+            return;
+        }
+
+        var disposeTask = dispose.AsTask();
         try
         {
-            // The call itself is inside the try, not just the await. Every step here can raise the
-            // cancellation -- the invocation, a synchronously completed result, or the pending wait
-            // -- and this runs from a finally, so any one of them escaping would replace the actual
-            // data source failure the caller needs with a cancellation that explains nothing.
-            var dispose = enumerator.DisposeAsync();
-
-            if (dispose.IsCompleted)
-            {
-                dispose.GetAwaiter().GetResult();
-                return;
-            }
-
-            var disposeTask = dispose.AsTask();
-            try
-            {
-                await disposeTask.WaitAsync(AbandonedWork.WaitToken(cancellationToken)).ConfigureAwait(false);
-            }
-            finally
-            {
-                // Cleanup abandoned by the race is the other task nobody is left holding, so it is
-                // observed on the same terms as an abandoned move.
-                if (!disposeTask.IsCompletedSuccessfully)
-                {
-                    AbandonedWork.Observe(disposeTask);
-                }
-            }
+            await disposeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (suppressCancellation && cancellationToken.IsCancellationRequested)
+        finally
         {
-            // Filtered on the discovery token so only the race's own cancellation is swallowed. A
-            // source that cancels its cleanup for its own reasons still surfaces the failure.
+            if (!disposeTask.IsCompletedSuccessfully)
+            {
+                DiscoveryCancellation.Track(disposeTask, cancellationToken);
+                AbandonedWork.Observe(disposeTask);
+            }
         }
     }
 

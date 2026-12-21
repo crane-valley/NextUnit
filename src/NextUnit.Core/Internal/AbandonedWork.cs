@@ -5,20 +5,6 @@ namespace NextUnit.Internal;
 /// </summary>
 internal static class AbandonedWork
 {
-    // A shared discovery build has an independent lifetime. Only its callers need
-    // cancellable waits. The build itself must drain even a task-wrapped provider
-    // before releasing the token it handed out through the generated delegate.
-    private static readonly AsyncLocal<CancellationToken> _owner = new();
-
-    public static async Task<T> RunOwnedAsync<T>(CancellationToken token, Func<Task<T>> operation)
-    {
-        _owner.Value = token;
-        return await operation().ConfigureAwait(false);
-    }
-
-    public static CancellationToken WaitToken(CancellationToken token) =>
-        token.CanBeCanceled && _owner.Value == token ? CancellationToken.None : token;
-
     /// <summary>
     /// Reads the exception of a task nothing is left to await.
     /// </summary>

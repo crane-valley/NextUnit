@@ -252,7 +252,7 @@ internal sealed class NextUnitFramework :
 
             if (_currentBuild is null)
             {
-                var cancellation = new CancellationTokenSource();
+                var cancellation = new DiscoveryCancellation();
 
                 var store = new SharedInstanceStore(cancellation.Token);
                 var registry = GeneratedTestRegistryStore.Current;
@@ -265,8 +265,7 @@ internal sealed class NextUnitFramework :
                     {
                         await ReleaseDetachedAsync(failed).ConfigureAwait(false);
                     }
-                    return await AbandonedWork.RunOwnedAsync(store.CancellationToken,
-                        () => BuildTestCasesAsync(store, registry)).ConfigureAwait(false);
+                    return await cancellation.RunAsync(() => BuildTestCasesAsync(store, registry)).ConfigureAwait(false);
                 }));
             }
 
@@ -294,8 +293,8 @@ internal sealed class NextUnitFramework :
     /// </summary>
     private void ReleaseBuild(TestCaseBuild build)
     {
-        CancellationTokenSource? abandoned = null;
-        CancellationTokenSource? finished = null;
+        DiscoveryCancellation? abandoned = null;
+        DiscoveryCancellation? finished = null;
 
         lock (_testCasesGate)
         {
@@ -305,9 +304,8 @@ internal sealed class NextUnitFramework :
 
                 if (build.Task.IsCompleted)
                 {
-                    // A finished build keeps serving its cached result, but nothing will read its
-                    // token again. Releasing the source here stops a data source's registrations and
-                    // callback closures from staying rooted for the framework's whole lifetime.
+                    // The cached result no longer needs the token. Detached providers hold
+                    // separate references until they finish.
                     finished = cancellation;
                 }
                 else
@@ -324,9 +322,7 @@ internal sealed class NextUnitFramework :
 
         finished?.Dispose();
 
-        // Cancelled outside the gate: Cancel runs its registered callbacks inline, and running
-        // arbitrary continuation work while holding the lock every request needs is how a
-        // discovery-time stall turns into a deadlock.
+        // Start cancellation outside the gate shared by all discovery requests.
         if (abandoned is not null)
         {
             Abandon(build, abandoned);
@@ -344,9 +340,9 @@ internal sealed class NextUnitFramework :
     /// </remarks>
     private sealed class TestCaseBuild
     {
-        private CancellationTokenSource? _cancellation;
+        private DiscoveryCancellation? _cancellation;
 
-        public TestCaseBuild(CancellationTokenSource cancellation, SharedInstanceStore store, Task<IReadOnlyList<TestCaseDescriptor>> task)
+        public TestCaseBuild(DiscoveryCancellation cancellation, SharedInstanceStore store, Task<IReadOnlyList<TestCaseDescriptor>> task)
         {
             Store = store;
             _cancellation = cancellation;
@@ -370,7 +366,7 @@ internal sealed class NextUnitFramework :
         /// the source out once means the loser cancels nothing rather than operating on a source the
         /// winner has already disposed.
         /// </remarks>
-        public CancellationTokenSource? TakeCancellation()
+        public DiscoveryCancellation? TakeCancellation()
         {
             var cancellation = _cancellation;
             _cancellation = null;
@@ -391,11 +387,11 @@ internal sealed class NextUnitFramework :
     private static bool IsCriticalFailure(Exception exception) =>
         ExceptionHelper.IsCriticalFailure(exception);
 
-    private static void Abandon(TestCaseBuild build, CancellationTokenSource? cancellation)
+    private static void Abandon(TestCaseBuild build, DiscoveryCancellation? cancellation)
     {
-        // Mark the token immediately. User callbacks, outstanding moves and resource
-        // release belong to the detached build, never the request that stopped waiting.
-        var callbacks = cancellation?.CancelAsync() ?? Task.CompletedTask;
+        // CancelAsync marks the token immediately. Its callbacks and the build can
+        // finish independently of the request that stopped waiting.
+        var callbacks = CancelAsync(cancellation);
         AbandonedWork.Observe(Task.Run(async () =>
         {
             using (cancellation)
@@ -404,16 +400,29 @@ internal sealed class NextUnitFramework :
                 {
                     await callbacks.ConfigureAwait(false);
                 }
-                catch (Exception ex) when (!IsCriticalFailure(ex))
-                {
-                    Diagnostics.SafeWriteError("Failed to cancel abandoned discovery", ex);
-                }
                 finally
                 {
                     await ReleaseDetachedAsync(build).ConfigureAwait(false);
                 }
             }
         }));
+
+        static async Task CancelAsync(DiscoveryCancellation? source)
+        {
+            if (source is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await source.CancelAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!IsCriticalFailure(ex))
+            {
+                Diagnostics.SafeWriteError("Failed to cancel abandoned discovery", ex);
+            }
+        }
     }
 
     private static async Task ReleaseDetachedAsync(TestCaseBuild build)
@@ -432,7 +441,7 @@ internal sealed class NextUnitFramework :
     private SharedInstanceStore? DetachBuild()
     {
         TestCaseBuild? build;
-        CancellationTokenSource? cancellation;
+        DiscoveryCancellation? cancellation;
         lock (_testCasesGate)
         {
             _disposed = true;

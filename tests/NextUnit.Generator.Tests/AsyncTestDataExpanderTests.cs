@@ -392,11 +392,33 @@ public sealed class AsyncTestDataExpanderTests
         }
     }
 
-    private sealed class FailingRows : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
+    [Fact]
+    public async Task CancelledMove_WithFailingCleanup_RemainsCancellationAsync()
+    {
+        foreach (var generated in new[] { true, false })
+        {
+            using var run = new CancellationTokenSource();
+            var descriptor = CreateDescriptor("Rows", ct => generated
+                ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(new FailingRows(run), ct)
+                : new FailingRows(run));
+            var error = await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                TestDataExpander.ExpandAsync([descriptor], run.Token).AsTask());
+            Xunit.Assert.Equal(run.Token, error.CancellationToken);
+        }
+    }
+
+    private sealed class FailingRows(CancellationTokenSource? run = null) : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
     {
         public object? Current => null;
         public IAsyncEnumerator<object?> GetAsyncEnumerator(CancellationToken cancellationToken) => this;
-        public ValueTask<bool> MoveNextAsync() => ValueTask.FromException<bool>(new InvalidOperationException("move"));
+        public ValueTask<bool> MoveNextAsync()
+        {
+            run?.Cancel();
+            return run is null
+                ? ValueTask.FromException<bool>(new InvalidOperationException("move"))
+                : ValueTask.FromCanceled<bool>(run.Token);
+        }
+
         public ValueTask DisposeAsync() => ValueTask.FromException(new InvalidOperationException("dispose"));
     }
 

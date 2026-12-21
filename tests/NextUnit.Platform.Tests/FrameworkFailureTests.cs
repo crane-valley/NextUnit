@@ -438,6 +438,7 @@ public sealed class FrameworkFailureTests
         using var run = new CancellationTokenSource();
         var first = 0;
         var second = 0;
+        var after = 0;
         using var scope = new RegistryScope(new Registry
         {
             TestCases = [Case("Case", () => { })],
@@ -445,7 +446,8 @@ public sealed class FrameworkFailureTests
             [
                 (_, _) => { first++; run.Cancel(); return Task.CompletedTask; },
                 (_, _) => { second++; return Task.CompletedTask; }
-            ]
+            ],
+            GlobalAfterSessionMethods = [(_, _) => { after++; return Task.CompletedTask; }]
         });
         using var framework = FilterEnvironmentConstraint.CreateFramework();
         await Assert.ThrowsAsync<OperationCanceledException>(() => framework.CreateTestSessionAsync(run.Token));
@@ -453,6 +455,8 @@ public sealed class FrameworkFailureTests
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
         Assert.Equal(2, first);
         Assert.Equal(1, second);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(1, after);
     }
 
     [Test]
