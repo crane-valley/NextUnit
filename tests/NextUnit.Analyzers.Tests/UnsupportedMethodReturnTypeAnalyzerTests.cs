@@ -11,6 +11,33 @@ namespace NextUnit.Analyzers.Tests;
 public sealed class UnsupportedMethodReturnTypeAnalyzerTests
 {
     [Fact]
+    public async Task NestedTasks_AreRejectedForTestsAndHooksAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Threading.Tasks;
+
+            public class Tests
+            {
+                [Test] public Task<Task> A() => default!;
+                [Test] public Task<ValueTask<int>> B() => default!;
+                [Before(LifecycleScope.Test)] public ValueTask<Task> C() => default;
+                [After(LifecycleScope.Test)] public ValueTask<ValueTask> D() => default;
+                [Test] public Task<int> E() => Task.FromResult(1);
+            }
+            """;
+        var token = TestContext.Current.CancellationToken;
+        var compilation = CSharpCompilation.Create(
+            "NestedTasks", [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
+            GetPlatformReferences(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var diagnostics = await compilation.WithAnalyzers([new UnsupportedMethodReturnTypeAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(token);
+
+        Xunit.Assert.Equal(4, diagnostics.Length);
+        Xunit.Assert.All(diagnostics, diagnostic => Xunit.Assert.Equal("NU0011", diagnostic.Id));
+    }
+
+    [Fact]
     public async Task TestMethodWithUnsupportedReturnType_ReportsDiagnosticAsync()
     {
         const string source = """

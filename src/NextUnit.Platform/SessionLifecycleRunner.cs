@@ -401,7 +401,9 @@ internal sealed class SessionLifecycleRunner
         {
             foreach (var beforeMethod in _beforeMethods)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await beforeMethod(null!, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
             }
         }
         // The critical test guards this catch too, for the same reason it guards the cancellation

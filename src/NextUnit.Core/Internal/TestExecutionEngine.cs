@@ -544,7 +544,9 @@ internal sealed class TestExecutionEngine
                 // so the instance parameter is unused. We pass null for efficiency.
                 foreach (var beforeMethod in _assemblyBeforeMethods)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     await beforeMethod(null!, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
             catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
@@ -747,6 +749,7 @@ internal sealed class TestExecutionEngine
 
         // Execute class-level setup if not already done
         await EnsureClassSetupAsync(testCase, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (_classContexts.TryGetValue(testCase.TestClass, out var classContext))
         {
@@ -858,20 +861,17 @@ internal sealed class TestExecutionEngine
             using var timeoutCts = testCase.TimeoutMs.HasValue
                 ? new CancellationTokenSource(testCase.TimeoutMs.Value)
                 : null;
-            using var linkedCts = timeoutCts is not null
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            using var attemptSource = timeoutCts is not null || cancellationToken.CanBeCanceled
+                ? new CancellationTokenSource()
                 : null;
-            // A linked source alone cannot drain an in-flight timer callback before disposal.
-            await using var timeoutRegistration = timeoutCts?.Token.UnsafeRegister(
-                static state => ((CancellationTokenSource)state!).Cancel(), linkedCts) ?? default;
-            var effectiveToken = linkedCts?.Token ?? cancellationToken;
+            var effectiveToken = attemptSource?.Token ?? cancellationToken;
 
             var testOutput = new TestOutputCapture();
             var testContext = CreateTestContext(testCase, effectiveToken, testOutput, attempt);
             using var contextScope = TestContext.Enter(testContext);
 
             var attemptResult = await ExecuteSingleAttemptAsync(
-                testCase, sink, effectiveToken, timeoutCts, timeoutRegistration, testOutput, budget, cancellationToken).ConfigureAwait(false);
+                testCase, sink, attemptSource, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
 
             if (attemptResult.IsTerminal)
             {
@@ -1045,9 +1045,9 @@ internal sealed class TestExecutionEngine
 
         public void CheckTimeout(CancellationTokenSource? timer, CancellationToken runToken)
         {
+            runToken.ThrowIfCancellationRequested();
             if (Expired(timer))
             {
-                runToken.ThrowIfCancellationRequested();
                 throw new TestTimeoutException(_timeoutMs!.Value);
             }
         }
@@ -1073,75 +1073,118 @@ internal sealed class TestExecutionEngine
         public IRetryPolicy? Policy { get; init; }
     }
 
+    // A callback completing a test synchronously can resume the attempt on the cancelling
+    // thread. Waiting for that registration alone would then return inside the callback.
+    // CancelAsync gives us a separate completion task, including any callback failures.
+    private sealed class AttemptNotification(CancellationTokenSource source)
+    {
+        private int _started;
+        public Task Completion { get; private set; } = Task.CompletedTask;
+
+        public CancellationTokenRegistration Register(CancellationToken token) =>
+            token.UnsafeRegister(static state => ((AttemptNotification)state!).Notify(), this);
+
+        private void Notify()
+        {
+            if (Interlocked.Exchange(ref _started, 1) == 0)
+            {
+                Completion = source.CancelAsync();
+            }
+        }
+    }
+
     /// <summary>
     /// Executes a single test attempt (one iteration of the retry loop).
     /// </summary>
     private async Task<AttemptResult> ExecuteSingleAttemptAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
-        CancellationToken effectiveToken,
+        CancellationTokenSource? attemptSource,
         CancellationTokenSource? timeoutCts,
-        CancellationTokenRegistration timeoutRegistration,
         TestOutputCapture testOutput,
         AttemptBudget budget,
         CancellationToken cancellationToken)
     {
-        // Create test instance (each test gets its own instance)
-        // TestContext.Current is guaranteed non-null because Enter() is called in ExecuteWithRetryAsync before this method
         var currentContext = TestContext.Current
             ?? throw new InvalidOperationException("TestContext.Current must be initialized before executing a test attempt.");
-        object instance;
-        try
-        {
-            instance = TestInstanceActivator.Create(testCase, testOutput, currentContext);
-        }
-        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
-        }
-        catch (OperationCanceledException) when (budget.Expired(timeoutCts))
-        {
-            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
-            var timeout = AttemptResult.TimedOut(new TestTimeoutException(testCase.TimeoutMs!.Value));
-            await ReportAttemptOutcomeAsync(testCase, sink, timeout, testOutput, currentContext, budget).ConfigureAwait(false);
-            return timeout;
-        }
-        catch (TestSkippedException ex)
-        {
-            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
-            await sink.ReportSkippedAsync(testCase.WithSkipReason(ex.Message), currentContext.Artifacts).ConfigureAwait(false);
-            return AttemptResult.Reported;
-        }
-        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
-        {
-            await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
-            return AttemptResult.Retriable(ex);
-        }
+        var notification = attemptSource is null ? null : new AttemptNotification(attemptSource);
+        var runRegistration = notification?.Register(cancellationToken) ?? default;
+        var timerRegistration = notification?.Register(timeoutCts?.Token ?? default) ?? default;
 
-        AttemptResult result;
+        object? instance = null;
+        var activated = false;
+        AttemptResult result = default;
         List<Exception>? cleanupFailures = null;
         OperationCanceledException? teardownCancellation = null;
         try
         {
-            var body = await RunAttemptBodyAsync(testCase, instance, currentContext, effectiveToken, timeoutCts, budget, cancellationToken).ConfigureAwait(false);
-            result = body.Result;
-            cleanupFailures = body.Failures;
-            teardownCancellation = body.Cancellation;
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                instance = TestInstanceActivator.Create(testCase, testOutput, currentContext);
+                activated = true; // Static test classes have no instance.
+            }
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && cancellationToken.IsCancellationRequested)
+            {
+                teardownCancellation = new OperationCanceledException(ex.Message, ex, cancellationToken);
+                result = AttemptResult.Reported;
+            }
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && budget.Expired(timeoutCts))
+            {
+                result = AttemptResult.TimedOut(new TestTimeoutException(testCase.TimeoutMs!.Value));
+            }
+            catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+            {
+                result = AttemptResult.Skipped(ex);
+            }
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+            {
+                result = AttemptResult.Retriable(ex);
+            }
+
+            if (activated)
+            {
+                var body = await RunAttemptBodyAsync(
+                    testCase, instance!, currentContext, currentContext.CancellationToken, timeoutCts, budget, cancellationToken).ConfigureAwait(false);
+                result = body.Result;
+                cleanupFailures = body.Failures;
+                teardownCancellation = body.Cancellation;
+            }
         }
         finally
         {
+            var cancelledBeforeCleanup = cancellationToken.IsCancellationRequested;
             try
             {
-                await timeoutRegistration.DisposeAsync().ConfigureAwait(false);
-                await DisposeInstanceAsync(instance).ConfigureAwait(false);
+                if (notification is not null)
+                {
+                    await timerRegistration.DisposeAsync().ConfigureAwait(false);
+                    await runRegistration.DisposeAsync().ConfigureAwait(false);
+                    await notification.Completion.ConfigureAwait(false);
+                }
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Disposal is not passed the run token, so an OCE from a disposer is its own cancellation
-                // rather than run cancellation. The captured failure is consumed only on the normal path
-                // below: when the body is already propagating run cancellation or a critical exception,
-                // that exception wins and the disposal failure is intentionally dropped.
-                (cleanupFailures ??= new List<Exception>()).Add(ex);
+                (cleanupFailures ??= []).Add(ex);
+            }
+            finally
+            {
+                if (instance is not null)
+                {
+                    try
+                    {
+                        await DisposeInstanceAsync(instance).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+                    {
+                        (cleanupFailures ??= []).Add(ex);
+                    }
+                }
+            }
+
+            if (!cancelledBeforeCleanup && cancellationToken.IsCancellationRequested)
+            {
+                teardownCancellation ??= new OperationCanceledException(cancellationToken);
             }
         }
 
@@ -1244,6 +1287,7 @@ internal sealed class TestExecutionEngine
                     }
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 // Execute the test method
                 // TestMethod is guaranteed non-null because CheckSkipConditionsAsync validates it before execution
                 if (testCase.TestMethodWithArguments is not null)
@@ -1259,10 +1303,14 @@ internal sealed class TestExecutionEngine
                 }
 
                 // A body can observe the timeout and return normally. Teardown uses the run token.
-                budget.CheckTimeout(timeoutCts, cancellationToken);
+                if (budget.Expired(timeoutCts))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TestTimeoutException(testCase.TimeoutMs!.Value);
+                }
                 result = AttemptResult.Passed;
             }
-            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && cancellationToken.IsCancellationRequested)
             {
                 // The outer run token fired (Ctrl+C / host shutdown): propagate cancellation per
                 // Microsoft.Testing.Platform guidance instead of misclassifying it as an error and
@@ -1278,17 +1326,17 @@ internal sealed class TestExecutionEngine
                 bodyCancellation = new OperationCanceledException(ex.Message, ex, cancellationToken);
                 result = AttemptResult.Reported;
             }
-            catch (Exception ex) when (ex is OperationCanceledException or TestTimeoutException && budget.Expired(timeoutCts))
+            catch (Exception ex) when (ex is OperationCanceledException or TestTimeoutException && !ExceptionHelper.IsCriticalFailure(ex) && budget.Expired(timeoutCts))
             {
                 // Timeout occurred - do not retry timeouts
                 result = AttemptResult.TimedOut(ex as TestTimeoutException ?? new TestTimeoutException(testCase.TimeoutMs!.Value));
             }
-            catch (TestSkippedException ex)
+            catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 // Runtime skip - do not retry skips
                 result = AttemptResult.Skipped(ex);
             }
-            catch (Exception ex) when (ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (ExceptionHelper.IsCriticalFailure(ex))
             {
                 // Captured rather than rethrown so the unwind below still runs and cannot replace it;
                 // fail-fast behavior for critical exception types is preserved by rethrowing it after.
@@ -1693,11 +1741,13 @@ internal sealed class TestExecutionEngine
                         var end = LevelEnd(levels, level, index, before.Count, isBefore: true);
                         for (; index < end; index++)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             await before[index](context.Instance, cancellationToken).ConfigureAwait(false);
+                            cancellationToken.ThrowIfCancellationRequested();
                         }
                     }
                 }
-                catch (TestSkippedException ex)
+                catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
                 {
                     // Class setup requested skip - all tests in this class will be skipped
                     context.SkipReason = ex.Message;

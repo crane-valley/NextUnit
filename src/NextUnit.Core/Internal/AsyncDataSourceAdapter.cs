@@ -28,12 +28,42 @@ public static class AsyncDataSourceAdapter
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        await foreach (var row in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        cancellationToken.ThrowIfCancellationRequested();
+        var iterator = source.GetAsyncEnumerator(cancellationToken);
+        Exception? failure = null;
+        try
         {
-            // A user iterator is free to ignore the token it was handed, so the token is enforced
-            // here as well: discovery has to stay interruptible whatever the source does with it.
-            cancellationToken.ThrowIfCancellationRequested();
-            yield return row;
+            while (true)
+            {
+                TRow row;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!await iterator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    row = iterator.Current;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                    throw;
+                }
+                yield return row;
+            }
+        }
+        finally
+        {
+            try
+            {
+                await iterator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (failure is not null)
+            {
+                throw new AggregateException(failure, ex);
+            }
         }
     }
 
@@ -109,7 +139,7 @@ public static class AsyncDataSourceAdapter
         TRows rows;
         try
         {
-            rows = await source.WaitAsync(cancellationToken).ConfigureAwait(false);
+            rows = await source.WaitAsync(AbandonedWork.WaitToken(cancellationToken)).ConfigureAwait(false);
         }
         finally
         {
@@ -126,6 +156,7 @@ public static class AsyncDataSourceAdapter
         // The reader answers null for the same thing the awaited value being null answers: a source
         // that produced no collection to read. Both reach the run as the one message that names the
         // failure, rather than as a NullReferenceException from inside the enumeration.
+        cancellationToken.ThrowIfCancellationRequested();
         var readRows = rows is null ? null : reader(rows);
 
         if (readRows is null)
@@ -136,9 +167,8 @@ public static class AsyncDataSourceAdapter
 
         // Non-generic here on purpose: the arm was already chosen by the reader's own parameter
         // type, and what it returns is the sequence that choice produced.
-        foreach (var row in readRows)
+        foreach (var row in TestDataExpander.ReadRows(readRows, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
             yield return row;
         }
     }

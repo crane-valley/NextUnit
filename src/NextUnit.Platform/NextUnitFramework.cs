@@ -265,7 +265,8 @@ internal sealed class NextUnitFramework :
                     {
                         await ReleaseDetachedAsync(failed).ConfigureAwait(false);
                     }
-                    return await BuildTestCasesAsync(store, registry).ConfigureAwait(false);
+                    return await AbandonedWork.RunOwnedAsync(store.CancellationToken,
+                        () => BuildTestCasesAsync(store, registry)).ConfigureAwait(false);
                 }));
             }
 
@@ -390,44 +391,29 @@ internal sealed class NextUnitFramework :
     private static bool IsCriticalFailure(Exception exception) =>
         ExceptionHelper.IsCriticalFailure(exception);
 
-    private static void CancelAndDispose(CancellationTokenSource? cancellation)
-    {
-        if (cancellation is null)
-        {
-            return;
-        }
-
-        // The using is load-bearing, not decoration: Cancel runs registered callbacks inline, and one
-        // that throws must not leave the source undisposed.
-        using (cancellation)
-        {
-            try
-            {
-                cancellation.Cancel();
-            }
-            catch (Exception ex) when (!IsCriticalFailure(ex))
-            {
-                // This runs from a finally block and from Dispose. A data source is free to register
-                // its own callback on the token it was handed, and letting one that throws escape
-                // here would replace whatever exception was already propagating with an unrelated
-                // cleanup failure -- the original cause of the run failing would simply vanish.
-                // Nothing downstream can act on it either: the build is already being abandoned.
-            }
-        }
-    }
-
     private static void Abandon(TestCaseBuild build, CancellationTokenSource? cancellation)
     {
-        try
+        // Mark the token immediately. User callbacks, outstanding moves and resource
+        // release belong to the detached build, never the request that stopped waiting.
+        var callbacks = cancellation?.CancelAsync() ?? Task.CompletedTask;
+        AbandonedWork.Observe(Task.Run(async () =>
         {
-            CancelAndDispose(cancellation);
-        }
-        finally
-        {
-            // A synchronous reader can outlive its final waiter. It still owns its store until
-            // it actually exits, even if another request has already started a replacement.
-            AbandonedWork.Observe(Task.Run(() => ReleaseDetachedAsync(build)));
-        }
+            using (cancellation)
+            {
+                try
+                {
+                    await callbacks.ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!IsCriticalFailure(ex))
+                {
+                    Diagnostics.SafeWriteError("Failed to cancel abandoned discovery", ex);
+                }
+                finally
+                {
+                    await ReleaseDetachedAsync(build).ConfigureAwait(false);
+                }
+            }
+        }));
     }
 
     private static async Task ReleaseDetachedAsync(TestCaseBuild build)
@@ -639,6 +625,7 @@ internal sealed class NextUnitFramework :
     private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(
         ITestExecutionFilter? filter, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_discoveryError is not null)
         {
             return [];
@@ -677,6 +664,7 @@ internal sealed class NextUnitFramework :
                     await sink.ReportErrorAsync(test, failure).ConfigureAwait(false);
                 }
             }
+            cancellationToken.ThrowIfCancellationRequested();
 
             return;
         }
@@ -706,6 +694,7 @@ internal sealed class NextUnitFramework :
                     await sink.ReportSkippedAsync(test.WithSkipReason("Selection has missing dependencies")).ConfigureAwait(false);
                 }
             }
+            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 

@@ -153,6 +153,30 @@ public sealed class GeneratedExecutionPathTests
     }
 
     [Fact]
+    public void Generator_NestedTasks_EmitFailingDelegatesEvenWithoutAnalyzers()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using NextUnit;
+
+            public sealed class Nested
+            {
+                [Before(LifecycleScope.Test)]
+                public Task<Task> Setup() => Task.FromResult(Task.CompletedTask);
+
+                [Test]
+                public ValueTask<Task> Run() => new ValueTask<Task>(Task.CompletedTask);
+            }
+            """;
+
+        var (registry, compilation) = RunGenerator(source);
+        Xunit.Assert.Contains("Method 'global::Nested.Setup' has an unsupported return type.", registry);
+        Xunit.Assert.Contains("Method 'global::Nested.Run' has an unsupported return type.", registry);
+        Xunit.Assert.DoesNotContain(compilation.GetDiagnostics(TestContext.Current.CancellationToken),
+            static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
     public void Generator_AsyncVoidLifecycle_EmitsUnsupportedDelegate()
     {
         const string source = """

@@ -356,9 +356,8 @@ internal static class TestDataExpander
     /// This is the outermost consumer of the row sequence, so racing here also covers whatever the
     /// provider delegate wraps.
     /// <para>
-    /// A move abandoned this way leaves the enumerator mid-operation, so it is deliberately not
-    /// disposed: awaiting <c>DisposeAsync</c> would block on the very operation the race just
-    /// walked away from, reintroducing the hang the race exists to prevent.
+    /// When a move is still in progress, cleanup runs only after it completes.
+    /// An owned discovery build can wait for both without holding its callers.
     /// </para>
     /// <para>
     /// Project before the next move so a provider may reuse its row buffer. Append to the
@@ -380,12 +379,14 @@ internal static class TestDataExpander
         var index = 0;
         var enumerator = asyncProvider(cancellationToken).GetAsyncEnumerator(cancellationToken);
         var enumeratorIsDisposable = true;
-        var enumerationSucceeded = false;
+        Exception? failure = null;
+        var waitToken = AbandonedWork.WaitToken(cancellationToken);
 
         try
         {
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var move = enumerator.MoveNextAsync();
 
                 bool hasRow;
@@ -400,7 +401,7 @@ internal static class TestDataExpander
                     var moveTask = move.AsTask();
                     try
                     {
-                        hasRow = await moveTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        hasRow = await moveTask.WaitAsync(waitToken).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -408,11 +409,15 @@ internal static class TestDataExpander
                         // completed, successfully or not, can still be disposed normally.
                         enumeratorIsDisposable = moveTask.IsCompleted;
 
-                        // Anything but a clean result may still carry a failure nobody awaits: an
-                        // abandoned move faults later with no waiter left, and one that faulted as
-                        // the race was lost was never propagated either. The successful case is
-                        // excluded so the per-row path keeps allocating nothing extra.
-                        if (!moveTask.IsCompletedSuccessfully)
+                        if (!enumeratorIsDisposable)
+                        {
+                            AbandonedWork.Observe(Task.Run(async () =>
+                            {
+                                await ((Task)moveTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                                await enumerator.DisposeAsync().ConfigureAwait(false);
+                            }));
+                        }
+                        else if (!moveTask.IsCompletedSuccessfully)
                         {
                             AbandonedWork.Observe(moveTask);
                         }
@@ -432,20 +437,25 @@ internal static class TestDataExpander
             // The per-row check never runs for the move that ends the sequence, so a token cancelled
             // exactly as enumeration finished would otherwise be reported as a complete result.
             cancellationToken.ThrowIfCancellationRequested();
-            enumerationSucceeded = true;
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            throw;
         }
         finally
         {
             if (enumeratorIsDisposable)
             {
-                await DisposeEnumeratorAsync(
-                    enumerator,
-                    cancellationToken,
-                    // Suppress the cancellation only while an exception is already unwinding.
-                    // Otherwise the rows are complete and cancellation during cleanup is the only
-                    // failure there is, so swallowing it would report a cancelled request as a
-                    // successful discovery.
-                    suppressCancellation: !enumerationSucceeded).ConfigureAwait(false);
+                try
+                {
+                    await DisposeEnumeratorAsync(enumerator, cancellationToken, suppressCancellation: failure is not null)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (failure is not null)
+                {
+                    throw new AggregateException(failure, ex);
+                }
             }
         }
 
@@ -498,7 +508,7 @@ internal static class TestDataExpander
             var disposeTask = dispose.AsTask();
             try
             {
-                await disposeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await disposeTask.WaitAsync(AbandonedWork.WaitToken(cancellationToken)).ConfigureAwait(false);
             }
             finally
             {
