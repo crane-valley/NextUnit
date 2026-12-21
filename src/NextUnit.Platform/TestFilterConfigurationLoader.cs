@@ -150,13 +150,15 @@ internal static class TestFilterConfigurationLoader
     {
         var patterns = new List<string>();
         var start = 0;
+        var lastEscapeEnd = 0;
         var groups = new Stack<bool>();
         var ignoreWhitespace = false;
         for (var i = 0; i < value.Length; i++)
         {
             if (value[i] == '\\')
             {
-                i++;
+                i = SkipEscape(value, i);
+                lastEscapeEnd = i + 1;
                 continue;
             }
 
@@ -202,24 +204,22 @@ internal static class TestFilterConfigurationLoader
 
         void AddPattern(int end)
         {
-            var raw = value.AsSpan(start, end - start).TrimStart();
-            var length = raw.TrimEnd().Length;
-            if (length < raw.Length)
-            {
-                var slash = length;
-                while (slash > 0 && raw[slash - 1] == '\\')
-                {
-                    slash--;
-                }
-                length += (length - slash) % 2;
-            }
-            var pattern = raw[..length].ToString();
+            var raw = value.AsSpan(start, end - start);
+            // A trailing escaped space belongs to the pattern. The backslash in \c\ is itself data.
+            var length = Math.Max(raw.TrimEnd().Length, lastEscapeEnd - start);
+            var pattern = raw[..length].TrimStart().ToString();
             if (pattern.Length != 0)
             {
                 patterns.Add(pattern);
             }
         }
     }
+
+    // The third character in \cX may be a bracket or a backslash. Leave validation to Regex.
+    private static int SkipEscape(string value, int start) =>
+        start + 2 < value.Length && value[start + 1] == 'c'
+            ? start + 2
+            : Math.Min(start + 1, value.Length - 1);
 
     private static int SkipCharacterClass(string value, int start)
     {
@@ -238,7 +238,7 @@ internal static class TestFilterConfigurationLoader
             }
             if (value[i] == '\\')
             {
-                i++;
+                i = SkipEscape(value, i);
             }
             else if (i > first && value[i] == ']' && --depth == 0)
             {

@@ -332,6 +332,25 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public void RegexEnvironmentConsumesControlEscapesInsideAndOutsideClasses()
+    {
+        string[] expected = [@"^\c[$", @"^[\c],]$", @"^[\c\]$", @"^\c\", @"^\c\\ ", "^Smoke$"];
+        using var guard = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", string.Join(" , ", expected));
+
+        var patterns = TestFilterConfigurationLoader.GetRegexPatterns(null);
+        Assert.Equal(expected, patterns.ToArray());
+        var compiled = TestFilterConfigurationLoader.CompileRegexPatterns(patterns);
+        Assert.True(compiled[0].IsMatch("\u001b"));
+        Assert.True(compiled[1].IsMatch("\u001d"));
+        Assert.True(compiled[1].IsMatch(","));
+        Assert.True(compiled[2].IsMatch("\u001c"));
+        Assert.True(compiled[3].IsMatch("\u001c"));
+        Assert.True(compiled[4].IsMatch("\u001c "));
+        Assert.False(compiled[4].IsMatch("\u001c"));
+        Assert.True(compiled[5].IsMatch("Smoke"));
+    }
+
+    [Test]
     public void RegexEnvironmentPreservesLiteralsCommentsAndScopedOptions()
     {
         string[] expected =
