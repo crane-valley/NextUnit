@@ -628,7 +628,7 @@ internal sealed class NextUnitFramework :
             // assembly and exits with code 8, however many nodes were published, so every consumer
             // that lists before running -- --list-tests, and any IDE that discovers through the
             // platform -- sees no tests at all.
-            var testNode = TestNodeFactory.Create(
+            var testNode = TestNodeFactory.CreateWithOwnedProperties(
                 testCase,
                 [DiscoveredTestNodeStateProperty.CachedInstance],
                 includeTrx: _trx?.IsEnabled == true);
@@ -775,7 +775,7 @@ internal sealed class NextUnitFramework :
 
             AddArtifactProperties(properties, artifacts);
 
-            var testNode = TestNodeFactory.Create(test, properties, _includeTrx);
+            var testNode = TestNodeFactory.CreateWithOwnedProperties(test, properties, _includeTrx);
 
             await _messageBus.PublishAsync(
                 _producer,

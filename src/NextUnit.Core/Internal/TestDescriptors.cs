@@ -343,6 +343,12 @@ public sealed class TestCultureInfo
 /// </summary>
 public sealed class TestCaseDescriptor
 {
+    // These sealed, init-only defaults contain only empty collections and immutable values.
+    private static readonly TestCaseId _emptyId = new("");
+    private static readonly LifecycleInfo _emptyLifecycle = new();
+    private static readonly ParallelInfo _emptyParallel = new();
+    private static readonly RetryInfo _emptyRetry = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TestCaseDescriptor"/> class.
     /// </summary>
@@ -387,7 +393,7 @@ public sealed class TestCaseDescriptor
     /// <summary>
     /// Gets or initializes the unique identifier for the test case.
     /// </summary>
-    public TestCaseId Id { get; init; } = new("");
+    public TestCaseId Id { get; init; } = _emptyId;
 
     /// <summary>
     /// Gets or initializes the display name for the test case.
@@ -423,12 +429,12 @@ public sealed class TestCaseDescriptor
     /// <summary>
     /// Gets or initializes the lifecycle hooks configuration for the test.
     /// </summary>
-    public LifecycleInfo Lifecycle { get; init; } = new();
+    public LifecycleInfo Lifecycle { get; init; } = _emptyLifecycle;
 
     /// <summary>
     /// Gets or initializes the parallel execution configuration for the test.
     /// </summary>
-    public ParallelInfo Parallel { get; init; } = new();
+    public ParallelInfo Parallel { get; init; } = _emptyParallel;
 
     /// <summary>
     /// Gets or initializes the collection of test case identifiers that this test depends on.
@@ -507,7 +513,7 @@ public sealed class TestCaseDescriptor
     /// <summary>
     /// Gets or initializes the retry configuration for the test.
     /// </summary>
-    public RetryInfo Retry { get; init; } = new();
+    public RetryInfo Retry { get; init; } = _emptyRetry;
 
     /// <summary>
     /// Gets or initializes the cultures the test runs under.

@@ -9,10 +9,14 @@ internal static class TestNodeFactory
     public static TestNode Create(
         TestCaseDescriptor descriptor,
         IEnumerable<IProperty>? executionProperties = null,
-        bool includeTrx = false)
-    {
-        var properties = executionProperties?.ToList() ?? new List<IProperty>();
+        bool includeTrx = false) =>
+        CreateWithOwnedProperties(descriptor, executionProperties?.ToList() ?? [], includeTrx);
 
+    internal static TestNode CreateWithOwnedProperties(
+        TestCaseDescriptor descriptor,
+        List<IProperty> properties,
+        bool includeTrx)
+    {
         if (includeTrx)
         {
             properties.Add(new TrxFullyQualifiedTypeNameProperty(descriptor.TestClass.FullName ?? descriptor.TestClass.Name));

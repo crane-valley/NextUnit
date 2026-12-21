@@ -129,6 +129,67 @@ public sealed class ParallelSchedulerTests
             batch.Tests.Select(static test => test.Id.Value).ToArray());
     }
 
+    [Test]
+    public async Task SingleReadyNode_PropagatesFailureThroughExactRowDependenciesAsync()
+    {
+        var tests = new List<TestCaseDescriptor> { CreateTest("Tests.First[0]") };
+        for (var i = 1; i <= 50; i++)
+        {
+            var id = tests[^1].Id;
+            tests.Add(new TestCaseDescriptor
+            {
+                Id = new TestCaseId($"Tests.First[{i}]"),
+                Dependencies = [id],
+                DependencyInfos = [new DependencyInfo { DependsOnId = id }]
+            });
+        }
+
+        var scheduler = new ParallelScheduler(DependencyGraph.Build(tests));
+        var index = 0;
+        await foreach (var batch in scheduler.GetExecutionBatchesAsync(CancellationToken.None))
+        {
+            var test = Assert.Single(batch.Tests);
+            Assert.Equal(tests[index].Id, test.Id);
+            Assert.Equal(index > 0, batch.IsSkipBatch);
+            if (index++ == 0)
+            {
+                scheduler.ReportOutcome(test.Id, TestOutcome.Failed);
+            }
+        }
+        Assert.Equal(tests.Count, index);
+    }
+
+    [Test]
+    public async Task SingleReadyNode_PreservesConstraintsAsync()
+    {
+        var serial = CreateTest("serial", constraintKeys: ["db", "db"]);
+        var keyed = Assert.Single(await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build([serial]))));
+        Assert.True(keyed.IsSerial);
+        Assert.Equal("db", Assert.Single(keyed.ConstraintKeys));
+        Assert.Equal(1, keyed.MaxDegreeOfParallelism);
+
+        var test = CreateTest("limited", parallelLimit: 3);
+        var limited = Assert.Single(await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build([test]))));
+        Assert.False(limited.IsSerial);
+        Assert.Equal(3, limited.MaxDegreeOfParallelism);
+    }
+
+    [Test]
+    public async Task ParallelLimitGroups_PreservePriorityAndStableTieOrderAsync()
+    {
+        var tests = new[]
+        {
+            CreateTest("low", priority: -1, parallelLimit: 2),
+            CreateTest("first", priority: 1, parallelLimit: 2),
+            CreateTest("other", priority: 2, parallelLimit: 3),
+            CreateTest("second", priority: 1, parallelLimit: 2)
+        };
+        var batches = await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build(tests)));
+        Assert.Equal(2, batches.Count);
+        Assert.Equal(3, batches[0].MaxDegreeOfParallelism);
+        Assert.Equal(new[] { "first", "second", "low" }, batches[1].Tests.Select(t => t.Id.Value).ToArray());
+    }
+
     private static List<TestCaseDescriptor> CreateTests(
         int count,
         int? parallelLimit = null,

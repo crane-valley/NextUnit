@@ -34,6 +34,66 @@ public class AssertEqualityTests
         Assert.Equal(same, same);
     }
 
+    [Test]
+    public void Equal_FormatsOnlyDisplayedDifferencesAndCountsTheRest()
+    {
+        var calls = 0;
+        var items = Enumerable.Range(0, 50).Select(_ => new Probe(() => calls++)).ToArray();
+        var failure = Assert.Throws<AssertionFailedException>(() => Assert.Equal(items, Array.Empty<Probe>()));
+        Assert.Contains("[9]: value (missing in actual)", failure.Message);
+        Assert.Contains("... and 40 more differences", failure.Message);
+        Assert.Equal(10, calls);
+    }
+
+    [Test]
+    public void Equal_ReportsNullAndMissingItemsSeparately()
+    {
+        var failure = Assert.Throws<AssertionFailedException>(() =>
+            Assert.Equal(new int?[] { null, 2 }, new int?[] { null, 3, null }));
+        Assert.Contains("Expected count: 2", failure.Message);
+        Assert.Contains("Actual count:   3", failure.Message);
+        Assert.Contains("[1]: Expected 2, Actual 3", failure.Message);
+        Assert.Contains("[2]: MISSING (actual has extra item: <null>)", failure.Message);
+        Assert.Contains("Expected: [<null>, 2]", failure.Message);
+    }
+
+    [Test]
+    public void Equal_CustomMessageAvoidsPropertyAccessAndFormatting()
+    {
+        var calls = 0;
+        var first = new Probe(() => calls++);
+        var second = new Probe(() => calls++);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Equal(first, second, "custom")).Message);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { first }, new[] { second }, "custom")).Message);
+        Assert.Equal(0, calls);
+    }
+
+    [Test]
+    public void Equal_PreservesPrimitiveArraySemantics()
+    {
+        Assert.Equal(new double[] { double.NaN, -0d }, new double[] { double.NaN, 0d });
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal<object>(new[] { -1 }, new[] { uint.MaxValue }));
+        Assert.Equal<object>(new[] { 1, 2 }, new List<int> { 1, 2 });
+    }
+
+    private sealed class Probe(Action read)
+    {
+        public int Value
+        {
+            get
+            {
+                read();
+                return 0;
+            }
+        }
+
+        public override string ToString()
+        {
+            read();
+            return "value";
+        }
+    }
+
     private sealed record Point(int X, int Y);
 
     private sealed class AbsoluteIntComparer : IEqualityComparer<int>

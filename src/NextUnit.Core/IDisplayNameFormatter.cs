@@ -5,7 +5,7 @@ namespace NextUnit;
 /// </summary>
 /// <remarks>
 /// Implement this interface to provide custom logic for generating test display names.
-/// The formatter is instantiated once per test class and cached for reuse during discovery.
+/// Discovery reuses a formatter instance per formatter type while that type is live.
 /// </remarks>
 /// <example>
 /// <code>
