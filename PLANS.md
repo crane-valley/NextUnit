@@ -2,7 +2,7 @@
 
 ## Current state
 
-**Current version**: 4.0.1 (stable)
+**Current version**: 4.1.0 (stable)
 
 **Last audited**: 2026-07-23 (Asia/Tokyo, UTC+09:00)
 

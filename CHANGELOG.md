@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-22
+
+### Upgrading from 4.0.1
+
+NextUnit 4.1.0 supports TRX reports and restores test discovery on the .NET 10.0.1xx SDK.
+If your project pins Microsoft.Testing.Platform or its TRX extensions, align those packages with 2.5.3.
+
+Run `dotnet run --project MyTests -- --list-tests` before and after the upgrade. Compare the results
+for overloaded methods, repeated cases and data sources. Run the tests as well to check deferred data
+sources, which list one entry before execution expands their rows.
+
+Run `dotnet build MyTests` to check for the new diagnostics.
+
+- **NU0023** rejects a zero or negative `[Repeat]` count. Use a positive count or remove the attribute.
+- **NU0024** warns when an assertion delegate leaves asynchronous work unobserved. Await the operation
+  inside `ThrowsAsync` or `DoesNotThrowAsync` and await the assertion itself. Projects that treat warnings
+  as errors must address this warning to build.
+- **NEXTUNIT018** reports colliding case identifiers. Rename an overloaded test or remove a duplicate source
+  so each case can be selected independently.
+- **NEXTUNIT019** reports an executable that needs a generated entry point but lacks the platform dependencies.
+  Reference the `NextUnit` package or provide your own `Main` method.
+
+For ASP.NET Core tests, run `rg 'With(WebHostBuilder|TestServices)\('` to find factory configuration.
+Register callbacks before creating a client or resolving services. Check for repeated registrations
+because 4.0.1 retained only the last callback of each kind.
+
+### Added
+
+- Write TRX reports with `dotnet run --project MyTests -- --report-trx`. Reports include failure details
+  and measured durations. Tests skipped during execution retain their captured output.
+- Add `LifecycleInfo.ClassInstanceFactory` so generated registries can create a class fixture independently
+  of the instance used for each test.
+
+### Fixed
+
+- Build the generator and analyzers against Roslyn 5.0 so the .NET 10.0.1xx compiler can load them
+  without CS9057 and discover tests.
+- Bind overloads and cancellation tokens correctly, validate dependency cycles across overloads and report
+  rows with the wrong number of arguments before invoking a test.
+- Preserve explicit selections across repeated and deferred cases. Report selected cases that disappear
+  between discovery and execution in VSTest.
+- Isolate parallel attempts and retries. Preserve failures from async tests, data providers, lifecycle
+  hooks and cleanup, including when cancellation overlaps teardown.
+- Release shared data sources and enumerators after their final use. Run static class setup before
+  constructing the first test instance.
+- Preserve assertion failures when formatting values fails and distinguish missing sequence elements
+  from null elements.
+
+### Changed
+
+- Update Microsoft.Testing.Platform and the TRX extensions from 2.3.3 to 2.5.3.
+- Run ASP.NET Core factory callbacks of the same kind in registration order. Registering a callback after
+  host configuration starts now throws `InvalidOperationException`. Previously, these calls had no effect.
+- Use culture-independent test-name matching and limit each regular expression match to two seconds.
+- Reduce allocations in assertions, discovery, scheduling and result reporting.
+
 ## [4.0.1] - 2026-10-06
 
 ### Upgrade Notes

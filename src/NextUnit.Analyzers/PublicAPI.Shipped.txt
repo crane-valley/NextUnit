@@ -1,6 +1,8 @@
 #nullable enable
 NextUnit.Analyzers.Analyzers.ArgumentsCountAnalyzer
 NextUnit.Analyzers.Analyzers.ArgumentsCountAnalyzer.ArgumentsCountAnalyzer() -> void
+NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer
+NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.AssertionTaskAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer
 NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.AsyncVoidTestAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer
@@ -19,6 +21,8 @@ NextUnit.Analyzers.Analyzers.MissingTestAttributeAnalyzer
 NextUnit.Analyzers.Analyzers.MissingTestAttributeAnalyzer.MissingTestAttributeAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.ParallelLimitValueAnalyzer
 NextUnit.Analyzers.Analyzers.ParallelLimitValueAnalyzer.ParallelLimitValueAnalyzer() -> void
+NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer
+NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.RepeatCountAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.RetryCountAnalyzer
 NextUnit.Analyzers.Analyzers.RetryCountAnalyzer.RetryCountAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.RetryPolicyAccessibilityAnalyzer
@@ -39,6 +43,8 @@ NextUnit.Analyzers.CodeFixes.TestMethodVisibilityCodeFixProvider
 NextUnit.Analyzers.CodeFixes.TestMethodVisibilityCodeFixProvider.TestMethodVisibilityCodeFixProvider() -> void
 override NextUnit.Analyzers.Analyzers.ArgumentsCountAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.ArgumentsCountAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
@@ -57,6 +63,8 @@ override NextUnit.Analyzers.Analyzers.MissingTestAttributeAnalyzer.Initialize(Mi
 override NextUnit.Analyzers.Analyzers.MissingTestAttributeAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.ParallelLimitValueAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.ParallelLimitValueAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.RetryCountAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.RetryCountAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.RetryPolicyAccessibilityAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void

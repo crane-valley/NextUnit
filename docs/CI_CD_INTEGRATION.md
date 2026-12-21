@@ -31,10 +31,10 @@ dotnet run --project tests/MyProject.Tests/MyProject.Tests.csproj
 
 ## TRX reports
 
-The main package includes `Microsoft.Testing.Extensions.TrxReport`. The following examples
-require a build of `NextUnit.Platform` that implements `ITrxReportCapability`. This support
-is included on `main` and awaits release. On earlier builds, the reporter can fail after all
-tests pass. Omit the report options and upload step on those builds.
+The main package includes `Microsoft.Testing.Extensions.TrxReport`. Starting with 4.1.0,
+`NextUnit.Platform` implements `ITrxReportCapability` so the examples below can write TRX reports.
+On earlier versions, the reporter can fail after all tests pass. Omit the report options and
+upload step on those versions.
 
 The reported duration spans the first attempt through final cleanup, including retry delays.
 A test that skips at runtime retains its output and elapsed

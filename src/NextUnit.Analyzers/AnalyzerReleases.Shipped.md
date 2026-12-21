@@ -53,3 +53,12 @@ NU0021 | NextUnit | Error | Cancellation-aware data source member returns a sync
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 NU0022 | NextUnit | Error | Class data source type is not accessible to generated code
+
+## Release 4.1.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+NU0023 | NextUnit | Error | Invalid repeat count
+NU0024 | NextUnit | Warning | Assertion delegate leaves an asynchronous operation unobserved
