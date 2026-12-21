@@ -269,6 +269,8 @@ NextUnit.Internal.LifecycleInfo.BeforeSessionMethods.get -> System.Collections.G
 NextUnit.Internal.LifecycleInfo.BeforeSessionMethods.init -> void
 NextUnit.Internal.LifecycleInfo.BeforeTestMethods.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.LifecycleMethodDelegate!>!
 NextUnit.Internal.LifecycleInfo.BeforeTestMethods.init -> void
+NextUnit.Internal.LifecycleInfo.ClassInstanceFactory.get -> NextUnit.Internal.TestClassFactoryDelegate?
+NextUnit.Internal.LifecycleInfo.ClassInstanceFactory.init -> void
 NextUnit.Internal.LifecycleInfo.ClassLevels.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.LifecycleLevel!>!
 NextUnit.Internal.LifecycleInfo.ClassLevels.init -> void
 NextUnit.Internal.LifecycleInfo.LifecycleInfo() -> void

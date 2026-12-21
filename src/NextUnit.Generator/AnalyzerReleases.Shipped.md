@@ -56,3 +56,12 @@ NEXTUNIT016 | NextUnit | Error | Attribute type is not accessible to generated c
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 NEXTUNIT017 | NextUnit | Error | Lifecycle method is an explicit interface implementation
+
+## Release 4.1.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+NEXTUNIT018 | NextUnit | Error | Test case identifier collision
+NEXTUNIT019 | NextUnit | Error | Missing test application dependencies

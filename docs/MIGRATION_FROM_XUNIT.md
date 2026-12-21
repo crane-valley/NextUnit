@@ -72,7 +72,7 @@ dotnet add package NextUnit
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.0.1" />
+    <PackageReference Include="NextUnit" Version="4.1.0" />
   </ItemGroup>
 </Project>
 ```
