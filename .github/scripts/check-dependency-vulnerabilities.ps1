@@ -9,7 +9,7 @@
 # Without -BaselinePath the check covers everything the targets resolve. That is the standing scan
 # for packages already on the base branch.
 #
-# Every .csproj under -Root has to be reachable from -Target, so a project that belongs to no
+# Unless -RestoredOnly is set, every .csproj under -Root has to be reachable from -Target, so a project that belongs to no
 # scanned solution fails the run instead of going unscanned.
 #
 # Exit codes: 0 clean, 1 findings, 2 bad usage, an unscanned project, or a malformed allowlist.
@@ -27,6 +27,12 @@ param(
     [string] $Root = '.',
 
     [string] $BaselinePath,
+
+    # Audit the exact assets from an earlier restore, scoped to these targets only.
+    [switch] $RestoredOnly,
+
+    # dotnet list package can omit packages resolved only for a runtime identifier.
+    [string] $RuntimeTarget,
 
     [ValidateSet('warn', 'fail')]
     [string] $ExpiredEntryAction = 'warn',
@@ -181,6 +187,52 @@ function Read-AllowlistFile {
     return $entries.ToArray()
 }
 
+function Get-RuntimeFramework {
+    param([string] $Project, [string] $TargetName)
+
+    $file = Join-Path (Split-Path $Project) 'obj/project.assets.json'
+    $assets = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+    $target = $assets.targets[$TargetName]
+    if (-not $target) { throw "Missing restored target $TargetName in $file." }
+    $packages = @($target.Keys | Where-Object { $target[$_].type -eq 'package' })
+    if (-not $packages.Count) { throw "No packages in $TargetName." }
+    Write-Host "Auditing $TargetName packages from ${file}: $($packages -join ', ')"
+
+    # Use the selected SDK's NuGet range semantics, including prerelease versions.
+    $sdk = & dotnet --version
+    $pattern = '^' + [regex]::Escape($sdk) + ' \[(.+)\]$'
+    $line = & dotnet --list-sdks | Where-Object { $_ -match $pattern } | Select-Object -First 1
+    if (-not ($line -match $pattern)) { throw "Cannot locate SDK $sdk." }
+    Add-Type -Path (Join-Path $Matches[1] "$sdk/NuGet.Versioning.dll")
+
+    # NuGet's VulnerabilityInfo pages are additive. An unavailable page invalidates the scan.
+    $index = Invoke-RestMethod 'https://api.nuget.org/v3/vulnerabilities/index.json'
+    if ($index -isnot [array] -or $index.Count -notin (1..16)) { throw 'Invalid NuGet vulnerability index.' }
+    $matchesFound = foreach ($entry in $index) {
+        $uri = [uri]$entry.'@id'
+        if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'api.nuget.org') { throw 'Invalid NuGet advisory URL.' }
+        $page = (Invoke-WebRequest $uri -MaximumRedirection 0).Content | ConvertFrom-Json -AsHashtable
+        if ($page -isnot [System.Collections.IDictionary]) { throw "Invalid vulnerability page $uri." }
+        foreach ($key in $packages) {
+            $id, $version = $key -split '/', 2
+            foreach ($item in $page[$id.ToLowerInvariant()]) {
+                $range = [NuGet.Versioning.VersionRange]::Parse($item.versions)
+                if ($range.Satisfies([NuGet.Versioning.NuGetVersion]::Parse($version))) {
+                    [pscustomobject]@{
+                        id = $id
+                        resolvedVersion = $version
+                        vulnerabilities = @([pscustomobject]@{
+                            advisoryurl = $item.url
+                            severity = @('Low', 'Moderate', 'High', 'Critical')[$item.severity]
+                        })
+                    }
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ framework = $TargetName; transitivePackages = @($matchesFound) }
+}
+
 function Get-TargetVulnerability {
     param(
         [string] $Path,
@@ -212,10 +264,12 @@ function Get-TargetVulnerability {
     }
 
     try {
-        Write-Host "Restoring $Label target $Path$suffix"
-        & dotnet restore $Path | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet restore failed for $Path$suffix with exit code $LASTEXITCODE."
+        if (-not $RestoredOnly) {
+            Write-Host "Restoring $Label target $Path$suffix"
+            & dotnet restore $Path | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                throw "dotnet restore failed for $Path$suffix with exit code $LASTEXITCODE."
+            }
         }
 
         # --no-restore matters beyond saving a second restore: the .NET 10 listing restores on its
@@ -268,7 +322,14 @@ function Get-TargetVulnerability {
             -Path ([string](Get-OptionalProperty -InputObject $project -Name 'path'))
         $scanned.Add($projectPath)
 
-        foreach ($framework in (Get-OptionalArray -InputObject $project -Name 'frameworks')) {
+        $frameworks = @(Get-OptionalArray -InputObject $project -Name 'frameworks')
+        if ($RuntimeTarget) {
+            if (-not $RestoredOnly -or [IO.Path]::GetExtension($Path) -ne '.csproj') {
+                throw 'RuntimeTarget requires a restored project.'
+            }
+            $frameworks += Get-RuntimeFramework -Project $Path -TargetName $RuntimeTarget
+        }
+        foreach ($framework in $frameworks) {
             $moniker = [string](Get-OptionalProperty -InputObject $framework -Name 'framework')
             $packages = @(Get-OptionalArray -InputObject $framework -Name 'topLevelPackages') +
                         @(Get-OptionalArray -InputObject $framework -Name 'transitivePackages')
@@ -301,6 +362,24 @@ function Get-TargetVulnerability {
                         })
                 }
             }
+        }
+    }
+
+    if ($RestoredOnly) {
+        $expected = switch ([IO.Path]::GetExtension($Path)) {
+            '.csproj' { $Path }
+            '.slnx' {
+                $solution = [xml](Get-Content -LiteralPath $Path -Raw)
+                foreach ($node in $solution.SelectNodes('//Project[@Path]')) {
+                    Join-Path (Split-Path $Path) $node.Path
+                }
+            }
+            default { throw "Unsupported restored target: $Path" }
+        }
+        if (-not $expected) { throw "No projects in $Path." }
+        foreach ($file in $expected) {
+            $relative = ConvertTo-RepositoryPath -Path $file -RootPath $RootPath
+            if ($relative -notin $scanned) { throw "Missing audit result for $relative." }
         }
     }
 
@@ -417,6 +496,7 @@ try {
     $baselineFull = ''
     $excludePath = ''
     if ($hasBaseline) {
+        if ($RestoredOnly) { throw 'A restored graph requires a full audit without a baseline.' }
         $baselineFull = (Resolve-Path -LiteralPath $BaselinePath).Path
         $relativeBaseline = ConvertTo-RepositoryPath -Path $baselineFull -RootPath $rootPath
         if ($relativeBaseline -eq '.') {
@@ -430,7 +510,10 @@ try {
     $current = Get-ScanResult -Targets $targets -RootPath $rootPath -Label 'head'
 
     # A single returned path would arrive unrolled as a bare string, which has no Count.
-    $unscanned = @(Get-UnscannedProject -RootPath $rootPath -Scanned $current.Scanned -ExcludePath $excludePath)
+    $unscanned = @()
+    if (-not $RestoredOnly) {
+        $unscanned = @(Get-UnscannedProject -RootPath $rootPath -Scanned $current.Scanned -ExcludePath $excludePath)
+    }
     if ($unscanned.Count -gt 0) {
         foreach ($project in $unscanned) {
             Write-Annotation -Level 'error' -Message "$project is not covered by the vulnerability scan; add it to a scanned solution."
@@ -516,7 +599,7 @@ if ($suppressed.Count -gt 0) {
 }
 
 $unusedEntries = @()
-if (-not $hasBaseline) {
+if (-not $hasBaseline -and -not $RestoredOnly) {
     # Only meaningful for a full scan, where the current set is everything the repository resolves.
     $seenExceptions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($item in $current.Vulnerabilities) {
@@ -547,7 +630,7 @@ if ($expired.Count -gt 0) {
 }
 
 if ($script:OnActions -and $env:GITHUB_STEP_SUMMARY) {
-    Set-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $script:Summary -Encoding utf8
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $script:Summary -Encoding utf8
 }
 
 if ($findings.Count -gt 0) {

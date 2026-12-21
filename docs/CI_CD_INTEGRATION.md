@@ -152,7 +152,7 @@ by name alone.
 This section describes how the NextUnit repository gates its own dependencies. It is not something
 the `NextUnit` package requires of your project, but the shape is reusable.
 
-Two checks share one script, `.github/scripts/check-dependency-vulnerabilities.ps1`, which reads
+The repository checks share one script, `.github/scripts/check-dependency-vulnerabilities.ps1`, which reads
 `dotnet list <solution> package --vulnerable --include-transitive --format json`:
 
 - The `Security Scan` job in `.github/workflows/dotnet.yml` runs on pull requests. It scans the head
@@ -172,9 +172,17 @@ nothing worse, and failing on it would block the dependency bumps that eventuall
 Both jobs scan `NextUnit.slnx` plus the two package smoke projects, which belong to no solution. The
 script also fails when it finds a `.csproj` in the tree that none of its targets reach, so a new
 project cannot go unscanned by being left out of the solution. A target may pin one MSBuild property
-as `project.csproj|Name=Value` for package references that sit behind a condition; the nightly uses
-that to sweep `tools/speed-comparison` once per `TestFramework` value, which the pull request gate
-skips to stay off the critical path.
+as `project.csproj|Name=Value`. Both jobs scan the default NextUnit configuration and the
+TUnit, xUnit, NUnit, and MSTest configurations of `tools/speed-comparison`.
+
+Package integration audits the temporary VSTest project before its intentional test failure and the
+Linux Native AOT packages before publishing the executable. Nightly also audits the AOT sample.
+For AOT, the scanner also checks the runtime-specific target in `project.assets.json` against
+[NuGet advisory data](https://learn.microsoft.com/en-us/nuget/api/vulnerability-info) because the
+package list can omit dependencies that appear only in that target.
+These checks and the [release checks](RELEASE_PROCESS.md) use `-RestoredOnly` to inspect the
+existing assets of each named target without replacing its restore settings. A missing project
+result, scan failure, expired exception, or unapproved vulnerability fails these checks.
 
 NuGet audit still runs on every restore, but `Directory.Build.props` keeps `NU1901` through `NU1904`
 out of `TreatWarningsAsErrors`. As errors they would fail restore for every contributor the moment

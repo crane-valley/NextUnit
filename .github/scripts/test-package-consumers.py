@@ -1,5 +1,6 @@
 """Exercise NuGet build assets outside the repository's MSBuild and test runner defaults."""
 
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -51,6 +52,12 @@ def project(root, name, *packages, source=TEST, props="", items=""):
 def build(directory, failure=None):
     print(f"Checking {directory.name}", flush=True)
     dotnet(directory, "restore", "--configfile", CONFIG)
+    if directory.name == "Legacy":
+        subprocess.run([
+            "pwsh", "-NoProfile", "-File", ROOT / ".github/scripts/check-dependency-vulnerabilities.ps1",
+            "-Root", directory, "-Target", "Legacy.csproj", "-RestoredOnly",
+            "-Allowlist", ROOT / ".github/vulnerability-allowlist.txt", "-ExpiredEntryAction", "fail",
+        ], cwd=directory, check=True)
     dotnet(directory, "build", "--no-restore", failure=failure)
 
 
@@ -86,6 +93,10 @@ def check(root):
     )
     build(capped, failure="NEXTUNIT013")
 
+    check_vstest(root)
+
+
+def check_vstest(root):
     vstest = ("Microsoft.NET.Test.Sdk", "NextUnit.TestAdapter")
     build(project(root, "MissingGenerator", *vstest), failure="NextUnit.TestAdapter requires")
     legacy = project(root, "Legacy", *vstest, "NextUnit.Generator", source=FAILING_TEST)
@@ -97,5 +108,15 @@ def check(root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--vstest-only", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        check(Path(temp))
+        if args.vstest_only:
+            sdk = dotnet(ROOT, "--version").strip()
+            (Path(temp) / "global.json").write_text(json.dumps({
+                "sdk": {"version": sdk, "rollForward": "disable"}
+            }))
+            check_vstest(Path(temp))
+        else:
+            check(Path(temp))

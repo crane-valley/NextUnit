@@ -336,12 +336,15 @@ The workflow (`.github/workflows/release.yml`) runs four jobs in sequence. The s
 repository or package code ever executes in a job that can mint an OIDC token and exchange it for a
 nuget.org publishing credential.
 
-1. `build` - restores, builds, and packs the eleven release files (seven `.nupkg` plus four `.snupkg`),
-   verifies that exact set, then seals a sha256 manifest of it as a job output and uploads the packages
-   as an artifact. No OIDC permission.
-2. `smoke` - runs the test suite and every package-consuming check (both PackageSmoke projects and the
-   template) against the downloaded artifact, after re-verifying it against the sealed manifest. No OIDC
-   permission.
+1. `build` - selects an exact .NET 10 SDK, generates temporary NuGet lock files for the solution,
+   records a digest of the resolved graphs including package content hashes, and audits the restored
+   dependencies. It builds and packs eleven release files (seven `.nupkg` plus four `.snupkg`),
+   verifies the file set and package source metadata against the checkout, then seals a SHA-256 manifest
+   as a job output and uploads the packages as an artifact. No OIDC permission.
+2. `smoke` - requires the same SDK and lock graph digest before building and testing. It verifies the
+   artifact against the sealed manifest, then checks both PackageSmoke projects, VSTest, and the template
+   against the downloaded packages. Full audits of the solution and consumer assets block publishing on
+   scan errors, expired exceptions, or findings outside the allowlist. No OIDC permission.
 3. `publish` - the only job that can mint an OIDC token, and the only one that never runs repository or
    package code: no checkout, no `setup-dotnet`, only a SHA-pinned artifact download and `NuGet/login`.
    It re-verifies the manifest and rejects any existing version, including unlisted versions.
@@ -353,7 +356,9 @@ nuget.org publishing credential.
    Indexing can outlast that budget. A timeout stops publication and requires the partial publish runbook.
 4. `verify-published` - checks exact downloads and the NuGet registration `listed` flag separately.
    Once all seven packages are downloadable and listed, it checks each package's repository
-   signature and nuspec metadata and runs the consumer smokes against nuget.org from an empty cache. No
+   signature and nuspec ID, version, repository URL, and commit. Both verification modes resolve the
+   commit from the requested version tag. FULL also requires the checkout to match that commit.
+   Metadata checks alone cannot prove a reproducible build. Consumer smokes use an empty cache. No
    OIDC permission. Its body lives in `.github/workflows/verify-published.yml`, which `release.yml`
    calls; that workflow also takes a manual dispatch, so the checks can be run again on their own. See
    [Re-running the verification](#re-running-the-verification).
