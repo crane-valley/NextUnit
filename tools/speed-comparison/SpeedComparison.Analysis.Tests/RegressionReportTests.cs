@@ -75,7 +75,7 @@ public class RegressionReportTests
     {
         var report = RegressionReport.Render(Suspected(GateSeries.Baseline));
 
-        Assert.Contains("5% slower", report);
+        Assert.Contains("5% slower and at least 3 robust standard deviations", report);
         Assert.Contains("Mann-Whitney U", report);
         Assert.Contains("p < 0.01", report);
     }

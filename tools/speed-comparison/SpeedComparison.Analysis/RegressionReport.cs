@@ -2,7 +2,7 @@ using System.Text;
 
 namespace SpeedComparison.Analysis;
 
-/// <summary>Renders a gate result as the Markdown published to the job summary and the pull-request comment.</summary>
+/// <summary>Renders the detailed Markdown report for the command line and workflow artifact.</summary>
 public static class RegressionReport
 {
     /// <summary>Renders <paramref name="result"/>.</summary>
@@ -89,9 +89,9 @@ public static class RegressionReport
             + "measured in the same round. Only common multiplicative movement cancels; environment effects "
             + "need not affect AOT and managed startup equally.");
         builder.AppendLine(
-            Invariant($"- A regression must be at least {RegressionGate.MinimumRelativeChange * 100:F0}% slower, exceed ")
-            + Invariant($"{RegressionGate.RobustDeviationMultiple:F0} robust standard deviations of the observed ")
-            + Invariant($"run-to-run spread, and clear a one-sided Mann-Whitney U test at p < {RegressionGate.SignificanceLevel:F2}."));
+            Invariant($"- A regression must be at least {RegressionGate.MinimumRelativeChange * 100:F0}% slower and at least ")
+            + Invariant($"{RegressionGate.RobustDeviationMultiple:F0} robust standard deviations above the baseline median. ")
+            + Invariant($"It must pass a one-sided Mann-Whitney U test at p < {RegressionGate.SignificanceLevel:F2}."));
         builder.AppendLine(
             "- A run that clears all three is suspected, not failed. The build fails only when the recorded run "
             + "before it also regressed, which is why a single noisy median cannot gate anything.");
