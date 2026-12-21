@@ -3,6 +3,21 @@ namespace NextUnit.Core.Tests;
 public sealed class AssertionDiagnosticTests
 {
     [Test]
+    public void NullAndEmptyStringHaveDistinctFailureMessages()
+    {
+        var expectedNull = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal<string?>(null, string.Empty));
+        var actualNull = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal<string?>(string.Empty, null, EqualityComparer<string?>.Default));
+        var custom = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal<string?>(null, string.Empty, "custom"));
+
+        Assert.Equal("Expected: <null>; Actual: ", expectedNull.Message);
+        Assert.Equal("Expected: ; Actual: <null>", actualNull.Message);
+        Assert.Equal("custom", custom.Message);
+    }
+
+    [Test]
     public void FailureFormattingCannotChangeAnAssertionToASkip()
     {
         var item = new Unprintable(1);

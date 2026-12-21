@@ -434,6 +434,9 @@ Assert.Null(value);                   // Verify null
 Assert.NotNull(value);                // Verify not null
 ```
 
+Default equality failure messages use `<null>` to distinguish a null value from
+an empty string. A custom failure message is displayed as supplied.
+
 ### Collection Assertions
 
 ```csharp

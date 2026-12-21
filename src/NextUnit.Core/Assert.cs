@@ -113,6 +113,11 @@ public static partial class Assert
 
     private static string DescribeValue<T>(T value)
     {
+        if (value is null)
+        {
+            return "<null>";
+        }
+
         try
         {
             return $"{value}";

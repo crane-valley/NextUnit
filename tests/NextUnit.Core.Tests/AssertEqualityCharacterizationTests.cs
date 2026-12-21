@@ -525,10 +525,10 @@ public class AssertEqualityCharacterizationTests
     }
 
     [Test]
-    public void EqualGeneric_NullableWithOneNull_ThrowsWithEmptyExpected()
+    public void EqualGeneric_NullableWithOneNull_ThrowsWithNullMarker()
     {
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.Equal<int?>(null, 1));
-        Assert.Equal($"Expected: ; Actual: {1}", ex.Message);
+        Assert.Equal($"Expected: <null>; Actual: {1}", ex.Message);
     }
 
     [Test]
@@ -570,7 +570,7 @@ public class AssertEqualityCharacterizationTests
     public void NotEqualGeneric_NullableWithBothNull_Throws()
     {
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.NotEqual<int?>(null, null));
-        Assert.Equal("Did not expect: ", ex.Message);
+        Assert.Equal("Did not expect: <null>", ex.Message);
     }
 
     [Test]
