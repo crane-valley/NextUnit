@@ -5,6 +5,61 @@ namespace NextUnit.Internal;
 /// </summary>
 internal static class Diagnostics
 {
+    // The platform reads these properties later, outside the publisher's exception boundary.
+    // Never attach a broken exception to the replacement: reporters also walk inner exceptions.
+    internal static Exception ForReporting(Exception error)
+    {
+        try
+        {
+            _ = error.Message;
+            _ = error.StackTrace;
+            _ = error.ToString();
+            return error;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return new InvalidOperationException($"{error.GetType().FullName}: {Message(error)}");
+        }
+    }
+
+    internal static string Message(Exception error)
+    {
+        try
+        {
+            return error.Message;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return error.GetType().FullName ?? error.GetType().Name;
+        }
+    }
+
+    internal static string Describe(Exception error)
+    {
+        try
+        {
+            return error.ToString();
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return $"{error.GetType().FullName}: {Message(error)}";
+        }
+    }
+
+    internal static string? StackTrace(Exception error)
+    {
+        try
+        {
+            return error.InnerException is not null || error is System.Reflection.ReflectionTypeLoadException
+                ? Describe(error)
+                : error.StackTrace;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return Message(error);
+        }
+    }
+
     /// <summary>
     /// Writes a diagnostic message to standard error, swallowing any failure of the writer itself.
     /// </summary>
@@ -33,7 +88,7 @@ internal static class Diagnostics
     {
         try
         {
-            Console.Error.WriteLine($"{prefix}: {exception}");
+            Console.Error.WriteLine($"{prefix}: {Describe(exception)}");
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
         {

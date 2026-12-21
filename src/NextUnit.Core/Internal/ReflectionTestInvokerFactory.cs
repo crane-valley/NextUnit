@@ -29,6 +29,11 @@ internal static class ReflectionTestInvokerFactory
             return null;
         }
 
+        if (HasNestedTask(method.ReturnType))
+        {
+            return (_, _, _) => throw new InvalidOperationException($"Method '{method.Name}' returns a nested task.");
+        }
+
         var acceptsCancellationToken =
             parameterTypes.Length > 0 &&
             parameterTypes[parameterTypes.Length - 1] == typeof(CancellationToken);
@@ -43,27 +48,49 @@ internal static class ReflectionTestInvokerFactory
                 actualArguments[arguments.Length] = cancellationToken;
             }
 
+            object? result;
             try
             {
-                var result = method.Invoke(method.IsStatic ? null : instance, actualArguments);
-                if (result is Task task)
-                {
-                    await task.ConfigureAwait(false);
-                }
-                else if (result is ValueTask valueTask)
-                {
-                    await valueTask.ConfigureAwait(false);
-                }
-                else if (result is not null && TryGetValueTaskAsTask(result, out task))
-                {
-                    await task.ConfigureAwait(false);
-                }
+                result = method.Invoke(method.IsStatic ? null : instance, actualArguments);
             }
             catch (TargetInvocationException exception) when (exception.InnerException is not null)
             {
                 ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+                throw;
+            }
+
+            if (result is Task task)
+            {
+                await ExceptionHelper.ObserveAsync(task).ConfigureAwait(false);
+            }
+            else if (result is ValueTask valueTask)
+            {
+                await ExceptionHelper.ObserveAsync(valueTask.AsTask()).ConfigureAwait(false);
+            }
+            else if (result is not null && TryGetValueTaskAsTask(result, out task))
+            {
+                await ExceptionHelper.ObserveAsync(task).ConfigureAwait(false);
+            }
+            else if (typeof(Task).IsAssignableFrom(method.ReturnType))
+            {
+                throw new InvalidOperationException($"Method '{method.Name}' returned a null Task.");
             }
         };
+    }
+
+    private static bool HasNestedTask(Type returnType)
+    {
+        for (Type? type = returnType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(Task<>) ||
+                type.GetGenericTypeDefinition() == typeof(ValueTask<>)))
+            {
+                var result = type.GetGenericArguments()[0];
+                return typeof(Task).IsAssignableFrom(result) || result == typeof(ValueTask) ||
+                    (result.IsGenericType && result.GetGenericTypeDefinition() == typeof(ValueTask<>));
+            }
+        }
+        return false;
     }
 
     [DynamicDependency(nameof(ValueTask<int>.AsTask), typeof(ValueTask<>))]

@@ -187,14 +187,14 @@ internal sealed class TestExecutionEngine
                     }
                     else
                     {
-                        await trackingSink.ReportErrorAsync(test, setupFailure).ConfigureAwait(false);
+                        await ReportFinalExceptionAsync(test, trackingSink, setupFailure, forceError: true).ConfigureAwait(false);
                         reported = true;
                     }
                 }
 
                 if (!reported)
                 {
-                    await sink.ReportErrorAsync(CreateAssemblyScopeTest(testCasesList[0], "AssemblySetup"), setupFailure)
+                    await ReportFinalExceptionAsync(CreateAssemblyScopeTest(testCasesList[0], "AssemblySetup"), sink, setupFailure, forceError: true)
                         .ConfigureAwait(false);
                 }
             }
@@ -239,6 +239,8 @@ internal sealed class TestExecutionEngine
             {
                 cleanupCritical ??= ExceptionDispatchInfo.Capture(ex);
             }
+
+            _classContexts.Clear();
 
             // Reset even after a teardown failure so a reused engine starts outside assembly scope.
             await ResetAssemblyScopeStateAsync().ConfigureAwait(false);
@@ -335,7 +337,7 @@ internal sealed class TestExecutionEngine
                 !ExceptionHelper.IsCriticalFailure(ex) &&
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
-                await sink.ReportErrorAsync(testCase, ex).ConfigureAwait(false);
+                await ReportFinalExceptionAsync(testCase, sink, ex, forceError: true).ConfigureAwait(false);
                 (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
@@ -545,7 +547,7 @@ internal sealed class TestExecutionEngine
                 foreach (var beforeMethod in _assemblyBeforeMethods)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await beforeMethod(null!, cancellationToken).ConfigureAwait(false);
+                    await ExceptionHelper.ObserveAsync(beforeMethod(null!, cancellationToken)).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
             }
@@ -616,14 +618,14 @@ internal sealed class TestExecutionEngine
         {
             try
             {
-                await afterMethod(null!, cancellationToken).ConfigureAwait(false);
+                await ExceptionHelper.ObserveAsync(afterMethod(null!, cancellationToken)).ConfigureAwait(false);
             }
-            catch (OperationCanceledException ex) when (IsRunCancellation(ex, cancellationToken))
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
             {
                 // Genuine run cancellation (the OCE carries the run token).
                 cancellation ??= ex;
             }
-            catch (OperationCanceledException ex)
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 // An OCE carrying a different token (or none) is the hook's own unrelated cancellation.
                 // Wrap it in a non-OCE so it is surfaced as a teardown failure rather than being
@@ -632,7 +634,7 @@ internal sealed class TestExecutionEngine
                     ex,
                     "An assembly teardown method threw OperationCanceledException that does not represent run cancellation."));
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 failures.Add(ex);
             }
@@ -655,7 +657,7 @@ internal sealed class TestExecutionEngine
             await sink.ReportErrorAsync(teardownNode, error).ConfigureAwait(false);
             return (cancellation, new List<Exception>());
         }
-        catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
             Diagnostics.SafeWriteError($"[NextUnit] Failed to report assembly teardown error for '{teardownNode.Id.Value}'", ex);
 
@@ -766,7 +768,7 @@ internal sealed class TestExecutionEngine
                 // rejected: the VSTest adapter records only the outer Message and StackTrace, so it
                 // would replace what broke with prose and the hook's stack trace with the null one an
                 // exception that was never thrown carries.
-                await sink.ReportErrorAsync(testCase, setupFailure).ConfigureAwait(false);
+                await ReportFinalExceptionAsync(testCase, sink, setupFailure, forceError: true).ConfigureAwait(false);
                 return SkipCheckResult.Skip;
             }
 
@@ -982,13 +984,13 @@ internal sealed class TestExecutionEngine
 
             return new RetryDecision { ShouldRetry = shouldRetry, Policy = policy };
         }
-        catch (OperationCanceledException ex) when (IsRunCancellation(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
         {
             // The run ending is not the policy failing; let it propagate as cancellation so the
             // adapters treat it the same way they treat a cancelled attempt.
             throw;
         }
-        catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
             // An OCE carrying a foreign token lands here on purpose: it is the policy's own
             // cancellation, and reporting it as run cancellation would make adapters swallow it.
@@ -1113,6 +1115,7 @@ internal sealed class TestExecutionEngine
         object? instance = null;
         var activated = false;
         AttemptResult result = default;
+        ExceptionDispatchInfo? critical = null;
         List<Exception>? cleanupFailures = null;
         OperationCanceledException? teardownCancellation = null;
         try
@@ -1125,7 +1128,7 @@ internal sealed class TestExecutionEngine
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && cancellationToken.IsCancellationRequested)
             {
-                teardownCancellation = new OperationCanceledException(ex.Message, ex, cancellationToken);
+                teardownCancellation = new OperationCanceledException(Diagnostics.Message(ex), ex, cancellationToken);
                 result = AttemptResult.Reported;
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && budget.Expired(timeoutCts))
@@ -1150,6 +1153,10 @@ internal sealed class TestExecutionEngine
                 teardownCancellation = body.Cancellation;
             }
         }
+        catch (Exception ex) when (ExceptionHelper.IsCriticalFailure(ex))
+        {
+            critical = ExceptionDispatchInfo.Capture(ex);
+        }
         finally
         {
             var cancelledBeforeCleanup = cancellationToken.IsCancellationRequested;
@@ -1165,6 +1172,10 @@ internal sealed class TestExecutionEngine
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 (cleanupFailures ??= []).Add(ex);
+            }
+            catch (Exception ex)
+            {
+                CaptureCritical(ref critical, ex);
             }
             finally
             {
@@ -1184,6 +1195,10 @@ internal sealed class TestExecutionEngine
                     {
                         (cleanupFailures ??= []).Add(ex);
                     }
+                    catch (Exception ex)
+                    {
+                        CaptureCritical(ref critical, ex);
+                    }
                 }
             }
 
@@ -1192,6 +1207,8 @@ internal sealed class TestExecutionEngine
                 teardownCancellation ??= new OperationCanceledException(cancellationToken);
             }
         }
+
+        critical?.Throw();
 
         if (cleanupFailures is null or { Count: 0 })
         {
@@ -1213,24 +1230,8 @@ internal sealed class TestExecutionEngine
         // coexists with a cancelled run still reaches the sink.
         var reportedFailure = CombineWithCleanupFailures(result, cleanupFailures);
         AppendAttemptSummary(testOutput, budget);
-        try
-        {
-            await ReportFinalExceptionAsync(
-                testCase,
-                sink,
-                reportedFailure,
-                testOutput.GetOutput(),
-                currentContext.Artifacts).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
-        {
-            Diagnostics.SafeWriteError($"[NextUnit] Failed to report test cleanup failure for '{testCase.Id.Value}'", ex);
-
-            // Preserve BOTH the cleanup failure and the sink failure, as the class and assembly cleanup
-            // paths do: propagating the sink failure alone would erase the cleanup error it was carrying.
-            throw new AggregateException(
-                $"Failed to report test cleanup failure for '{testCase.Id.Value}'.", reportedFailure, ex);
-        }
+        await ReportFinalExceptionAsync(
+            testCase, sink, reportedFailure, testOutput.GetOutput(), currentContext.Artifacts).ConfigureAwait(false);
 
         if (teardownCancellation is not null)
         {
@@ -1287,7 +1288,7 @@ internal sealed class TestExecutionEngine
                     var end = LevelEnd(levels, level, index, before.Count, isBefore: true);
                     for (; index < end; index++)
                     {
-                        await before[index](instance, effectiveToken).ConfigureAwait(false);
+                        await ExceptionHelper.ObserveAsync(before[index](instance, effectiveToken)).ConfigureAwait(false);
                         budget.CheckSetupCancellation(timeoutCts, cancellationToken);
                     }
                 }
@@ -1297,14 +1298,14 @@ internal sealed class TestExecutionEngine
                 // TestMethod is guaranteed non-null because CheckSkipConditionsAsync validates it before execution
                 if (testCase.TestMethodWithArguments is not null)
                 {
-                    await testCase.TestMethodWithArguments(
+                    await ExceptionHelper.ObserveAsync(testCase.TestMethodWithArguments(
                         instance,
                         currentContext.Arguments ?? Array.Empty<object?>(),
-                        effectiveToken).ConfigureAwait(false);
+                        effectiveToken)).ConfigureAwait(false);
                 }
                 else
                 {
-                    await testCase.TestMethod!(instance, effectiveToken).ConfigureAwait(false);
+                    await ExceptionHelper.ObserveAsync(testCase.TestMethod!(instance, effectiveToken)).ConfigureAwait(false);
                 }
 
                 // A body can observe the timeout and return normally. Teardown uses the run token.
@@ -1328,7 +1329,7 @@ internal sealed class TestExecutionEngine
                 // Carried back rather than thrown from here, so the caller still reports whatever the
                 // unwind below fails with before it propagates the cancellation. Throwing here would
                 // leave those teardown failures with nowhere to go.
-                bodyCancellation = new OperationCanceledException(ex.Message, ex, cancellationToken);
+                bodyCancellation = new OperationCanceledException(Diagnostics.Message(ex), ex, cancellationToken);
                 result = AttemptResult.Reported;
             }
             catch (Exception ex) when (ex is OperationCanceledException or TestTimeoutException && !ExceptionHelper.IsCriticalFailure(ex) && budget.Expired(timeoutCts))
@@ -1412,15 +1413,15 @@ internal sealed class TestExecutionEngine
         {
             try
             {
-                await afterMethods[index](instance, cancellationToken).ConfigureAwait(false);
+                await ExceptionHelper.ObserveAsync(afterMethods[index](instance, cancellationToken)).ConfigureAwait(false);
             }
-            catch (OperationCanceledException ex) when (IsRunCancellation(ex, cancellationToken))
+            catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
             {
                 // A cancelled run aborting teardown is not a teardown failure, but the cancellation must
                 // still surface: remember it, finish the remaining hooks, then let the caller rethrow.
                 cancellation ??= ex;
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 // A non-run-cancellation exception (including an OCE carrying a different token) is a
                 // teardown failure, not run cancellation. Caught per hook so one failing hook does not
@@ -1564,7 +1565,7 @@ internal sealed class TestExecutionEngine
         return result.Outcome switch
         {
             AttemptOutcome.Passed => sink.ReportPassedAsync(testCase, testOutput.GetOutput(), artifacts),
-            AttemptOutcome.TimedOut => sink.ReportErrorAsync(testCase, result.Exception!, testOutput.GetOutput(), artifacts),
+            AttemptOutcome.TimedOut => ReportFinalExceptionAsync(testCase, sink, result.Exception!, testOutput.GetOutput(), artifacts),
             AttemptOutcome.Skipped => sink.ReportSkippedAsync(testCase.WithSkipReason(result.Exception!.Message), artifacts),
             _ => Task.CompletedTask
         };
@@ -1606,22 +1607,44 @@ internal sealed class TestExecutionEngine
     /// <remarks>
     /// Callers must ensure the exception is non-null before calling this method.
     /// </remarks>
-    private static Task ReportFinalExceptionAsync(
+    internal static async Task ReportFinalExceptionAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
         Exception exception,
-        string? output,
-        IReadOnlyList<Artifact>? artifacts = null)
+        string? output = null,
+        IReadOnlyList<Artifact>? artifacts = null,
+        bool forceError = false)
     {
-        return exception is AssertionFailedException assertionEx
-            ? sink.ReportFailedAsync(testCase, assertionEx, output, artifacts)
-            : sink.ReportErrorAsync(testCase, exception, output, artifacts);
+        try
+        {
+            var report = !forceError && exception is AssertionFailedException assertion
+                ? sink.ReportFailedAsync(testCase, assertion, output, artifacts)
+                : sink.ReportErrorAsync(testCase, exception, output, artifacts);
+            await report.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            throw new AggregateException(
+                $"Failed to report the failure of '{testCase.Id.Value}'.", exception, ex);
+        }
     }
 
     /// <summary>
     /// Disposes a test instance if it implements IDisposable or IAsyncDisposable.
     /// </summary>
     private static ValueTask DisposeInstanceAsync(object instance) => DisposeHelper.DisposeAsync(instance);
+
+    private static void CaptureCritical(ref ExceptionDispatchInfo? primary, Exception failure)
+    {
+        if (primary is null)
+        {
+            primary = ExceptionDispatchInfo.Capture(failure);
+        }
+        else
+        {
+            Diagnostics.SafeWriteError("An additional critical failure occurred during test cleanup", failure);
+        }
+    }
 
     /// <summary>
     /// Result of checking skip conditions before test execution.
@@ -1747,7 +1770,7 @@ internal sealed class TestExecutionEngine
                         for (; index < end; index++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            await before[index](context.Instance, cancellationToken).ConfigureAwait(false);
+                            await ExceptionHelper.ObserveAsync(before[index](context.Instance, cancellationToken)).ConfigureAwait(false);
                             cancellationToken.ThrowIfCancellationRequested();
                         }
                     }
@@ -1805,7 +1828,7 @@ internal sealed class TestExecutionEngine
         foreach (var kvp in _classContexts)
         {
             var context = kvp.Value;
-            if (context.Instance is null)
+            if (context.Instance is null && Volatile.Read(ref context.EnteredLevels) == 0)
             {
                 context.SetupLock.Dispose();
                 continue;
@@ -1815,28 +1838,36 @@ internal sealed class TestExecutionEngine
             // never ran the derived one, so the derived teardown has nothing to tear down and would be
             // running against a half-built fixture. Catches per hook live in the shared unwind, so a
             // hook observing cancellation (or failing) does not skip the remaining AfterClass hooks.
-            var (unwindFailures, unwindCancellation) = await UnwindLevelsAsync(
+            ExceptionDispatchInfo? critical = null;
+            try
+            {
+                var (unwindFailures, unwindCancellation) = await UnwindLevelsAsync(
                 context.Lifecycle.AfterClassMethods,
                 EffectiveLevels(
                     context.Lifecycle.ClassLevels,
                     context.Lifecycle.BeforeClassMethods.Count,
                     context.Lifecycle.AfterClassMethods.Count),
-                context.Instance,
+                context.Instance!,
                 Volatile.Read(ref context.EnteredLevels),
                 cancellationToken).ConfigureAwait(false);
 
-            cancellation ??= unwindCancellation;
-            var teardownErrors = unwindFailures ?? new List<Exception>();
+                cancellation ??= unwindCancellation;
+                var teardownErrors = unwindFailures ?? new List<Exception>();
 
-            if (teardownErrors.Count > 0)
+                if (teardownErrors.Count > 0)
+                {
+                    // Aggregate all hook failures for one class into a single node so multiple failures do
+                    // not collide on the same "[ClassTeardown]" identity.
+                    reports.Add((
+                        CreateClassScopeTest(context.RepresentativeTest, "ClassTeardown"),
+                        teardownErrors.Count == 1
+                            ? teardownErrors[0]
+                            : new AggregateException("One or more class teardown methods failed.", teardownErrors)));
+                }
+            }
+            catch (Exception ex) when (ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Aggregate all hook failures for one class into a single node so multiple failures do
-                // not collide on the same "[ClassTeardown]" identity.
-                reports.Add((
-                    CreateClassScopeTest(context.RepresentativeTest, "ClassTeardown"),
-                    teardownErrors.Count == 1
-                        ? teardownErrors[0]
-                        : new AggregateException("One or more class teardown methods failed.", teardownErrors)));
+                critical = ExceptionDispatchInfo.Capture(ex);
             }
 
             try
@@ -1844,20 +1875,23 @@ internal sealed class TestExecutionEngine
                 // Dispose instance regardless of any AfterClass failure above.
                 await DisposeHelper.DisposeAsync(context.Instance).ConfigureAwait(false);
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 // Disposal is not passed the run token, so an OCE from a disposer is its own cancellation,
                 // not run cancellation; treat every non-critical disposal failure as a cleanup failure.
                 reports.Add((CreateClassScopeTest(context.RepresentativeTest, "ClassDispose"), ex));
             }
+            catch (Exception ex) when (critical is not null)
+            {
+                Diagnostics.SafeWriteError("Class disposal failed during critical teardown", ex);
+            }
             finally
             {
-                // Dispose semaphore
                 context.SetupLock.Dispose();
             }
-        }
 
-        _classContexts.Clear();
+            critical?.Throw();
+        }
 
         // _assemblySetupLock is deliberately NOT disposed here. Its lifetime is the engine's, not a
         // single run's: NextUnitFramework holds one engine in a readonly field and reuses it for every
@@ -1876,7 +1910,7 @@ internal sealed class TestExecutionEngine
             {
                 await sink.ReportErrorAsync(test, error).ConfigureAwait(false);
             }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 Diagnostics.SafeWriteError($"[NextUnit] Failed to report class cleanup error for '{test.Id.Value}'", ex);
 

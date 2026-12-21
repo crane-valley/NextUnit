@@ -142,7 +142,7 @@ internal sealed class NextUnitFramework :
         {
             var failure = RunCancellationClassifier.ToFailure(ex,
                 "Test discovery threw OperationCanceledException that does not represent run cancellation.");
-            _discoveryError = $"Test discovery failed: {failure}";
+            _discoveryError = $"Test discovery failed: {Diagnostics.Describe(failure)}";
             return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
         }
 
@@ -670,7 +670,7 @@ internal sealed class NextUnitFramework :
                 }
                 else
                 {
-                    await sink.ReportErrorAsync(test, failure).ConfigureAwait(false);
+                    await TestExecutionEngine.ReportFinalExceptionAsync(test, sink, failure, forceError: true).ConfigureAwait(false);
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -726,10 +726,10 @@ internal sealed class NextUnitFramework :
             PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, output, artifacts);
 
         public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, new FailedTestNodeStateProperty(ex, ex.Message), output, artifacts);
+            PublishStateAsync(test, new FailedTestNodeStateProperty(Diagnostics.ForReporting(ex), ex.Message), output, artifacts);
 
         public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            PublishStateAsync(test, new ErrorTestNodeStateProperty(ex), output, artifacts);
+            PublishStateAsync(test, new ErrorTestNodeStateProperty(Diagnostics.ForReporting(ex)), output, artifacts);
 
         public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) =>
             PublishStateAsync(

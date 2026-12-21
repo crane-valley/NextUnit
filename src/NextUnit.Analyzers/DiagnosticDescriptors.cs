@@ -9,6 +9,14 @@ internal static class DiagnosticDescriptors
 {
     private const string Category = "NextUnit";
 
+    public static readonly DiagnosticDescriptor UnobservedAssertionTask = new(
+        id: "NU0024",
+        title: "Assertion delegate leaves an asynchronous operation unobserved",
+        messageFormat: "Assert.{0} leaves a task unobserved. Await each operation inside an asynchronous assertion.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor InvalidRepeatCount = new(
         id: "NU0023",
         title: "Invalid repeat count",

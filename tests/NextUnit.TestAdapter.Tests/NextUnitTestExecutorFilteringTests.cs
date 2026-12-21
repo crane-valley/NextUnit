@@ -360,6 +360,41 @@ namespace NextUnit.TestAdapter.Tests
         }
 
         [Fact]
+        public void MissingSelectedRegistryIsAnError()
+        {
+            foreach (var path in new[] { Source + ".missing", typeof(NextUnit.Assert).Assembly.Location })
+            {
+                var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+                var selected = new TestCase("Missing", new Uri(NextUnitTestExecutor.ExecutorUri), path);
+                new NextUnitTestExecutor().RunTests(new[] { selected }, null, handle);
+                var recorded = (InvestigationFrameworkHandle)handle;
+                Xunit.Assert.Contains(recorded.Messages, item => item.Level == TestMessageLevel.Error && item.Message.Contains(path));
+                Assert.Equal(VsOutcome.Failed, Assert.Single(recorded.Results).Outcome);
+            }
+        }
+
+        [Fact]
+        public void FailuresKeepInnerDetailsAndDoNotStopLaterResults()
+        {
+            Generated.GeneratedTestRegistry.ResetOutcomeCases(Source, new BrokenMessage());
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
+            var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
+            Assert.Equal(4, results.Count);
+            Assert.Contains(nameof(BrokenMessage), results["Investigation.Error"].ErrorMessage);
+            Assert.Contains("inner detail", results["Investigation.Assertion"].ErrorStackTrace);
+        }
+
+        private sealed class BrokenMessage : Exception
+        {
+            public BrokenMessage() { }
+            public BrokenMessage(string message) : base(message) { }
+            public BrokenMessage(string message, Exception innerException) : base(message, innerException) { }
+
+            public override string Message => throw new FormatException();
+        }
+
+        [Fact]
         public void RunTests_ReportsFailuresSkipsOutputAndAttachments()
         {
             Generated.GeneratedTestRegistry.ResetOutcomeCases(Source);
@@ -614,13 +649,13 @@ namespace NextUnit.Generated
             }];
         }
 
-        public static void ResetOutcomeCases(string path)
+        public static void ResetOutcomeCases(string path, Exception? error = null)
         {
             Clear();
             TestCases =
             [
-                CreateCase("Assertion", () => NextUnit.Assert.Fail("assertion failed")),
-                CreateCase("Error", () => throw new InvalidOperationException("unexpected error")),
+                CreateCase("Assertion", () => throw new AssertionFailedException("assertion failed", new Exception("inner detail"))),
+                CreateCase("Error", () => throw error ?? new InvalidOperationException("unexpected error")),
                 CreateCase("Skip", () => throw new InvalidOperationException("Skipped body ran"), "disabled"),
                 CreateCase("Output", () =>
                 {

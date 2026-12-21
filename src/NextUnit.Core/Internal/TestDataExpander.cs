@@ -145,31 +145,53 @@ internal static class TestDataExpander
                 .ConfigureAwait(false);
         }
 
-        var cases = new List<TestCaseDescriptor>();
-        var index = 0;
-        foreach (var row in ReadRows(ResolveSyncRows(descriptor), cancellationToken))
-        {
-            projector.ProjectInto(cases, row, index++);
-        }
-        return cases;
+        return ExpandRows(projector, ResolveSyncRows(descriptor), cancellationToken).ToList();
     }
 
-    // Check before moving too, as the next row can start expensive user code.
-    internal static IEnumerable<object?> ReadRows(IEnumerable source, CancellationToken cancellationToken)
+    internal static IEnumerable<object?> ReadRows(IEnumerable source, CancellationToken cancellationToken) =>
+        ReadRows(source, cancellationToken, static row => row);
+
+    // Keep projection inside the guard so a failed Dispose cannot replace a row conversion error.
+    internal static IEnumerable<T> ReadRows<T>(
+        IEnumerable source, CancellationToken cancellationToken, Func<object?, T> project)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var iterator = source.GetEnumerator();
-        using var cleanup = iterator as IDisposable;
-        while (true)
+        Exception? failure = null;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var hasRow = iterator.MoveNext();
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!hasRow)
+            while (true)
             {
-                yield break;
+                T row;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var hasRow = iterator.MoveNext();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!hasRow)
+                    {
+                        break;
+                    }
+                    row = project(iterator.Current);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                    throw;
+                }
+                yield return row;
             }
-            yield return iterator.Current;
+        }
+        finally
+        {
+            try
+            {
+                (iterator as IDisposable)?.Dispose();
+            }
+            catch (Exception ex) when (failure is not null)
+            {
+                HandleDisposalFailure(failure, ex, cancellationToken);
+            }
         }
     }
 
@@ -224,7 +246,7 @@ internal static class TestDataExpander
             yield break;
         }
 
-        foreach (var testCase in ExpandRows(descriptor, ResolveSyncRows(descriptor), cancellationToken))
+        foreach (var testCase in ExpandRows(new RowProjector(descriptor, cancellationToken), ResolveSyncRows(descriptor), cancellationToken))
         {
             yield return testCase;
         }
@@ -254,22 +276,23 @@ internal static class TestDataExpander
         return $"{descriptor.BaseId}:{dataSourceType.FullName}.{descriptor.DataSourceName}";
     }
 
-    private static IEnumerable<TestCaseDescriptor> ExpandRows(TestDataDescriptor descriptor, IEnumerable data, CancellationToken cancellationToken)
+    private static IEnumerable<TestCaseDescriptor> ExpandRows(RowProjector projector, IEnumerable data, CancellationToken cancellationToken)
     {
-        var projector = new RowProjector(descriptor, cancellationToken);
-
         // One buffer reused across rows rather than a collection per row: [Repeat] makes a single row
         // expand into several test cases, and this path stays lazy, so a caller that stops early
         // still stops the source.
         var rowTestCases = new List<TestCaseDescriptor>();
 
         var index = 0;
-        foreach (var row in ReadRows(data, cancellationToken))
+        List<TestCaseDescriptor> Project(object? row)
         {
             rowTestCases.Clear();
             projector.ProjectInto(rowTestCases, row, index);
-
-            foreach (var testCase in rowTestCases)
+            return rowTestCases;
+        }
+        foreach (var cases in ReadRows(data, cancellationToken, Project))
+        {
+            foreach (var testCase in cases)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return testCase;
@@ -521,8 +544,10 @@ internal static class TestDataExpander
     private static IEnumerable ResolveSyncRows(TestDataDescriptor descriptor)
     {
         var dataSourceType = descriptor.DataSourceType ?? descriptor.TestClass;
-        var data = descriptor.DataSourceProvider?.Invoke() as IEnumerable ??
-            GetTestData(dataSourceType, descriptor.DataSourceName);
+        var data = descriptor.DataSourceProvider is { } provider
+            ? provider() as IEnumerable ?? throw new InvalidOperationException(
+                $"Test data source '{descriptor.DataSourceName}' on '{dataSourceType.FullName}' returned null or a non-enumerable value.")
+            : GetTestData(dataSourceType, descriptor.DataSourceName);
 
         if (data is null)
         {

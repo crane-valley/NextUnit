@@ -7,6 +7,36 @@ namespace NextUnit.Analyzers.Tests;
 public sealed class AttributeEdgeCaseTests
 {
     [Fact]
+    public async Task AssertionTask_RejectsDiscardedAndNestedTasksAsync()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            using NextUnit;
+            public class T
+            {
+                public static Task<Task> Nested() => Task.FromResult(Task.CompletedTask);
+                public async Task Check()
+                {
+                    Assert.DoesNotThrow({|#0:() => Task.Delay(1)|});
+                    Assert.Throws<Exception>({|#1:async () => await Task.Delay(1)|});
+                    await Assert.DoesNotThrowAsync({|#2:() => Nested()|});
+                    await Assert.ThrowsAsync<Exception>({|#3:Nested|});
+                    Assert.DoesNotThrow(() => Console.WriteLine(1));
+                    await Assert.DoesNotThrowAsync(() => Task.FromResult(1));
+                    await Assert.DoesNotThrowAsync(async () => await Task.Delay(1));
+                    await Assert.DoesNotThrowAsync(async () => { await Task.WhenAny(Task.CompletedTask); });
+                }
+            }
+            """;
+        await CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.VerifyAnalyzerAsync(source,
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(0).WithArguments("DoesNotThrow"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(1).WithArguments("Throws"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(2).WithArguments("DoesNotThrowAsync"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(3).WithArguments("ThrowsAsync"));
+    }
+
+    [Fact]
     public async Task AssemblyTimeout_RejectsInvalidValuesAsync()
     {
         const string source = """

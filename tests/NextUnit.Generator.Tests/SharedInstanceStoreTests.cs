@@ -138,15 +138,13 @@ public sealed class SharedInstanceStoreTests
     }
 
     [Fact]
-    public async Task DisposeAllAsync_LeavesAnUnsharedInstanceAloneAsync()
+    public async Task DisposeAllAsync_ReleasesAnUnsharedInstanceAsync()
     {
         ExpandClassDataSource(typeof(RecordingSource<UnsharedDisposalScope>), SharedType.None, typeof(FirstTestClass));
 
         await SharedInstanceStore.Standalone.DisposeAllAsync();
 
-        // SharedType.None never enters the store: the instance belongs to the single expansion that
-        // asked for it, and disposing it here would be disposing something the store never owned.
-        Assert.Equal(new[] { "created" }, Entries<UnsharedDisposalScope>());
+        Assert.Equal(new[] { "created", "disposed" }, Entries<UnsharedDisposalScope>());
     }
 
     [Fact]

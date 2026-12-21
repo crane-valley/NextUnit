@@ -29,10 +29,7 @@ public static class DataSourceAdapter
     /// member returned <see langword="null"/>.
     /// </returns>
     /// <remarks>
-    /// A null source returns null instead of throwing, because the expander already has an answer
-    /// for a provider that yields no collection: it reads the member by reflection and reports it as
-    /// missing, naming the member and its type. Throwing here would replace that with a complaint
-    /// about a parameter of a method the user never called.
+    /// Preserve null so the expander can name the failing source without invoking it again.
     /// </remarks>
     public static IEnumerable<object?>? FromEnumerable<TRow>(IEnumerable<TRow>? source) =>
         source is null ? null : Enumerate(source);
@@ -41,10 +38,7 @@ public static class DataSourceAdapter
     /// Yields the rows of a non-null source.
     /// </summary>
     /// <remarks>
-    /// Split from the null check because an iterator body does not run until it is enumerated, and
-    /// the expander chooses between the provider's result and its reflection fallback before
-    /// enumerating anything. Keeping the check outside the iterator is what lets a null reach that
-    /// decision as a null.
+    /// Splitting the iterator out lets FromEnumerable return null before enumeration begins.
     /// </remarks>
     private static IEnumerable<object?> Enumerate<TRow>(IEnumerable<TRow> source)
     {

@@ -183,7 +183,7 @@ internal sealed class SessionLifecycleRunner
                 ex,
                 "A session setup method threw OperationCanceledException that does not represent run cancellation.");
 
-            return $"Session setup failed: {failure}";
+            return $"Session setup failed: {Diagnostics.Describe(failure)}";
         }
     }
 
@@ -274,8 +274,8 @@ internal sealed class SessionLifecycleRunner
         // A hook failure outranks cancellation as the reported outcome: adapters swallow cancellation,
         // so rethrowing it instead of reporting would lose the failure it coexists with.
         return cancellation is null
-            ? $"Session teardown failed: {error}"
-            : $"The test run was cancelled and session teardown failed: {error}";
+            ? $"Session teardown failed: {Diagnostics.Describe(error)}"
+            : $"The test run was cancelled and session teardown failed: {Diagnostics.Describe(error)}";
 
         // Every step of teardown is classified the same way, so the classification lives here once
         // rather than beside each step: cancellation carrying the run token is held for the caller,
@@ -284,7 +284,7 @@ internal sealed class SessionLifecycleRunner
         {
             try
             {
-                await operation().ConfigureAwait(false);
+                await ExceptionHelper.ObserveAsync(operation()).ConfigureAwait(false);
             }
             // The critical test is repeated on both cancellation filters rather than left to the last
             // catch: cancellation is classified first, so an OperationCanceledException that carries a
@@ -402,7 +402,7 @@ internal sealed class SessionLifecycleRunner
             foreach (var beforeMethod in _beforeMethods)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await beforeMethod(null!, cancellationToken).ConfigureAwait(false);
+                await ExceptionHelper.ObserveAsync(beforeMethod(null!, cancellationToken)).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
             }
         }

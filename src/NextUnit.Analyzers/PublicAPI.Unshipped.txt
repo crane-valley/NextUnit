@@ -1,5 +1,9 @@
 #nullable enable
 NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer
+NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer
 NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.RepeatCountAnalyzer() -> void
+NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.AssertionTaskAnalyzer() -> void
 override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.RepeatCountAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override NextUnit.Analyzers.Analyzers.AssertionTaskAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>

@@ -51,17 +51,12 @@ internal static class DisplayNameBuilder
                     Arguments = arguments,
                     ArgumentSetIndex = argumentSetIndex
                 };
-                return formatter.Format(context);
+                return formatter.Format(context) ?? throw new InvalidOperationException("Formatter returned null.");
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                ReportFormatterFailure(formatterType, ex.Message);
-                // Fall through to next priority
-            }
-            catch (TargetInvocationException ex)
-            {
-                ReportFormatterFailure(formatterType, ex.InnerException?.Message ?? ex.Message);
-                // Fall through to next priority
+                ReportFormatterFailure(formatterType, Diagnostics.Message(
+                    ex is TargetInvocationException { InnerException: { } inner } ? inner : ex));
             }
         }
 
@@ -151,23 +146,32 @@ internal static class DisplayNameBuilder
     /// </summary>
     /// <param name="arg">The argument to format.</param>
     /// <returns>The formatted string representation.</returns>
-    public static string FormatArgument(object? arg)
+    public static string FormatArgument(object? arg) => FormatArgument(arg, null);
+
+    private static string FormatArgument(object? arg, HashSet<object>? path)
     {
-        return arg switch
+        try
         {
-            null => "null",
-            string s => $"\"{s}\"",
-            char c => $"'{c}'",
-            bool b => FormatBoolean(b),
-            IEnumerable enumerable when arg is not string => FormatEnumerable(enumerable),
-            // Data-source rows are formatted on whichever machine runs them, so anything culture
-            // sensitive - a double, a decimal, a DateTime - would otherwise report a different name
-            // per runner. The invariant culture keeps the reported name a property of the test.
-            // The interface annotates ToString as non-null, but user implementations can
-            // still return null; fall back to "null" like the general-object arm below.
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? "null",
-            _ => arg.ToString() ?? "null"
-        };
+            return arg switch
+            {
+                null => "null",
+                string s => $"\"{s}\"",
+                char c => $"'{c}'",
+                bool b => FormatBoolean(b),
+                IEnumerable enumerable when arg is not string => FormatEnumerable(enumerable, path ?? new(ReferenceEqualityComparer.Instance)),
+                // Data-source rows are formatted on whichever machine runs them, so anything culture
+                // sensitive - a double, a decimal, a DateTime - would otherwise report a different name
+                // per runner. The invariant culture keeps the reported name a property of the test.
+                // The interface annotates ToString as non-null, but user implementations can
+                // still return null; fall back to "null" like the general-object arm below.
+                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? "null",
+                _ => arg.ToString() ?? "null"
+            };
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return "<error>";
+        }
     }
 
     /// <summary>
@@ -205,19 +209,30 @@ internal static class DisplayNameBuilder
         return _formatterCache.GetOrAdd(formatterType, formatter);
     }
 
-    private static string FormatEnumerable(IEnumerable enumerable)
+    private static string FormatEnumerable(IEnumerable enumerable, HashSet<object> path)
     {
-        var items = enumerable.Cast<object?>().Take(4).ToList();
-
-        // Use at most three items from the already materialized list
-        var displayCount = Math.Min(3, items.Count);
-        var formatted = string.Join(", ", items.GetRange(0, displayCount).Select(FormatArgument));
-
-        if (items.Count > 3)
+        if (path.Count >= 12 || !path.Add(enumerable))
         {
-            formatted += ", ...";
+            return "...";
         }
+        try
+        {
+            var items = enumerable.Cast<object?>().Take(4).ToList();
 
-        return $"[{formatted}]";
+            // Use at most three items from the already materialized list
+            var displayCount = Math.Min(3, items.Count);
+            var formatted = string.Join(", ", items.GetRange(0, displayCount).Select(item => FormatArgument(item, path)));
+
+            if (items.Count > 3)
+            {
+                formatted += ", ...";
+            }
+
+            return $"[{formatted}]";
+        }
+        finally
+        {
+            path.Remove(enumerable);
+        }
     }
 }
