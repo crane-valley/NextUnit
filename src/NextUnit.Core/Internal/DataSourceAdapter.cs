@@ -1,3 +1,5 @@
+using System.Collections;
+
 namespace NextUnit.Internal;
 
 /// <summary>
@@ -32,22 +34,28 @@ public static class DataSourceAdapter
     /// Preserve null so the expander can name the failing source without invoking it again.
     /// </remarks>
     public static IEnumerable<object?>? FromEnumerable<TRow>(IEnumerable<TRow>? source) =>
-        source is null ? null : Enumerate(source);
+        source is null ? null : new TypedRows<TRow>(source);
 
-    /// <summary>
-    /// Yields the rows of a non-null source.
-    /// </summary>
-    /// <remarks>
-    /// Splitting the iterator out lets FromEnumerable return null before enumeration begins.
-    /// </remarks>
-    private static IEnumerable<object?> Enumerate<TRow>(IEnumerable<TRow> source)
+    // Forward MoveNext and Dispose separately. A foreach iterator would replace a read failure
+    // with a disposal failure before the expander could record both.
+    private sealed class TypedRows<TRow>(IEnumerable<TRow> source) : IEnumerable<object?>
     {
-        // The parameter's static type is what selects the arm: this loop compiles to a call on
-        // IEnumerable<TRow>.GetEnumerator through the interface map, where reading the same value as
-        // a non-generic IEnumerable dispatches to whatever the source type mapped that to.
-        foreach (var row in source)
-        {
-            yield return row;
-        }
+        public IEnumerator<object?> GetEnumerator() => new TypedEnumerator<TRow>(
+            source.GetEnumerator() ?? throw new InvalidOperationException("The data source returned a null enumerator."));
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    internal interface ITypedEnumerator
+    {
+        public IEnumerator Inner { get; }
+    }
+
+    private sealed class TypedEnumerator<TRow>(IEnumerator<TRow> iterator) : IEnumerator<object?>, ITypedEnumerator
+    {
+        public IEnumerator Inner => iterator;
+        public object? Current => iterator.Current;
+        public bool MoveNext() => iterator.MoveNext();
+        public void Reset() => throw new NotSupportedException();
+        public void Dispose() => iterator.Dispose();
     }
 }

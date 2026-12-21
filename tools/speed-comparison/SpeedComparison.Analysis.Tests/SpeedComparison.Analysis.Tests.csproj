@@ -23,6 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="../../../benchmarks/Shared/BenchmarkProcess.cs" Link="Shared/%(Filename)%(Extension)" />
         <Compile Include="../../../benchmarks/Shared/TestRunSummary.cs" Link="Shared/%(Filename)%(Extension)" />
     </ItemGroup>
 

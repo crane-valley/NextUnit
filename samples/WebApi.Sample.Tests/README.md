@@ -35,7 +35,7 @@ public class WeatherApiTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecast_ReturnsOkAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast");
+        using var response = await Client.GetAsync("/weatherforecast");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

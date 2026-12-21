@@ -29,7 +29,7 @@ namespace NextUnit.AspNetCore;
 ///     [Test]
 ///     public async Task GetWeather_ReturnsOk()
 ///     {
-///         var response = await Client.GetAsync("/weatherforecast");
+///         using var response = await Client.GetAsync("/weatherforecast");
 ///         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 ///     }
 /// }
@@ -43,53 +43,49 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     private HttpClient? _client;
     private TaskCompletionSource? _disposal;
     private bool _resourcesReleased;
-    private readonly object _initializationLock = new();
+    private bool _disposingFromCreation;
+    private readonly object _creationLock = new();
+    private readonly object _resourceLock = new();
 
     /// <summary>
     /// Gets the <see cref="TestWebApplicationFactory{TEntryPoint}"/> used by this test class.
     /// The factory is lazily initialized on first access.
     /// </summary>
-    protected TestWebApplicationFactory<TEntryPoint> Factory
-    {
-        get
-        {
-            if (Volatile.Read(ref _factory) is { } existing)
-            {
-                return existing;
-            }
-            lock (_initializationLock)
-            {
-                ObjectDisposedException.ThrowIf(_resourcesReleased, this);
-                if (_factory is null)
-                {
-                    Volatile.Write(ref _factory, CreateFactory());
-                }
-                return _factory;
-            }
-        }
-    }
+    protected TestWebApplicationFactory<TEntryPoint> Factory =>
+        Volatile.Read(ref _factory) ?? Initialize(ref _factory, CreateFactory);
 
     /// <summary>
     /// Gets the <see cref="HttpClient"/> configured for this test.
     /// A new client is created on first access. To get a fresh client, call <see cref="CreateClient"/>.
     /// </summary>
-    protected HttpClient Client
+    protected HttpClient Client => Volatile.Read(ref _client) ?? Initialize(ref _client, CreateClient);
+
+    private T Initialize<T>(ref T? slot, Func<T> create) where T : class, IDisposable
     {
-        get
+        lock (_creationLock)
         {
-            if (Volatile.Read(ref _client) is { } existing)
-            {
-                return existing;
-            }
-            lock (_initializationLock)
+            lock (_resourceLock)
             {
                 ObjectDisposedException.ThrowIf(_resourcesReleased, this);
-                if (_client is null)
+                if (slot is not null)
                 {
-                    Volatile.Write(ref _client, CreateClient());
+                    return slot;
                 }
-                return _client;
             }
+
+            // An override can synchronously dispose this fixture on a different scheduler.
+            // Leave the resource lock free until we can publish or discard what it created.
+            var created = create();
+            lock (_resourceLock)
+            {
+                if (!_resourcesReleased)
+                {
+                    Volatile.Write(ref slot, created);
+                    return created;
+                }
+            }
+            created.Dispose();
+            throw new ObjectDisposedException(GetType().FullName);
         }
     }
 
@@ -194,29 +190,29 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     /// <inheritdoc />
     public void Dispose()
     {
-        if (SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default)
-        {
-            Task.Run(() => DisposeAsync().AsTask()).GetAwaiter().GetResult();
-            return;
-        }
-        DisposeAsync().AsTask().GetAwaiter().GetResult();
+        var offload = SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default;
+        BeginDisposal(offload).GetAwaiter().GetResult();
     }
 
     /// <inheritdoc/>
-    public ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => new(BeginDisposal(offload: false));
+
+    private Task BeginDisposal(bool offload)
     {
         TaskCompletionSource completion;
-        lock (_initializationLock)
+        var fromCreation = Monitor.IsEntered(_creationLock);
+        lock (_creationLock)
         {
             if (_disposal is not null)
             {
-                return new ValueTask(_disposal.Task);
+                return _disposal.Task;
             }
+            _disposingFromCreation = fromCreation;
             completion = _disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        _ = FinishDisposalAsync(completion);
-        return new ValueTask(completion.Task);
+        _ = offload ? Task.Run(() => FinishDisposalAsync(completion)) : FinishDisposalAsync(completion);
+        return completion.Task;
     }
 
     private async Task FinishDisposalAsync(TaskCompletionSource completion)
@@ -260,13 +256,18 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         TestWebApplicationFactory<TEntryPoint>? factory;
         HttpClient? client;
-        lock (_initializationLock)
+        // A concurrent creator may still be using the factory. Only disposal requested
+        // by that creator itself can bypass the wait, including when Dispose offloads it.
+        if (_disposingFromCreation)
         {
-            _resourcesReleased = true;
-            factory = _factory;
-            client = _client;
-            Volatile.Write(ref _factory, null);
-            Volatile.Write(ref _client, null);
+            (factory, client) = DetachResources();
+        }
+        else
+        {
+            lock (_creationLock)
+            {
+                (factory, client) = DetachResources();
+            }
         }
         if (factory is not null)
         {
@@ -288,5 +289,17 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
             }
         }
         client?.Dispose();
+    }
+
+    private (TestWebApplicationFactory<TEntryPoint>?, HttpClient?) DetachResources()
+    {
+        lock (_resourceLock)
+        {
+            _resourcesReleased = true;
+            var resources = (_factory, _client);
+            Volatile.Write(ref _factory, null);
+            Volatile.Write(ref _client, null);
+            return resources;
+        }
     }
 }

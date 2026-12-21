@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using NextUnit.Shared;
 
 namespace NextUnit.Internal;
@@ -53,15 +55,37 @@ public interface IGeneratedTestRegistry
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedTestRegistryStore
 {
-    private static IGeneratedTestRegistry? _current;
+    private static readonly ConditionalWeakTable<Assembly, IGeneratedTestRegistry> _collectible = new();
+    private static object? _current;
 
     /// <summary>Gets the registry generated for the current test application.</summary>
-    public static IGeneratedTestRegistry? Current => Volatile.Read(ref _current);
+    public static IGeneratedTestRegistry? Current
+    {
+        get
+        {
+            var current = Volatile.Read(ref _current);
+            if (current is WeakReference<Assembly> weak)
+            {
+                return weak.TryGetTarget(out var assembly) && _collectible.TryGetValue(assembly, out var registry)
+                    ? registry : null;
+            }
+            return (IGeneratedTestRegistry?)current;
+        }
+    }
 
     /// <summary>Registers the metadata generated for the current test application.</summary>
     public static void Register(IGeneratedTestRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
+        var assembly = registry.GetType().Assembly;
+        if (assembly.IsCollectible)
+        {
+            // Keep the provider alive with its assembly. A weak reference to just the provider
+            // could disappear between the module initializer and discovery.
+            _collectible.AddOrUpdate(assembly, registry);
+            Volatile.Write(ref _current, new WeakReference<Assembly>(assembly));
+            return;
+        }
         Volatile.Write(ref _current, registry);
     }
 }

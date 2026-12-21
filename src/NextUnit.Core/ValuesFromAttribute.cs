@@ -59,8 +59,9 @@ public sealed class ValuesFromAttribute<T> : Attribute
     /// <para>Default is <see cref="SharedType.None"/> (new instance per parameter).</para>
     /// <para>
     /// A scope other than <see cref="SharedType.None"/> shares one instance with
-    /// <see cref="ClassDataSourceAttribute{T}"/> as well, and the instance is disposed at the end of
-    /// the session; see <see cref="SharedType"/>.
+    /// <see cref="ClassDataSourceAttribute{T}"/> as well. The framework disposes even non-shared
+    /// sources at session end (under VSTest, after each discovery or run). Leave any resources
+    /// borrowed by rows for their source to dispose. See <see cref="SharedType"/>.
     /// </para>
     /// <para>Use higher scopes to share expensive data sources:</para>
     /// <list type="bullet">

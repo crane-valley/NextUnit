@@ -23,6 +23,16 @@ Round-robin mode is the source of the table in `docs/PERFORMANCE.md`. It:
 
 The round count must be a positive multiple of seven. The default is 21.
 
+### Process deadlines
+
+The sample benchmark and the comparison runners allow 900 seconds per build or publish and
+120 seconds per test process. Set `NEXTUNIT_BENCHMARK_BUILD_TIMEOUT_SECONDS` and
+`NEXTUNIT_BENCHMARK_RUN_TIMEOUT_SECONDS` to override the respective limits. Both accept a whole
+number of seconds from 1 to 86400. The deadline includes reading redirected output. On timeout
+the runner tries to terminate the live child and its descendants and reports the last 1024
+characters from each stream. A detached descendant cannot be stopped through a parent that
+has already exited. A pipe it keeps open still counts against the deadline.
+
 ## Regression detection
 
 CI compares each round-robin run against a rolling history of earlier runs and fails the scheduled run only

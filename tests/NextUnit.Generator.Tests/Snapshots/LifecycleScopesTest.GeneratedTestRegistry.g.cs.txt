@@ -29,6 +29,7 @@ internal static class GeneratedTestRegistry
                 TestMethod = static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).SimpleTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
                 Lifecycle = new global::NextUnit.Internal.LifecycleInfo
                 {
+                    ClassInstanceFactory = static (output, context) => null!,
                     BeforeTestMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
                     {
                         static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).BeforeTest(); return global::System.Threading.Tasks.Task.CompletedTask; },

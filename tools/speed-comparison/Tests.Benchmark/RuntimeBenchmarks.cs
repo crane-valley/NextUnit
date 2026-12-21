@@ -207,15 +207,10 @@ public class RuntimeBenchmarks : BenchmarkBase
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process = System.Diagnostics.Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Failed to start dotnet.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-
-        await process.WaitForExitAsync();
-        Console.Write(await standardOutput);
-        Console.Error.Write(await standardError);
-        return process.ExitCode;
+        var (exitCode, output, error, _) = await BenchmarkProcess.RunAsync(startInfo, BenchmarkProcess.BuildTimeout);
+        Console.Write(output);
+        Console.Error.Write(error);
+        return exitCode;
     }
 
     private static async Task RunTestProcessAsync(string executablePath)
@@ -231,18 +226,11 @@ public class RuntimeBenchmarks : BenchmarkBase
         startInfo.ArgumentList.Add("--no-ansi");
         TestRunSummary.Configure(startInfo);
 
-        using var process = System.Diagnostics.Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"Failed to start {executablePath}.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-
-        await process.WaitForExitAsync();
-        var output = await standardOutput;
-        var error = await standardError;
-        if (process.ExitCode != 0)
+        var (exitCode, output, error, _) = await BenchmarkProcess.RunAsync(startInfo, BenchmarkProcess.RunTimeout);
+        if (exitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Test process exited with code {process.ExitCode}: {executablePath}{Environment.NewLine}{output}{error}");
+                $"Test process exited with code {exitCode}: {executablePath}{Environment.NewLine}{output}{error}");
         }
 
         TestRunSummary.Verify(output, 127);

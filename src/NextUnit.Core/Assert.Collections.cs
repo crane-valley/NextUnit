@@ -224,14 +224,7 @@ public static partial class Assert
     /// <exception cref="AssertionFailedException">Thrown when the collection is not empty.</exception>
     public static void Empty(IEnumerable collection, string? message = null)
     {
-        ArgumentNullException.ThrowIfNull(collection);
-
-        var enumerator = collection.GetEnumerator();
-        if (enumerator.MoveNext())
-        {
-            throw new AssertionFailedException(
-                message ?? "Collection is not empty. Expected empty collection.");
-        }
+        CheckEmptiness(collection, expectEmpty: true, message);
     }
 
     /// <summary>
@@ -242,13 +235,39 @@ public static partial class Assert
     /// <exception cref="AssertionFailedException">Thrown when the collection is empty.</exception>
     public static void NotEmpty(IEnumerable collection, string? message = null)
     {
+        CheckEmptiness(collection, expectEmpty: false, message);
+    }
+
+    private static void CheckEmptiness(IEnumerable collection, bool expectEmpty, string? message)
+    {
         ArgumentNullException.ThrowIfNull(collection);
 
         var enumerator = collection.GetEnumerator();
-        if (!enumerator.MoveNext())
+        Exception? failure = null;
+        try
         {
-            throw new AssertionFailedException(
-                message ?? "Collection is empty. Expected non-empty collection.");
+            if (enumerator.MoveNext() == expectEmpty)
+            {
+                throw new AssertionFailedException(message ?? (expectEmpty
+                    ? "Collection is not empty. Expected empty collection."
+                    : "Collection is empty. Expected non-empty collection."));
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                (enumerator as IDisposable)?.Dispose();
+            }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException(failure, cleanup);
+            }
         }
     }
 

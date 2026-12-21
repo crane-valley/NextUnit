@@ -13,7 +13,7 @@ namespace NextUnit.Internal;
 /// </summary>
 internal static class DisplayNameBuilder
 {
-    private static readonly ConditionalWeakTable<Type, IDisplayNameFormatter> _formatterCache = new();
+    private static readonly ConditionalWeakTable<Type, FormatterSlot> _formatterCache = new();
     private static readonly ConditionalWeakTable<Type, object> _warnedFormatters = new();
     private static readonly object _warningMarker = new();
 
@@ -158,7 +158,9 @@ internal static class DisplayNameBuilder
                 string s => $"\"{s}\"",
                 char c => $"'{c}'",
                 bool b => FormatBoolean(b),
-                IEnumerable enumerable when arg is not string => FormatEnumerable(enumerable, path ?? new(ReferenceEqualityComparer.Instance)),
+                // A preview of a lazy argument can consume a one-shot stream before the test sees it.
+                IEnumerable enumerable when IsPreviewable(enumerable) => FormatEnumerable(enumerable, path ?? new(ReferenceEqualityComparer.Instance)),
+                IEnumerable => FormatSequenceType(arg.GetType()),
                 // Data-source rows are formatted on whichever machine runs them, so anything culture
                 // sensitive - a double, a decimal, a DateTime - would otherwise report a different name
                 // per runner. The invariant culture keeps the reported name a property of the test.
@@ -192,11 +194,37 @@ internal static class DisplayNameBuilder
     public static IDisplayNameFormatter GetFormatter(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type formatterType)
     {
-        if (_formatterCache.TryGetValue(formatterType, out var cached))
-        {
-            return cached;
-        }
+        var slot = _formatterCache.GetOrAdd(formatterType, static _ => new FormatterSlot());
+        return slot.GetOrCreate(formatterType);
+    }
 
+    // Creating the actual formatter in the table callback can run user constructors on losing threads.
+    private sealed class FormatterSlot
+    {
+        private readonly Lock _gate = new();
+        private IDisplayNameFormatter? _value;
+
+        public IDisplayNameFormatter GetOrCreate(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+        {
+            if (Volatile.Read(ref _value) is { } cached)
+            {
+                return cached;
+            }
+            lock (_gate)
+            {
+                if (_value is null)
+                {
+                    Volatile.Write(ref _value, CreateFormatter(type));
+                }
+                return _value;
+            }
+        }
+    }
+
+    private static IDisplayNameFormatter CreateFormatter(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type formatterType)
+    {
         var instance = Activator.CreateInstance(formatterType)
             ?? throw new InvalidOperationException(
                 $"Failed to create display name formatter of type '{formatterType.FullName}'. " +
@@ -206,7 +234,41 @@ internal static class DisplayNameBuilder
             ?? throw new InvalidOperationException(
                 $"Type '{formatterType.FullName}' must implement IDisplayNameFormatter " +
                 "to be used as a display name formatter.");
-        return _formatterCache.GetOrAdd(formatterType, formatter);
+        return formatter;
+    }
+
+    private static bool IsPreviewable(IEnumerable value)
+    {
+        var type = value.GetType();
+        if (value is Array || type == typeof(ArrayList))
+        {
+            return true;
+        }
+        if (!type.IsGenericType)
+        {
+            return false;
+        }
+
+        // Collection interfaces alone do not guarantee that a custom implementation can be replayed.
+        var definition = type.GetGenericTypeDefinition();
+        return definition == typeof(List<>) || definition == typeof(HashSet<>) ||
+            definition == typeof(Dictionary<,>) || definition == typeof(SortedDictionary<,>) ||
+            definition == typeof(SortedList<,>) || definition == typeof(SortedSet<>) ||
+            definition == typeof(Stack<>) || definition == typeof(Queue<>) || definition == typeof(LinkedList<>) ||
+            definition == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>) ||
+            definition == typeof(System.Collections.Immutable.ImmutableArray<>) ||
+            definition == typeof(System.Collections.Immutable.ImmutableList<>);
+    }
+
+    private static string FormatSequenceType(Type type)
+    {
+        var name = type.Name;
+        if (name.StartsWith('<'))
+        {
+            return "IEnumerable";
+        }
+        var arity = name.IndexOf('`');
+        return arity < 0 ? name : name[..arity];
     }
 
     private static string FormatEnumerable(IEnumerable enumerable, HashSet<object> path)

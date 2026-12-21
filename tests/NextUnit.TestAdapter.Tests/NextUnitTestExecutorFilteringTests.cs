@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
@@ -76,6 +77,88 @@ namespace NextUnit.TestAdapter.Tests
                 Posted = true;
                 base.Post(callback, state);
             }
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task CancelKeepsTheTokenAliveThroughLateProviderCleanupAsync(bool deferred, bool stream)
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timeout = TimeSpan.FromSeconds(10);
+
+            async Task FinishAsync(CancellationToken token)
+            {
+                await resume.Task;
+                try
+                {
+                    completed.TrySetResult(token.WaitHandle.WaitOne(0));
+                }
+                catch (Exception ex)
+                {
+                    completed.TrySetException(ex);
+                }
+            }
+
+            async Task<object[]> RowsAsync(CancellationToken token)
+            {
+                entered.TrySetResult();
+                await FinishAsync(token);
+                return [42];
+            }
+
+            async IAsyncEnumerable<object?> StreamAsync([EnumeratorCancellation] CancellationToken token)
+            {
+                try
+                {
+                    entered.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                    yield return 42;
+                }
+                finally
+                {
+                    await FinishAsync(token);
+                }
+            }
+
+            var previous = Generated.GeneratedTestRegistry.TestDataDescriptors;
+            Generated.GeneratedTestRegistry.TestDataDescriptors =
+            [
+                new TestDataDescriptor
+                {
+                    BaseId = "Investigation.Dynamic",
+                    TestClass = typeof(InvestigationTarget),
+                    MethodName = "Dynamic",
+                    DataSourceName = "FirstRows",
+                    DeferredEnumeration = deferred,
+                    AsyncDataSourceProvider = token => stream
+                        ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(StreamAsync(token), token)
+                        : AsyncDataSourceAdapter.FromTaskAsync(RowsAsync(token), token),
+                    TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+                }
+            ];
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            var executor = new NextUnitTestExecutor();
+            var run = Task.Run(() => executor.RunTests([Source], null, handle), TestContext.Current.CancellationToken);
+            try
+            {
+                await entered.Task.WaitAsync(timeout, TestContext.Current.CancellationToken);
+                executor.Cancel();
+                await run.WaitAsync(timeout, TestContext.Current.CancellationToken);
+                executor.RunTests(Array.Empty<string>(), null, handle);
+            }
+            finally
+            {
+                Generated.GeneratedTestRegistry.TestDataDescriptors = previous;
+                resume.TrySetResult();
+                executor.Cancel();
+                await run.WaitAsync(timeout, CancellationToken.None);
+            }
+            Assert.True(await completed.Task.WaitAsync(timeout, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -620,7 +703,7 @@ namespace NextUnit.Generated
         public static int OrdinaryBodyCalls => Volatile.Read(ref _ordinaryBodyCalls);
         public static int DynamicBodyCalls => Volatile.Read(ref _dynamicBodyCalls);
         public static IReadOnlyList<TestCaseDescriptor> TestCases { get; private set; } = [];
-        public static IReadOnlyList<TestDataDescriptor> TestDataDescriptors { get; private set; } = [];
+        public static IReadOnlyList<TestDataDescriptor> TestDataDescriptors { get; internal set; } = [];
         public static ConcurrentQueue<string> DependencyExecutions { get; } = [];
 
         public static Exception? ProviderFailure { get; set; }

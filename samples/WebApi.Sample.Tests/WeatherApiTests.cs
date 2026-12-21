@@ -13,7 +13,7 @@ public class WeatherApiTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecast_ReturnsOkAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast");
+        using var response = await Client.GetAsync("/weatherforecast");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -30,7 +30,7 @@ public class WeatherApiTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecastByCity_ValidCity_ReturnsOkAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast/Tokyo");
+        using var response = await Client.GetAsync("/weatherforecast/Tokyo");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -38,7 +38,7 @@ public class WeatherApiTests : WebApiTestBase
     [Test]
     public async Task GetWeatherForecastByCity_InvalidCity_ReturnsNotFoundAsync()
     {
-        var response = await Client.GetAsync("/weatherforecast/UnknownCity");
+        using var response = await Client.GetAsync("/weatherforecast/UnknownCity");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

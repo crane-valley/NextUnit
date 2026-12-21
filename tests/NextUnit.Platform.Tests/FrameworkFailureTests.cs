@@ -120,11 +120,13 @@ public sealed class FrameworkFailureTests
         Assert.Single(Assert.Single(disabled.TestNodeUpdates).TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
         Assert.Equal(0, runs);
 
+        Assert.Equal(0, closed);
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(1, closed);
         await framework.RunAsync(_session, bus, CancellationToken.None, filter);
         Assert.Equal(1, runs);
         Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
-        Assert.Equal(1, closed);
+        Assert.Equal(2, closed);
     }
 
     [Test]
@@ -455,8 +457,9 @@ public sealed class FrameworkFailureTests
         Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
         Assert.Equal(2, first);
         Assert.Equal(1, second);
-        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
         Assert.Equal(1, after);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(2, after);
     }
 
     [Test]

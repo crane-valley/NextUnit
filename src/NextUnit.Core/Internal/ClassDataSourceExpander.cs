@@ -100,7 +100,7 @@ internal static class ClassDataSourceExpander
 
                 if (rows is not null)
                 {
-                    foreach (var item in TestDataExpander.ReadRows(rows, store.CancellationToken, TestDataRowResolver.Resolve))
+                    foreach (var item in TestDataExpander.ReadRows(rows, store.CancellationToken, TestDataRowResolver.Resolve, instance))
                     {
                         allData.Add(item);
                     }

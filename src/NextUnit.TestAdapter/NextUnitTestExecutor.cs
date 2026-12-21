@@ -36,19 +36,19 @@ public sealed class NextUnitTestExecutor : ITestExecutor
     public const string ExecutorUri = "executor://NextUnitTestExecutor/v1";
 
     private readonly Lock _runGate = new();
-    private CancellationTokenSource? _cancellationTokenSource;
+    private DiscoveryCancellation? _cancellation;
     private bool _cancelling;
 
-    private CancellationToken BeginRun()
+    private DiscoveryCancellation BeginRun()
     {
         lock (_runGate)
         {
-            if (_cancellationTokenSource is not null)
+            if (_cancellation is not null)
             {
                 throw new InvalidOperationException("This executor already has an active test run.");
             }
-            _cancellationTokenSource = new CancellationTokenSource();
-            return _cancellationTokenSource.Token;
+            _cancellation = new DiscoveryCancellation();
+            return _cancellation;
         }
     }
 
@@ -58,9 +58,9 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         {
             if (!_cancelling)
             {
-                _cancellationTokenSource!.Dispose();
+                _cancellation!.Dispose();
             }
-            _cancellationTokenSource = null;
+            _cancellation = null;
             _cancelling = false;
         }
     }
@@ -78,7 +78,9 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
 
-        var cancellationToken = BeginRun();
+        var cancellation = BeginRun();
+        using var scope = cancellation.Enter();
+        var cancellationToken = cancellation.Token;
         var store = new SharedInstanceStore(cancellationToken);
 
         try
@@ -155,7 +157,9 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
 
-        var cancellationToken = BeginRun();
+        var cancellation = BeginRun();
+        using var scope = cancellation.Enter();
+        var cancellationToken = cancellation.Token;
         var store = new SharedInstanceStore(cancellationToken);
 
         // GroupBy buffers its entire input before the first group is visible.
@@ -215,14 +219,14 @@ public sealed class NextUnitTestExecutor : ITestExecutor
     /// </summary>
     public void Cancel()
     {
-        CancellationTokenSource source;
+        DiscoveryCancellation source;
         lock (_runGate)
         {
-            if (_cancellationTokenSource is null || _cancelling)
+            if (_cancellation is null || _cancelling)
             {
                 return;
             }
-            source = _cancellationTokenSource;
+            source = _cancellation;
             _cancelling = true;
         }
 
@@ -235,7 +239,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         {
             lock (_runGate)
             {
-                if (ReferenceEquals(_cancellationTokenSource, source))
+                if (ReferenceEquals(_cancellation, source))
                 {
                     _cancelling = false;
                 }

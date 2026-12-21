@@ -26,7 +26,7 @@ public class RealWorldScenarioTests
     [Skip("Requires external API")]
     public async Task ApiEndpoint_ReturnsSuccessAsync()
     {
-        var response = await _httpClient!.GetAsync("/health");
+        using var response = await _httpClient!.GetAsync("/health");
         response.EnsureSuccessStatusCode();
     }
 

@@ -187,7 +187,8 @@ internal static class RoundRobinComparison
             arguments.Add(framework.RuntimeIdentifier);
         }
 
-        var output = await CaptureProcessOutputAsync(repositoryRoot, "dotnet", arguments.ToArray());
+        var output = await RunProcessAsync(
+            CreateProcessStartInfo(repositoryRoot, "dotnet", arguments.ToArray()), BenchmarkProcess.BuildTimeout);
         Console.Write(output);
     }
 
@@ -195,12 +196,12 @@ internal static class RoundRobinComparison
     {
         var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath, "--no-progress", "--no-ansi");
         TestRunSummary.Configure(startInfo);
-        TestRunSummary.Verify(await RunProcessAsync(startInfo), ExpectedTestCount);
+        TestRunSummary.Verify(await RunProcessAsync(startInfo, BenchmarkProcess.RunTimeout), ExpectedTestCount);
     }
 
     private static async Task<string> CaptureProcessOutputAsync(string workingDirectory, string fileName, params string[] arguments)
     {
-        return (await RunProcessAsync(CreateProcessStartInfo(workingDirectory, fileName, arguments))).Trim();
+        return (await RunProcessAsync(CreateProcessStartInfo(workingDirectory, fileName, arguments), BenchmarkProcess.RunTimeout)).Trim();
     }
 
     private static string? EnvironmentValue(string name)
@@ -241,19 +242,13 @@ internal static class RoundRobinComparison
         return startInfo;
     }
 
-    private static async Task<string> RunProcessAsync(ProcessStartInfo startInfo)
+    private static async Task<string> RunProcessAsync(ProcessStartInfo startInfo, TimeSpan timeout)
     {
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"Failed to start {startInfo.FileName}.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        var output = await standardOutput;
-        var error = await standardError;
-        if (process.ExitCode != 0)
+        var (exitCode, output, error, _) = await BenchmarkProcess.RunAsync(startInfo, timeout);
+        if (exitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Process {startInfo.FileName} exited with code {process.ExitCode}.{Environment.NewLine}{output}{error}");
+                $"Process {startInfo.FileName} exited with code {exitCode}.{Environment.NewLine}{output}{error}");
         }
 
         return output;

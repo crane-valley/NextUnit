@@ -111,6 +111,103 @@ public sealed class SessionLifecycleRunnerTests
     }
 
     [Test]
+    public async Task RetryUnwindsPartialSetupWithoutClosingSharedSourcesAsync()
+    {
+        var events = new List<string>();
+        var runner = new SessionLifecycleRunner(() => { events.Add("release"); return ValueTask.CompletedTask; });
+        runner.AddMethods(
+            [(_, _) =>
+            {
+                events.Add("acquire");
+                return events.Count == 1 ? throw new InvalidOperationException("setup") : Task.CompletedTask;
+            }],
+            [
+                (_, _) => { events.Add("first"); return Task.CompletedTask; },
+                (_, _) => { events.Add("last"); return Task.CompletedTask; }
+            ]);
+
+        Assert.NotNull(await runner.RunSetupOnceAsync(default));
+        Assert.Null(await runner.RunSetupOnceAsync(default));
+        Assert.Equal("acquire,last,first,acquire", string.Join(",", events));
+        Assert.Null(await runner.RunTeardownAsync(default));
+        Assert.Equal("acquire,last,first,acquire,last,first,release", string.Join(",", events));
+    }
+
+    [Test]
+    public async Task FailedRollbackBlocksFurtherSetupAndStillClosesTheStoreAsync()
+    {
+        var before = 0;
+        var after = 0;
+        var disposed = 0;
+        var runner = new SessionLifecycleRunner(() => { disposed++; return ValueTask.CompletedTask; });
+        runner.AddMethods(
+            [(_, _) => { before++; throw new InvalidOperationException("acquire failed"); }],
+            [(_, _) => { after++; throw new InvalidOperationException("release failed"); }]);
+
+        Assert.NotNull(await runner.RunSetupOnceAsync(default));
+        for (var i = 0; i < 2; i++)
+        {
+            var failure = await runner.RunSetupOnceAsync(default);
+            Assert.Contains("acquire failed", failure!);
+            Assert.Contains("release failed", failure!);
+        }
+        Assert.NotNull(await runner.RunTeardownAsync(default));
+        Assert.Equal(1, before);
+        Assert.Equal(1, after);
+        Assert.Equal(1, disposed);
+    }
+
+    [Test]
+    [NotInParallel]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task CancellationDuringRollbackPreservesCancellationAndDoesNotRepeatHooksAsync(bool interrupted)
+    {
+        using var cts = new CancellationTokenSource();
+        var after = 0;
+        var disposed = 0;
+        var runner = new SessionLifecycleRunner(() => { disposed++; return ValueTask.CompletedTask; });
+        runner.AddMethods(
+            [(_, _) => throw new InvalidOperationException("setup")],
+            [
+                (_, _) => { after++; return Task.CompletedTask; },
+                (_, token) =>
+                {
+                    cts.Cancel();
+                    if (interrupted)
+                    {
+                        token.ThrowIfCancellationRequested();
+                    }
+                    return Task.CompletedTask;
+                }
+            ]);
+
+        Assert.NotNull(await runner.RunSetupOnceAsync(default));
+        var cancelled = await Assert.ThrowsAsync<OperationCanceledException>(() => runner.RunSetupOnceAsync(cts.Token));
+        Assert.Equal(cts.Token, cancelled.CancellationToken);
+        if (interrupted)
+        {
+            Assert.Contains("cleanup was cancelled", (await runner.RunSetupOnceAsync(default))!);
+        }
+
+        using var captured = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(captured);
+        try
+        {
+            Assert.Null(await runner.RunTeardownAsync(default));
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        Assert.False(captured.ToString().Contains("Skipped", StringComparison.Ordinal));
+        Assert.Equal(1, after);
+        Assert.Equal(1, disposed);
+    }
+
+    [Test]
     public async Task RunSetupOnceAsync_ReportsAHookOwnCancellationAsAFailureAsync()
     {
         var runner = new SessionLifecycleRunner();

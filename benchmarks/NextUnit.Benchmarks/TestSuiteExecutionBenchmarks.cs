@@ -104,21 +104,9 @@ public class TestSuiteExecutionBenchmarks
 
         TestRunSummary.Configure(psi);
         psi.Environment["LC_ALL"] = "C";
-        var start = Stopwatch.GetTimestamp();
-        using var process = Process.Start(psi);
-        if (process == null)
-        {
-            throw new InvalidOperationException("Failed to start process");
-        }
-
-        var outputTask = process.StandardOutput.ReadToEndAsync();
-        var errorTask = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-
-        var elapsed = Stopwatch.GetElapsedTime(start);
-        var output = await outputTask;
-        var error = await errorTask;
-        if (process.ExitCode != 0)
+        var (exitCode, output, error, elapsed) = await BenchmarkProcess.RunAsync(
+            psi, verifySuite ? BenchmarkProcess.RunTimeout : BenchmarkProcess.BuildTimeout);
+        if (exitCode != 0)
         {
             throw new InvalidOperationException($"Process failed: {output}{error}");
         }
