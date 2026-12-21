@@ -88,7 +88,7 @@ public class AssertCollectionTests
     }
 
     [Test]
-    public void Single_ReportsTheCountOrStopsAtTheSecondItemForCustomMessages()
+    public void Single_StopsAtTheSecondItemForLazySequences()
     {
         var visits = 0;
         IEnumerable<int> Values()
@@ -101,8 +101,8 @@ public class AssertCollectionTests
         }
 
         var failure = Assert.Throws<AssertionFailedException>(() => Assert.Single(Values()));
-        Assert.Contains("5 elements", failure.Message);
-        Assert.Equal(5, visits);
+        Assert.Contains("at least 2 elements", failure.Message);
+        Assert.Equal(2, visits);
         visits = 0;
         Assert.Equal("many", Assert.Throws<AssertionFailedException>(() => Assert.Single(Values(), "many")).Message);
         Assert.Equal(2, visits);

@@ -7,6 +7,33 @@ namespace NextUnit.Internal;
 /// </summary>
 internal static class ExceptionHelper
 {
+    // Await rethrows just one fault. A skip or retriable failure must not hide sibling faults.
+    public static Task ObserveAsync(Task task) =>
+        task.IsCompletedSuccessfully ? Task.CompletedTask : AwaitFaultsAsync(task);
+
+    private static async Task AwaitFaultsAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch when (task.Exception is { InnerExceptions.Count: > 1 } failures)
+        {
+            if (!IsCriticalFailure(failures))
+            {
+                if (failures.InnerExceptions.All(static error => error is AssertionFailedException))
+                {
+                    throw new AssertionFailedException(failures.Message, failures);
+                }
+                if (failures.InnerExceptions.All(static error => error is TestSkippedException))
+                {
+                    throw new TestSkippedException(failures.Message, failures);
+                }
+            }
+            throw failures;
+        }
+    }
+
     /// <summary>
     /// Determines whether the specified exception is a critical exception
     /// that should not be caught and handled normally.

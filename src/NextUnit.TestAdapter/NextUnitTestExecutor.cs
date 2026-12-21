@@ -92,7 +92,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                frameworkHandle.SendMessage(TestMessageLevel.Error, $"NextUnit: Could not read test filter: {ex}");
+                frameworkHandle.SendMessage(TestMessageLevel.Error, $"NextUnit: Could not read test filter: {Diagnostics.Describe(ex)}");
                 return;
             }
 
@@ -173,7 +173,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 try
                 {
                     var testIds = sourceGroup.Select(t => t.FullyQualifiedName).ToHashSet();
-                    RunTestsInAssembly(sourceGroup.Key, testIds, frameworkHandle, cancellationToken, store);
+                    RunTestsInAssembly(sourceGroup.Key, testIds, frameworkHandle, cancellationToken, store, selectedTests: sourceGroup);
                 }
                 catch (OperationCanceledException ex) when (
                     !ExceptionHelper.IsCriticalFailure(ex) && RunCancellationClassifier.IsRunCancellation(ex, cancellationToken))
@@ -253,11 +253,26 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         IFrameworkHandle frameworkHandle,
         CancellationToken cancellationToken,
         SharedInstanceStore store,
-        ITestCaseFilterExpression? testFilter = null)
+        ITestCaseFilterExpression? testFilter = null,
+        IEnumerable<TestCase>? selectedTests = null)
     {
         var registryType = RegistryDescriptorReader.TryResolveRegistryType(source, frameworkHandle);
         if (registryType is null)
         {
+            if (selectedTests is not null)
+            {
+                var message = $"NextUnit: Cannot load the registry for selected tests in '{source}'. Refresh test discovery.";
+                frameworkHandle.SendMessage(TestMessageLevel.Error, message);
+                foreach (var selected in selectedTests)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    frameworkHandle.RecordResult(new TestResult(selected)
+                    {
+                        Outcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed,
+                        ErrorMessage = message
+                    });
+                }
+            }
             return;
         }
 
@@ -540,10 +555,10 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, output, artifacts);
 
         public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, ex.Message, ex.StackTrace);
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
 
         public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, ex.Message, ex.StackTrace);
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, output, artifacts, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
 
         public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) =>
             RecordResult(

@@ -102,10 +102,19 @@ internal static class AssertionMessageFormatter
         var expectedItems = new List<object?>();
         var actualItems = new List<object?>();
         StringBuilder? details = null;
+        // A lazy sequence may throw or never end after a mismatch. Only arrays can
+        // provide further differences without running more user enumeration code.
+        var scanArrays = expected is Array && actual is Array;
+        var partial = false;
         var hasLeft = true;
         var hasRight = true;
         for (var index = 0; ; index++)
         {
+            if (details is not null && (!scanArrays || index >= 1024))
+            {
+                partial = true;
+                break;
+            }
             hasLeft = hasLeft && left.MoveNext();
             hasRight = hasRight && right.MoveNext();
             if (!hasLeft && !hasRight)
@@ -135,9 +144,17 @@ internal static class AssertionMessageFormatter
                 }
             }
 
-            if (hasLeft && hasRight && Equals(x, y))
+            try
             {
-                continue;
+                if (hasLeft && hasRight && Equals(x, y))
+                {
+                    continue;
+                }
+            }
+            catch (Exception ex) when (details is not null && !ExceptionHelper.IsCriticalFailure(ex))
+            {
+                partial = true;
+                break;
             }
             if (message is not null)
             {
@@ -168,8 +185,17 @@ internal static class AssertionMessageFormatter
         }
         var sb = new StringBuilder();
         sb.AppendLine("Collection assertion failed:");
-        sb.AppendLine($"Expected count: {expectedCount}");
-        sb.AppendLine($"Actual count:   {actualCount}");
+        int? totalExpected = partial ? KnownCount(expected) : expectedCount;
+        int? totalActual = partial ? KnownCount(actual) : actualCount;
+        if (totalExpected.HasValue && totalActual.HasValue)
+        {
+            sb.AppendLine($"Expected count: {totalExpected}");
+            sb.AppendLine($"Actual count:   {totalActual}");
+        }
+        if (partial && (totalExpected != expectedCount || totalActual != actualCount))
+        {
+            sb.AppendLine("Comparison stopped early. Only the observed differences are shown.");
+        }
         sb.AppendLine();
         sb.AppendLine("Differences:");
         sb.Append(details);
@@ -177,7 +203,7 @@ internal static class AssertionMessageFormatter
         {
             sb.AppendLine($"  ... and {differenceCount - MaxDisplayedDifferences} more differences");
         }
-        if (expectedCount <= MaxDisplayedCollectionItems && actualCount <= MaxDisplayedCollectionItems)
+        if (totalExpected == expectedItems.Count && totalActual == actualItems.Count)
         {
             sb.AppendLine();
             sb.AppendLine("Expected: [" + string.Join(", ", expectedItems.Select(FormatItem)) + "]");
@@ -215,6 +241,18 @@ internal static class AssertionMessageFormatter
         sb.AppendLine($"Actual:   {FormatObject(actual)}");
 
         return sb.ToString().TrimEnd();
+    }
+
+    private static int? KnownCount(IEnumerable items)
+    {
+        try
+        {
+            return (items as ICollection)?.Count;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return null;
+        }
     }
 
     private static int FindFirstDifference(string s1, string s2)
@@ -308,7 +346,14 @@ internal static class AssertionMessageFormatter
             return $"\"{EscapeString(str)}\"";
         }
 
-        return item.ToString() ?? "<null>";
+        try
+        {
+            return item.ToString() ?? "<null>";
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            return "<error>";
+        }
     }
 
     [UnconditionalSuppressMessage(
@@ -332,7 +377,7 @@ internal static class AssertionMessageFormatter
 
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
-            return $"{type.Name} {{ {obj} }}";
+            return $"{type.Name} {{ {FormatItem(obj)} }}";
         }
 
         // For complex objects, show type and properties
@@ -350,7 +395,7 @@ internal static class AssertionMessageFormatter
                 var value = prop.GetValue(obj);
                 propertyValues.Add($"{prop.Name} = {FormatItem(value)}");
             }
-            catch (Exception ex) when (IsNonCriticalException(ex))
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 propertyValues.Add($"{prop.Name} = <error>");
             }
@@ -365,12 +410,5 @@ internal static class AssertionMessageFormatter
 
         sb.Append(" }");
         return sb.ToString();
-    }
-
-    private static bool IsNonCriticalException(Exception ex)
-    {
-        return ex is not OutOfMemoryException
-               and not StackOverflowException
-               and not ThreadAbortException;
     }
 }

@@ -18,6 +18,7 @@ internal sealed class TestCaseSeed
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
         ParameterTypes = descriptor.ParameterTypes;
+        ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
         TestMethodWithArguments = descriptor.TestMethodWithArguments;
         Lifecycle = descriptor.Lifecycle;
@@ -45,6 +46,7 @@ internal sealed class TestCaseSeed
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
         ParameterTypes = descriptor.ParameterTypes;
+        ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
         TestMethodWithArguments = descriptor.TestMethodWithArguments;
         Lifecycle = descriptor.Lifecycle;
@@ -72,6 +74,7 @@ internal sealed class TestCaseSeed
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
         ParameterTypes = descriptor.ParameterTypes;
+        ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
         TestMethodWithArguments = descriptor.TestMethodWithArguments;
         Lifecycle = descriptor.Lifecycle;
@@ -102,6 +105,11 @@ internal sealed class TestCaseSeed
     public string MethodName { get; }
 
     public Type[] ParameterTypes { get; }
+
+    private int? ExpectedArguments { get; }
+
+    private static int GetArgumentCount(Type[] types) =>
+        types.Length > 0 && types[^1] == typeof(CancellationToken) ? types.Length - 1 : types.Length;
 
     public TestClassFactoryDelegate? TestClassFactory { get; }
 
@@ -181,6 +189,12 @@ internal sealed class TestCaseSeed
         ResolvedTestDataRow? row = null,
         int? repeatIndex = null)
     {
+        if (ExpectedArguments is int expected && arguments.Length != expected)
+        {
+            var error = $"Test '{testId}' expects {expected} argument(s), but row {argumentSetIndex} provided {arguments.Length}.";
+            testMethod = (_, _, _) => throw new ArgumentException(error);
+        }
+
         var displayName = row?.DisplayName ?? DisplayNameBuilder.Build(
             MethodName,
             CustomDisplayNameTemplate,

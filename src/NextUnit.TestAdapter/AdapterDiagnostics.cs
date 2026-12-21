@@ -52,7 +52,7 @@ internal static class AdapterDiagnostics
     {
         logger.SendMessage(
             TestMessageLevel.Error,
-            $"NextUnit: Error {operation} in {source}: {exception.GetType().FullName}: {exception}");
+            $"NextUnit: Error {operation} in {source}: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
     }
 
     /// <summary>
@@ -68,6 +68,6 @@ internal static class AdapterDiagnostics
     {
         logger.SendMessage(
             TestMessageLevel.Error,
-            $"NextUnit: Error disposing shared data source instances: {exception.GetType().FullName}: {exception}");
+            $"NextUnit: Error disposing shared data source instances: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
     }
 }

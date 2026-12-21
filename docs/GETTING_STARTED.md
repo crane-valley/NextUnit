@@ -441,6 +441,9 @@ public class ExceptionTests
 
 The optional message is shown when the assertion fails. Check the returned exception to verify
 its message. Always await `ThrowsAsync` so its failure reaches the test runner.
+Use `DoesNotThrowAsync` for asynchronous operations. The analyzer warns with `NU0024`
+when an assertion delegate discards a task or returns a nested task. Await both layers
+inside the delegate, or call `Unwrap()` on a `Task<Task>` before returning it.
 
 ### Approximate Equality Assertions (New in v1.6)
 

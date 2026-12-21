@@ -715,7 +715,14 @@ public sealed class TestDataDescriptor
     /// Gets or initializes the parameter types for the test method.
     /// Used to resolve the correct method overload when invoking via reflection.
     /// </summary>
-    public Type[] ParameterTypes { get; init; } = [];
+    public Type[] ParameterTypes
+    {
+        get => DeclaredParameters ?? [];
+        init => DeclaredParameters = value;
+    }
+
+    // Hand-built descriptors may omit the signature. An explicit empty signature still requires zero arguments.
+    internal Type[]? DeclaredParameters { get; private init; }
 
     /// <summary>
     /// Gets or initializes a value indicating whether the test class constructor requires an ITestOutput parameter.
@@ -899,7 +906,14 @@ public sealed class CombinedDataSourceDescriptor
     /// Gets or initializes the parameter types for the test method.
     /// Used to resolve the correct method overload when invoking via reflection.
     /// </summary>
-    public Type[] ParameterTypes { get; init; } = [];
+    public Type[] ParameterTypes
+    {
+        get => DeclaredParameters ?? [];
+        init => DeclaredParameters = value;
+    }
+
+    // Hand-built descriptors may omit the signature. An explicit empty signature still requires zero arguments.
+    internal Type[]? DeclaredParameters { get; private init; }
 
     /// <summary>
     /// Gets or initializes how many times each combination runs, or <c>null</c> when the test method
@@ -1152,7 +1166,14 @@ public sealed class ClassDataSourceDescriptor
     /// Gets or initializes the parameter types for the test method.
     /// Used to resolve the correct method overload when invoking via reflection.
     /// </summary>
-    public Type[] ParameterTypes { get; init; } = [];
+    public Type[] ParameterTypes
+    {
+        get => DeclaredParameters ?? [];
+        init => DeclaredParameters = value;
+    }
+
+    // Hand-built descriptors may omit the signature. An explicit empty signature still requires zero arguments.
+    internal Type[]? DeclaredParameters { get; private init; }
 
     /// <summary>
     /// Gets or initializes a value indicating whether the test class constructor requires an ITestOutput parameter.

@@ -71,7 +71,7 @@ internal sealed class RecordingSink : ITestExecutionSink
 /// Fails every error report, standing in for an adapter whose message bus is down. Counts the
 /// attempts so a test can prove reporting continued after the first failure.
 /// </summary>
-internal sealed class ThrowingReportSink : ITestExecutionSink
+internal sealed class ThrowingReportSink(CancellationToken cancellationToken = default) : ITestExecutionSink
 {
     private int _errorReportAttempts;
 
@@ -84,6 +84,7 @@ internal sealed class ThrowingReportSink : ITestExecutionSink
     public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
     {
         Interlocked.Increment(ref _errorReportAttempts);
+        cancellationToken.ThrowIfCancellationRequested();
         throw new InvalidOperationException("sink is down");
     }
 

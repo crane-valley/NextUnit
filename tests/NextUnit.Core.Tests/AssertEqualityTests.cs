@@ -7,6 +7,49 @@ namespace NextUnit.Core.Tests;
 public class AssertEqualityTests
 {
     [Test]
+    public void Equal_DiagnosticFormattingCannotSkipAnEstablishedFailure()
+    {
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { new BrokenText() }, new[] { new BrokenText() }));
+        Assert.Contains("<error>", error.Message);
+    }
+
+    [Test]
+    public void Equal_CriticalGetterIsNotConvertedIntoAnAssertion()
+    {
+        var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => Assert.Equal(new BrokenProperty(), new BrokenProperty()));
+        Assert.True(error.InnerException is OutOfMemoryException);
+    }
+
+    [Test]
+    public void Equal_ListsKeepTheirKnownCounts()
+    {
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(new List<int> { 1 }, new List<int> { 2, 3 }));
+        Assert.Contains("Expected count: 1", error.Message);
+        Assert.Contains("Actual count:   2", error.Message);
+    }
+
+    [Test]
+    public void Equal_StopsBeforeTheFailingTail()
+    {
+        static IEnumerable<int> Values()
+        {
+            yield return 0;
+            throw new TestSkippedException();
+        }
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { 1 }.AsEnumerable(), Values()));
+    }
+
+    private sealed class BrokenText
+    {
+        public override string ToString() => throw new TestSkippedException();
+    }
+
+    private sealed class BrokenProperty
+    {
+        public string Value => throw new OutOfMemoryException("synthetic");
+    }
+
+    [Test]
     public void Equal_DoesNotReenumerateASequenceToExplainAFailure()
     {
         static IEnumerable<int> Once(int value)

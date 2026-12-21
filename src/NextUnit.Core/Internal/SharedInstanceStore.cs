@@ -74,7 +74,14 @@ internal sealed class SharedInstanceStore(CancellationToken cancellationToken = 
         // reproduce: a new enum member must opt into sharing deliberately.
         if (!TryCreateKey(sourceType, sharedType, key, testClass, out var instanceKey))
         {
-            return CreateInstance(sourceType, factory);
+            // Rows may borrow the source. Own disposable instances until the session ends
+            // even when they are not reused, including when reading the first row fails.
+            var instance = CreateInstance(sourceType, factory);
+            if (instance is IDisposable or IAsyncDisposable)
+            {
+                Register(instance);
+            }
+            return instance;
         }
 
         // Lazy rather than a bare GetOrAdd factory: ConcurrentDictionary may run a losing factory and

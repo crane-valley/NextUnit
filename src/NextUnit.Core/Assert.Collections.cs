@@ -163,11 +163,7 @@ public static partial class Assert
 
         if (!collection.TryGetNonEnumeratedCount(out var count))
         {
-            count = 2;
-            while (enumerator.MoveNext())
-            {
-                count++;
-            }
+            throw new AssertionFailedException("Collection contains at least 2 elements. Expected exactly one element.");
         }
         throw new AssertionFailedException($"Collection contains {count} elements. Expected exactly one element.");
     }

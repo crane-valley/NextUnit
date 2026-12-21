@@ -118,7 +118,7 @@ public static partial class Assert
             // Filter (not catch-and-rethrow) so control-flow and critical exceptions keep
             // their original stack and first-chance debugger behavior; see IsUnexpectedFailure.
             throw new AssertionFailedException(
-                message ?? $"Expected no exception but got {ex.GetType().Name}: {ex.Message}",
+                message ?? $"Expected no exception but got {ex.GetType().Name}: {Internal.Diagnostics.Message(ex)}",
                 ex);
         }
     }
@@ -167,7 +167,7 @@ public static partial class Assert
             // Filter (not catch-and-rethrow) so control-flow and critical exceptions keep
             // their original stack and first-chance debugger behavior; see IsUnexpectedFailure.
             throw new AssertionFailedException(
-                message ?? $"Expected no exception but got {ex.GetType().Name}: {ex.Message}",
+                message ?? $"Expected no exception but got {ex.GetType().Name}: {Internal.Diagnostics.Message(ex)}",
                 ex);
         }
 
@@ -194,5 +194,5 @@ public static partial class Assert
         ex is not TestSkippedException
             and not OperationCanceledException
             and not AssertionFailedException
-        && !Internal.ExceptionHelper.IsCriticalException(ex);
+        && !Internal.ExceptionHelper.IsCriticalFailure(ex);
 }
