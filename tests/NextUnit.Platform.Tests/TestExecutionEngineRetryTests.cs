@@ -10,6 +10,34 @@ namespace NextUnit.Platform.Tests;
 public sealed class TestExecutionEngineRetryTests
 {
     [Test]
+    public async Task ResultTimingSpansTheFirstAttemptAndRetryDelayAsync()
+    {
+        var start = 0L;
+        var elapsed = TimeSpan.Zero;
+        var test = TestCaseDescriptorBuilder
+            .For<SampleTestClass>("retry.timing")
+            .WithRetry(2, delayMs: 25)
+            .WithMethod((_, _) =>
+            {
+                if (start == 0)
+                {
+                    start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    throw new InvalidOperationException("retry");
+                }
+                elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+                return Task.CompletedTask;
+            })
+            .Build();
+
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
+        Assert.Single(sink.Passed);
+        var report = Assert.Single(sink.Reports);
+        Assert.True(elapsed > TimeSpan.Zero);
+        Assert.True(report.Duration >= elapsed);
+    }
+
+    [Test]
     public async Task NoPolicy_RetriesEveryFailureAsync()
     {
         var attempts = 0;

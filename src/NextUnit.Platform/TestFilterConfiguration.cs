@@ -7,7 +7,7 @@ namespace NextUnit.Platform;
 /// </summary>
 internal sealed class TestFilterConfiguration
 {
-    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
+    internal static TimeSpan MatchTimeout { get; } = TimeSpan.FromSeconds(2);
     private IReadOnlyList<string> _testNamePatterns = Array.Empty<string>();
     private IReadOnlyList<Regex> _compiledWildcardPatterns = Array.Empty<Regex>();
 
@@ -40,8 +40,9 @@ internal sealed class TestFilterConfiguration
         get => _testNamePatterns;
         set
         {
-            _testNamePatterns = value;
-            _compiledWildcardPatterns = CompileWildcardPatterns(value);
+            var patterns = value.ToArray();
+            _compiledWildcardPatterns = CompileWildcardPatterns(patterns);
+            _testNamePatterns = patterns;
         }
     }
 
@@ -103,13 +104,21 @@ internal sealed class TestFilterConfiguration
         return false;
     }
 
-    private static bool Matches(IReadOnlyList<Regex> patterns, string name)
+    private static bool Matches(IReadOnlyList<Regex> patterns, string name, IReadOnlyList<string>? wildcards = null)
     {
         for (var i = 0; i < patterns.Count; i++)
         {
-            if (patterns[i].IsMatch(name))
+            try
             {
-                return true;
+                if (patterns[i].IsMatch(name))
+                {
+                    return true;
+                }
+            }
+            catch (RegexMatchTimeoutException ex)
+            {
+                throw new InvalidOperationException(
+                    $"Test name filter '{wildcards?[i] ?? patterns[i].ToString()}' timed out after {ex.MatchTimeout} while matching '{name}'.", ex);
             }
         }
         return false;
@@ -131,7 +140,7 @@ internal sealed class TestFilterConfiguration
         }
         return !RequiresDynamicExpansion ||
             Intersects(categories, IncludeCategories) || Intersects(tags, IncludeTags) ||
-            Matches(_compiledWildcardPatterns, testName) || Matches(TestNameRegexPatterns, testName);
+            Matches(_compiledWildcardPatterns, testName, _testNamePatterns) || Matches(TestNameRegexPatterns, testName);
     }
 
     /// <summary>

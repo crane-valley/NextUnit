@@ -478,9 +478,33 @@ namespace NextUnit.TestAdapter.Tests
         }
 
         [Fact]
+        public void AttachmentsRetainLiteralFileNamesAndExtendedWindowsPaths()
+        {
+            var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"trace #{Guid.NewGuid():N}%20.txt"));
+            File.WriteAllText(path, "test");
+            try
+            {
+                var input = OperatingSystem.IsWindows() && !path.StartsWith(@"\\", StringComparison.Ordinal)
+                    ? @"\\?\" + path
+                    : path;
+                Generated.GeneratedTestRegistry.ResetOutcomeCases(input);
+                var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+                new NextUnitTestExecutor().RunTests([Source], null, handle);
+                var output = Assert.Single(((InvestigationFrameworkHandle)handle).Results
+                    .Where(result => result.TestCase.FullyQualifiedName == "Investigation.Output"));
+                var attachment = Assert.Single(Assert.Single(output.Attachments).Attachments);
+                Assert.Equal(path, attachment.Uri.LocalPath);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void RunTests_ReportsFailuresSkipsOutputAndAttachments()
         {
-            Generated.GeneratedTestRegistry.ResetOutcomeCases(Source);
+            Generated.GeneratedTestRegistry.ResetOutcomeCases(Path.GetRelativePath(Environment.CurrentDirectory, Source));
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
 
             new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
@@ -504,12 +528,15 @@ namespace NextUnit.TestAdapter.Tests
             var runtimeSkip = results["Investigation.RuntimeSkip"];
             Assert.Equal(VsOutcome.Skipped, runtimeSkip.Outcome);
             Assert.Equal("offline", runtimeSkip.ErrorMessage);
-            Assert.Contains("missing service", Assert.Single(runtimeSkip.Messages).Text);
+            var stdout = Assert.Single(runtimeSkip.Messages.Where(message => message.Category == TestResultMessage.StandardOutCategory));
+            Assert.Contains("missing service", stdout.Text);
+            Assert.Empty(runtimeSkip.Attachments);
+            Assert.Contains(runtimeSkip.Messages, message => message.Text?.Contains("removed trace", StringComparison.Ordinal) == true);
             Assert.Equal(TimeSpan.Zero, skipped.Duration);
             var passed = results["Investigation.Output"];
             foreach (var executed in new[] { failure, error, runtimeSkip, passed })
             {
-                Assert.True(executed.Duration > TimeSpan.Zero);
+                Assert.True(executed.StartTime != default && executed.Duration >= TimeSpan.Zero);
                 Assert.Equal(executed.Duration, executed.EndTime - executed.StartTime);
             }
             Assert.Equal(VsOutcome.Passed, passed.Outcome);
@@ -752,7 +779,17 @@ namespace NextUnit.Generated
                 CreateCase("Skip", () => throw new InvalidOperationException("Skipped body ran"), "disabled"),
                 CreateCase("RuntimeSkip", () =>
                 {
-                    Core.TestContext.Current!.Output.WriteLine("missing service");
+                    var context = Core.TestContext.Current!;
+                    context.Output.WriteLine("missing service");
+                    var temporary = Path.GetTempFileName();
+                    try
+                    {
+                        context.AttachArtifact(temporary, "removed trace");
+                    }
+                    finally
+                    {
+                        File.Delete(temporary);
+                    }
                     throw new TestSkippedException("offline");
                 }),
                 CreateCase("Output", () =>

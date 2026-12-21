@@ -615,6 +615,24 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return Task.CompletedTask;
         }
 
+        private static Uri? ToFileUri(string filePath)
+        {
+            var path = Path.GetFullPath(filePath);
+            if (OperatingSystem.IsWindows())
+            {
+                // System.Uri cannot parse the extended-length Windows prefix.
+                if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+                {
+                    path = @"\\" + path[8..];
+                }
+                else if (path.StartsWith(@"\\?\", StringComparison.Ordinal) && path.Length > 5 && path[5] == ':')
+                {
+                    path = path[4..];
+                }
+            }
+            return Uri.TryCreate(path, UriKind.Absolute, out var uri) && uri.IsFile ? uri : null;
+        }
+
         private static void AttachArtifacts(TestResult result, IReadOnlyList<Artifact>? artifacts)
         {
             if (artifacts is null || artifacts.Count == 0)
@@ -626,25 +644,25 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 new Uri("nextunit://test-artifacts"),
                 "NextUnit Test Artifacts");
 
-            var attachments = artifacts.Select(artifact =>
+            foreach (var artifact in artifacts)
             {
-                // First try to interpret the value as an absolute URI; if that fails, treat it as a file path.
-                if (!Uri.TryCreate(artifact.FilePath, UriKind.Absolute, out var artifactUri))
+                if (!File.Exists(artifact.FilePath) || ToFileUri(artifact.FilePath) is not { } uri)
                 {
-                    artifactUri = new Uri(new Uri("file://"), artifact.FilePath);
+                    result.Messages.Add(new TestResultMessage(
+                        TestResultMessage.AdditionalInfoCategory,
+                        $"Artifact unavailable at reporting time: {artifact.Description ?? Path.GetFileName(artifact.FilePath)} ({artifact.FilePath})"));
+                    continue;
                 }
 
-                return new UriDataAttachment(
-                    artifactUri,
-                    artifact.Description ?? Path.GetFileName(artifact.FilePath));
-            });
-
-            foreach (var attachment in attachments)
-            {
-                attachmentSet.Attachments.Add(attachment);
+                attachmentSet.Attachments.Add(new UriDataAttachment(
+                    uri,
+                    artifact.Description ?? Path.GetFileName(artifact.FilePath)));
             }
 
-            result.Attachments.Add(attachmentSet);
+            if (attachmentSet.Attachments.Count != 0)
+            {
+                result.Attachments.Add(attachmentSet);
+            }
         }
     }
 }

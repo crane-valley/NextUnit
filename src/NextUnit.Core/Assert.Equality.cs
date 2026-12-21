@@ -26,7 +26,7 @@ public static partial class Assert
         0.000000000000001   // 10^-15
     ];
 
-    // _powersOfTenDecimal[n] = 10^(-n) for precision values 0 through 27
+    // _powersOfTenDecimal[n] = 10^(-n) for precision values 0 through 28
     private static readonly decimal[] _powersOfTenDecimal =
     [
         1.0m,                // 10^0
@@ -56,7 +56,8 @@ public static partial class Assert
         0.000000000000000000000001m, // 10^-24
         0.0000000000000000000000001m, // 10^-25
         0.00000000000000000000000001m, // 10^-26
-        0.000000000000000000000000001m // 10^-27
+        0.000000000000000000000000001m, // 10^-27
+        0.0000000000000000000000000001m // 10^-28
     ];
 
     /// <summary>
@@ -343,22 +344,9 @@ public static partial class Assert
             ? _powersOfTen[precision]
             : Math.Pow(10, -precision);
 
-    private static decimal DecimalToleranceForPrecision(int precision)
-    {
-        if (precision < _powersOfTenDecimal.Length)
-        {
-            return _powersOfTenDecimal[precision];
-        }
-
-        // Use decimal arithmetic for very high precision values
-        var tolerance = 1m;
-        for (int i = 0; i < precision; i++)
-        {
-            tolerance /= 10m;
-        }
-
-        return tolerance;
-    }
+    // Precision beyond decimal's maximum scale rounds the tolerance to zero.
+    private static decimal DecimalToleranceForPrecision(int precision) =>
+        precision < _powersOfTenDecimal.Length ? _powersOfTenDecimal[precision] : 0m;
 
     /// <summary>
     /// The single comparison core shared by the double tolerance and precision overloads.

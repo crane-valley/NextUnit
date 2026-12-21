@@ -21,20 +21,16 @@ public sealed class AssertionDiagnosticTests
             () => Assert.NotInRange(item, item, other)
         ];
 
-        foreach (var check in checks)
+        for (var i = 0; i < checks.Length; i++)
         {
             try
             {
-                check();
-                Assert.Fail("Expected a comparison to fail.");
+                var failure = Assert.Throws<AssertionFailedException>(checks[i]);
+                Assert.Contains("<error>", failure.Message, $"Missing diagnostic placeholder in check {i}.");
             }
             catch (TestSkippedException)
             {
-                Assert.Fail("An assertion became a skip while building its diagnostic.");
-            }
-            catch (AssertionFailedException failure)
-            {
-                Assert.Contains("<error>", failure.Message);
+                Assert.Fail($"Assertion {i} became a skip while building its diagnostic.");
             }
         }
     }

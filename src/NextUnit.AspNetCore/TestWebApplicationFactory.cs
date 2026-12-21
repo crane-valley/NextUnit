@@ -24,6 +24,7 @@ public class TestWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEnt
     /// <param name="configuration">The configuration action to apply to the web host builder.</param>
     /// <returns>This factory instance for method chaining.</returns>
     /// <remarks>Callbacks of the same kind run in registration order.</remarks>
+    /// <exception cref="ArgumentNullException">The configuration callback is null.</exception>
     /// <exception cref="InvalidOperationException">Host configuration has already started.</exception>
     public new TestWebApplicationFactory<TEntryPoint> WithWebHostBuilder(Action<IWebHostBuilder> configuration)
     {
@@ -42,6 +43,7 @@ public class TestWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEnt
     /// <param name="configuration">The configuration action to apply to the service collection.</param>
     /// <returns>This factory instance for method chaining.</returns>
     /// <remarks>Callbacks of the same kind run in registration order.</remarks>
+    /// <exception cref="ArgumentNullException">The configuration callback is null.</exception>
     /// <exception cref="InvalidOperationException">Host configuration has already started.</exception>
     public TestWebApplicationFactory<TEntryPoint> WithTestServices(Action<IServiceCollection> configuration)
     {

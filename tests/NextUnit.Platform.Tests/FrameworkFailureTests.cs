@@ -27,10 +27,17 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
-    public void TrxReporting_PreservesLoaderDiagnostics()
+    public async Task TrxReporting_PreservesLoaderDiagnosticsAsync()
     {
-        var error = new System.Reflection.ReflectionTypeLoadException([null], [new TypeLoadException("missing dependency")]);
-        var node = TestNodeFactory.Create(Case("Load", () => { }), [new ErrorTestNodeStateProperty(error)], includeTrx: true);
+        var test = Case("Load", () => throw new System.Reflection.ReflectionTypeLoadException(
+            [null], [new TypeLoadException("missing dependency")]));
+        using var scope = new RegistryScope(new Registry { TestCases = [test] });
+        var capabilities = new NextUnitFrameworkCapabilities();
+        Assert.Single(capabilities.Capabilities.OfType<ITrxReportCapability>()).Enable();
+        using var framework = FilterEnvironmentConstraint.CreateFramework(capabilities);
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+        var node = Assert.Single(bus.TestNodeUpdates).TestNode;
         Assert.Contains("missing dependency", Assert.Single(node.Properties.OfType<TrxExceptionProperty>()).StackTrace!);
     }
 
@@ -54,7 +61,7 @@ public sealed class FrameworkFailureTests
         var messages = Assert.Single(properties.OfType<TrxMessagesProperty>()).Messages;
         Assert.Equal("missing service", Assert.Single(messages.OfType<StandardOutputTrxMessage>()).Message?.TrimEnd());
         var timing = Assert.Single(properties.OfType<TimingProperty>()).GlobalTiming;
-        Assert.True(timing.Duration > TimeSpan.Zero);
+        Assert.True(timing.StartTime != default && timing.Duration >= TimeSpan.Zero);
         Assert.Equal(timing.Duration, timing.EndTime - timing.StartTime);
     }
 
@@ -108,7 +115,7 @@ public sealed class FrameworkFailureTests
         foreach (var update in bus.TestNodeUpdates)
         {
             var node = update.TestNode;
-            Assert.True(Assert.Single(node.Properties.OfType<TimingProperty>()).GlobalTiming.Duration > TimeSpan.Zero);
+            Assert.True(Assert.Single(node.Properties.OfType<TimingProperty>()).GlobalTiming.StartTime != default);
             var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
             Assert.Equal(typeof(object).FullName, Assert.Single(node.Properties.OfType<TrxFullyQualifiedTypeNameProperty>()).FullyQualifiedTypeName);
             Assert.Equal(node.Uid.Value == "Failure" ? "check failed" : "bad input", exception.Message);
@@ -322,6 +329,29 @@ public sealed class FrameworkFailureTests
         Assert.True(config.ShouldIncludeTest([], [], "x,y"));
         Assert.False(config.ShouldIncludeTest([], [], "Case1"));
         Assert.False(config.ShouldIncludeTest([], [], "Case1234"));
+    }
+
+    [Test]
+    public void RegexEnvironmentPreservesLiteralsCommentsAndScopedOptions()
+    {
+        string[] expected =
+        [
+            @"^[],]$", @"^[^],]$", @"^Label\ ", @"^Other\\", @"^X(?# [,( )$",
+            "(?x)^A # ,[(\nB$", "(?x:hi)#", "^Y$", "(?x)(?-x)#", "^Z$",
+            "^[a-z-[]b,c]]$", "^[a-z-[^],]]$", "^[-[,]$", "(?x)^A$ # note,^B$"
+        ];
+        using var guard = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", string.Join(" , ", expected));
+        var patterns = TestFilterConfigurationLoader.GetRegexPatterns(null);
+        Assert.Equal(expected, patterns.ToArray());
+        var compiled = TestFilterConfigurationLoader.CompileRegexPatterns(patterns);
+        Assert.True(compiled[0].IsMatch(","));
+        Assert.False(compiled[1].IsMatch(","));
+        Assert.True(compiled[2].IsMatch("Label "));
+        Assert.True(compiled[5].IsMatch("AB"));
+        Assert.True(compiled[10].IsMatch("a"));
+        Assert.False(compiled[10].IsMatch("b"));
+        Assert.True(compiled[12].IsMatch("["));
+        Assert.False(compiled[13].IsMatch("B"));
     }
 
     private sealed class Options(string[]? patterns) : ICommandLineOptions

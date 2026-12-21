@@ -244,7 +244,7 @@ public class AssertEqualityCharacterizationTests
     }
 
     [Test]
-    public void EqualDecimalPrecision_BeyondLookupTable_UsesRepeatedDivisionTolerance()
+    public void EqualDecimalPrecision_AtMaximumScale_UsesSmallestNonzeroTolerance()
     {
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.Equal(1m, 2m, 28));
         Assert.Equal(
@@ -458,7 +458,7 @@ public class AssertEqualityCharacterizationTests
     }
 
     [Test]
-    public void NotEqualDecimalPrecision_BeyondLookupTable_UsesRepeatedDivisionTolerance()
+    public void NotEqualDecimalPrecision_AtMaximumScale_UsesSmallestNonzeroTolerance()
     {
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(1m, 1m, 28));
         Assert.Equal(
@@ -688,6 +688,16 @@ public class AssertEqualityCharacterizationTests
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.Equal(1m, 2m, 29));
         // Dividing past decimal's scale limit yields plain zero, not a scaled zero.
         Assert.Equal($"Expected: {1m} (\u00b1{0m}); Actual: {2m}; Difference: {1m}", ex.Message);
+    }
+
+    [Test]
+    public void DecimalPrecisionBeyondScaleUsesExactEquality()
+    {
+        const decimal step = 0.0000000000000000000000000001m;
+        Assert.Equal(0m, step, 28);
+        Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(0m, step, 28));
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(0m, step, int.MaxValue));
+        Assert.NotEqual(0m, step, int.MaxValue);
     }
 
     [Test]

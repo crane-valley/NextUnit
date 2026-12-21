@@ -383,6 +383,17 @@ dotnet run -- --test-name "Add_*"
 not part of it, so `"*CalculatorTests*"` selects nothing; filter by class through
 `[Category]` or `[Tag]` instead.
 
+Wildcards match the entire display name, including line breaks. `*` matches any number of
+characters and `?` matches one. Name matching is case-insensitive and independent of the
+runner's culture. Use `--test-name-regex` for a regular expression. Each match has a two-second
+timeout. A timeout stops filtering with an error.
+
+`NEXTUNIT_TEST_NAME_REGEX` accepts comma-separated patterns. Commas inside quantifiers, character
+classes or groups stay in the pattern. For instance, `^Case[0-9]{2,3}$,^Smoke$` selects `Case12`,
+`Case123` and `Smoke`. Escape a literal comma at the top level as `\,`. Each CLI argument is a
+single pattern and takes precedence over the environment setting. In regex `(?x)` mode, a line comment
+starting with `#` includes any commas through the next newline or the end of the setting.
+
 To use `dotnet test` across a repository with the .NET 10 SDK, add this `global.json` at the
 repository root:
 

@@ -150,8 +150,8 @@ internal static class TestFilterConfigurationLoader
     {
         var patterns = new List<string>();
         var start = 0;
-        var groups = 0;
-        var inClass = false;
+        var groups = new Stack<bool>();
+        var ignoreWhitespace = false;
         for (var i = 0; i < value.Length; i++)
         {
             if (value[i] == '\\')
@@ -160,46 +160,40 @@ internal static class TestFilterConfigurationLoader
                 continue;
             }
 
-            if (inClass)
-            {
-                inClass = value[i] != ']';
-                continue;
-            }
-
             switch (value[i])
             {
                 case '[':
-                    inClass = true;
+                    i = SkipCharacterClass(value, i);
+                    break;
+                case '#' when ignoreWhitespace:
+                    i = SkipComment(value, i, '\n');
+                    break;
+                case '(' when value.AsSpan(i).StartsWith("(?#", StringComparison.Ordinal):
+                    i = SkipComment(value, i, ')');
                     break;
                 case '(':
-                    groups++;
+                    groups.Push(ignoreWhitespace);
+                    if (i + 1 < value.Length && value[i + 1] == '?')
+                    {
+                        var end = ReadOptions(value, i + 2, ref ignoreWhitespace);
+                        if (end < value.Length && value[end] == ')')
+                        {
+                            // A standalone (?x) changes the rest of the enclosing group.
+                            groups.Pop();
+                            i = end;
+                        }
+                    }
                     break;
-                case ')' when groups > 0:
-                    groups--;
+                case ')' when groups.Count > 0:
+                    ignoreWhitespace = groups.Pop();
                     break;
                 case '{':
-                    // Skip the comma in {n,m} and {n,}. Literal braces do not group patterns.
-                    var end = i + 1;
-                    while (end < value.Length && char.IsAsciiDigit(value[end]))
-                    {
-                        end++;
-                    }
-                    if (end > i + 1 && end < value.Length && value[end] == ',')
-                    {
-                        var comma = end++;
-                        while (end < value.Length && char.IsAsciiDigit(value[end]))
-                        {
-                            end++;
-                        }
-                        if (end < value.Length && value[end] == '}')
-                        {
-                            i = comma;
-                        }
-                    }
+                    i = SkipQuantifier(value, i);
                     break;
-                case ',' when groups == 0:
+                case ',' when groups.Count == 0:
                     AddPattern(i);
                     start = i + 1;
+                    ignoreWhitespace = false;
                     break;
             }
         }
@@ -208,11 +202,108 @@ internal static class TestFilterConfigurationLoader
 
         void AddPattern(int end)
         {
-            var pattern = value[start..end].Trim();
+            var raw = value.AsSpan(start, end - start).TrimStart();
+            var length = raw.TrimEnd().Length;
+            if (length < raw.Length)
+            {
+                var slash = length;
+                while (slash > 0 && raw[slash - 1] == '\\')
+                {
+                    slash--;
+                }
+                length += (length - slash) % 2;
+            }
+            var pattern = raw[..length].ToString();
             if (pattern.Length != 0)
             {
                 patterns.Add(pattern);
             }
         }
+    }
+
+    private static int SkipCharacterClass(string value, int start)
+    {
+        var depth = 1;
+        var first = start + 1;
+        for (var i = first; i < value.Length; i++)
+        {
+            if (i == first && value[i] == '^')
+            {
+                first++;
+                i++;
+                if (i == value.Length)
+                {
+                    break;
+                }
+            }
+            if (value[i] == '\\')
+            {
+                i++;
+            }
+            else if (i > first && value[i] == ']' && --depth == 0)
+            {
+                return i;
+            }
+            else if (i > first && value[i] == '-' && i + 1 < value.Length && value[i + 1] == '[')
+            {
+                // Only subtraction starts a nested class. The first ] after [ or [^ is literal.
+                depth++;
+                first = i + 2;
+                i++;
+            }
+        }
+        return value.Length - 1;
+    }
+
+    private static int SkipComment(string value, int start, char terminator)
+    {
+        var end = value.IndexOf(terminator, start + 1);
+        return end >= 0 ? end : value.Length - 1;
+    }
+
+    private static int ReadOptions(string value, int index, ref bool ignoreWhitespace)
+    {
+        var enable = true;
+        while (index < value.Length)
+        {
+            switch (char.ToLowerInvariant(value[index]))
+            {
+                case '-':
+                    enable = false;
+                    break;
+                case '+':
+                    enable = true;
+                    break;
+                case 'x':
+                    ignoreWhitespace = enable;
+                    break;
+                case 'i' or 'm' or 'n' or 's':
+                    break;
+                default:
+                    return index;
+            }
+            index++;
+        }
+        return index;
+    }
+
+    private static int SkipQuantifier(string value, int start)
+    {
+        // Only a complete {n,m} or {n,} quantifier protects its comma.
+        var end = start + 1;
+        while (end < value.Length && char.IsAsciiDigit(value[end]))
+        {
+            end++;
+        }
+        if (end == start + 1 || end == value.Length || value[end] != ',')
+        {
+            return start;
+        }
+        end++;
+        while (end < value.Length && char.IsAsciiDigit(value[end]))
+        {
+            end++;
+        }
+        return end < value.Length && value[end] == '}' ? end : start;
     }
 }

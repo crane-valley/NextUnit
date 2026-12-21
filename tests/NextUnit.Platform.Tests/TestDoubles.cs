@@ -20,14 +20,14 @@ internal sealed class RecordingSink : ITestExecutionSink
     /// The output and artifacts delivered with each result, in report order. Retry publishes only the
     /// last attempt's output and artifacts, so tests assert on what actually reached the adapter.
     /// </summary>
-    public List<(string? Output, IReadOnlyList<Artifact>? Artifacts)> Reports { get; } = [];
+    public List<TestResultDetails> Reports { get; } = [];
 
     public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default)
     {
         lock (_lock)
         {
             Passed.Add(test);
-            Reports.Add((details.Output, details.Artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
@@ -38,7 +38,7 @@ internal sealed class RecordingSink : ITestExecutionSink
         lock (_lock)
         {
             Failed.Add((test, ex));
-            Reports.Add((details.Output, details.Artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
@@ -49,7 +49,7 @@ internal sealed class RecordingSink : ITestExecutionSink
         lock (_lock)
         {
             Errors.Add((test, ex));
-            Reports.Add((details.Output, details.Artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
@@ -60,7 +60,7 @@ internal sealed class RecordingSink : ITestExecutionSink
         lock (_lock)
         {
             Skipped.Add(test);
-            Reports.Add((details.Output, details.Artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;

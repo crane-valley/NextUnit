@@ -26,6 +26,20 @@ public class TestFilterConfigurationTests
     }
 
     [Test]
+    public void MatchTimeoutIdentifiesTheFilterAndFailsSelection()
+    {
+        const string pattern = "^(a+)+$";
+        var regex = new System.Text.RegularExpressions.Regex(
+            pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(1));
+        var config = new TestFilterConfiguration { TestNameRegexPatterns = [regex] };
+        var name = new string('a', 48) + "!";
+        var failure = Assert.Throws<InvalidOperationException>(() => config.ShouldIncludeTest([], [], name));
+        Assert.Contains(pattern, failure.Message);
+        Assert.Contains(name, failure.Message);
+        Assert.True(failure.InnerException is System.Text.RegularExpressions.RegexMatchTimeoutException);
+    }
+
+    [Test]
     public void WildcardsMatchTheWholeNameIncludingLineBreaks()
     {
         var config = new TestFilterConfiguration { TestNamePatterns = ["A?B", "C*D", "Exact", "A.B"] };
