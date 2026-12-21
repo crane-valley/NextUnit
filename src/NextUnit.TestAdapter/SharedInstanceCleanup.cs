@@ -27,17 +27,18 @@ internal static class SharedInstanceCleanup
     /// Disposes every shared instance, reporting rather than throwing when one of them fails.
     /// </summary>
     /// <param name="logger">The channel the failure is reported on.</param>
+    /// <param name="store">The completed operation's store.</param>
     /// <remarks>
     /// Reported rather than thrown: this runs after the operation's real work, and letting a cleanup
     /// failure escape would abandon results that were already produced. Under
     /// Microsoft.Testing.Platform the same failure reaches the session result, which VSTest has no
     /// equivalent of.
     /// </remarks>
-    public static void Run(IMessageLogger logger)
+    public static void Run(IMessageLogger logger, SharedInstanceStore store)
     {
         try
         {
-            SharedInstanceStore.DisposeAll();
+            store.DisposeAll();
         }
         // IsCriticalFailure rather than IsCriticalException: the store reports several disposal
         // failures as one AggregateException, and a critical exception inside it must reach the host

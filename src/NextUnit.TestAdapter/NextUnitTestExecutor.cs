@@ -35,7 +35,35 @@ public sealed class NextUnitTestExecutor : ITestExecutor
     /// </summary>
     public const string ExecutorUri = "executor://NextUnitTestExecutor/v1";
 
+    private readonly Lock _runGate = new();
     private CancellationTokenSource? _cancellationTokenSource;
+    private bool _cancelling;
+
+    private CancellationToken BeginRun()
+    {
+        lock (_runGate)
+        {
+            if (_cancellationTokenSource is not null)
+            {
+                throw new InvalidOperationException("This executor already has an active test run.");
+            }
+            _cancellationTokenSource = new CancellationTokenSource();
+            return _cancellationTokenSource.Token;
+        }
+    }
+
+    private void EndRun()
+    {
+        lock (_runGate)
+        {
+            if (!_cancelling)
+            {
+                _cancellationTokenSource!.Dispose();
+            }
+            _cancellationTokenSource = null;
+            _cancelling = false;
+        }
+    }
 
     /// <summary>
     /// Runs all tests from the specified sources.
@@ -50,9 +78,8 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
 
-        _cancellationTokenSource?.Dispose();
-        _cancellationTokenSource = new CancellationTokenSource();
-        var cancellationToken = _cancellationTokenSource.Token;
+        var cancellationToken = BeginRun();
+        var store = new SharedInstanceStore(cancellationToken);
 
         try
         {
@@ -78,7 +105,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
 
                 try
                 {
-                    RunTestsInAssembly(source, null, frameworkHandle, cancellationToken, testFilter);
+                    RunTestsInAssembly(source, null, frameworkHandle, cancellationToken, store, testFilter);
                 }
                 catch (OperationCanceledException ex) when (
                     !ExceptionHelper.IsCriticalFailure(ex) && RunCancellationClassifier.IsRunCancellation(ex, cancellationToken))
@@ -104,7 +131,14 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             // end of the run is the point past which no test can still reach a shared instance. Every
             // source is covered at once rather than one at a time, because a PerSession instance is
             // keyed by data source type alone, so two sources referencing one shared library share it.
-            SharedInstanceCleanup.Run(frameworkHandle);
+            try
+            {
+                SharedInstanceCleanup.Run(frameworkHandle, store);
+            }
+            finally
+            {
+                EndRun();
+            }
         }
     }
 
@@ -121,9 +155,8 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
 
-        _cancellationTokenSource?.Dispose();
-        _cancellationTokenSource = new CancellationTokenSource();
-        var cancellationToken = _cancellationTokenSource.Token;
+        var cancellationToken = BeginRun();
+        var store = new SharedInstanceStore(cancellationToken);
 
         // Group tests by source
         var testsBySource = tests.GroupBy(t => t.Source);
@@ -140,7 +173,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 try
                 {
                     var testIds = sourceGroup.Select(t => t.FullyQualifiedName).ToHashSet();
-                    RunTestsInAssembly(sourceGroup.Key, testIds, frameworkHandle, cancellationToken);
+                    RunTestsInAssembly(sourceGroup.Key, testIds, frameworkHandle, cancellationToken, store);
                 }
                 catch (OperationCanceledException ex) when (
                     !ExceptionHelper.IsCriticalFailure(ex) && RunCancellationClassifier.IsRunCancellation(ex, cancellationToken))
@@ -166,7 +199,14 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             // end of the run is the point past which no test can still reach a shared instance. Every
             // source is covered at once rather than one at a time, because a PerSession instance is
             // keyed by data source type alone, so two sources referencing one shared library share it.
-            SharedInstanceCleanup.Run(frameworkHandle);
+            try
+            {
+                SharedInstanceCleanup.Run(frameworkHandle, store);
+            }
+            finally
+            {
+                EndRun();
+            }
         }
     }
 
@@ -175,14 +215,44 @@ public sealed class NextUnitTestExecutor : ITestExecutor
     /// </summary>
     public void Cancel()
     {
-        _cancellationTokenSource?.Cancel();
+        CancellationTokenSource source;
+        lock (_runGate)
+        {
+            if (_cancellationTokenSource is null || _cancelling)
+            {
+                return;
+            }
+            source = _cancellationTokenSource;
+            _cancelling = true;
+        }
+
+        // Callbacks can finish the run synchronously. The last participant disposes its source.
+        try
+        {
+            source.Cancel();
+        }
+        finally
+        {
+            lock (_runGate)
+            {
+                if (ReferenceEquals(_cancellationTokenSource, source))
+                {
+                    _cancelling = false;
+                }
+                else
+                {
+                    source.Dispose();
+                }
+            }
+        }
     }
 
-    private void RunTestsInAssembly(
+    private static void RunTestsInAssembly(
         string source,
         HashSet<string>? testIdsToRun,
         IFrameworkHandle frameworkHandle,
         CancellationToken cancellationToken,
+        SharedInstanceStore store,
         ITestCaseFilterExpression? testFilter = null)
     {
         var registryType = RegistryDescriptorReader.TryResolveRegistryType(source, frameworkHandle);
@@ -229,7 +299,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             selectedDescriptorIds,
             descriptor => descriptor.BaseId,
             descriptor => descriptor.IsExplicit,
-            RegistryDescriptorReader.CreateClassDataSourceExpander(registryType),
+            RegistryDescriptorReader.CreateClassDataSourceExpander(registryType, store),
             allTestCases);
 
         AddExpandedTests<CombinedDataSourceDescriptor>(
@@ -238,7 +308,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             selectedDescriptorIds,
             descriptor => descriptor.BaseId,
             descriptor => descriptor.IsExplicit,
-            RegistryDescriptorReader.CreateCombinedExpander(registryType),
+            RegistryDescriptorReader.CreateCombinedExpander(registryType, store),
             allTestCases);
 
         // Filter tests if specific tests were requested

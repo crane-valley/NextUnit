@@ -41,7 +41,8 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
 {
     private TestWebApplicationFactory<TEntryPoint>? _factory;
     private HttpClient? _client;
-    private bool _disposed;
+    private TaskCompletionSource? _disposal;
+    private bool _resourcesReleased;
     private readonly object _initializationLock = new();
 
     /// <summary>
@@ -52,14 +53,19 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         get
         {
-            if (_factory is null)
+            if (Volatile.Read(ref _factory) is { } existing)
             {
-                lock (_initializationLock)
-                {
-                    _factory ??= CreateFactory();
-                }
+                return existing;
             }
-            return _factory;
+            lock (_initializationLock)
+            {
+                ObjectDisposedException.ThrowIf(_resourcesReleased, this);
+                if (_factory is null)
+                {
+                    Volatile.Write(ref _factory, CreateFactory());
+                }
+                return _factory;
+            }
         }
     }
 
@@ -71,26 +77,31 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         get
         {
-            if (_client is null)
+            if (Volatile.Read(ref _client) is { } existing)
             {
-                lock (_initializationLock)
-                {
-                    _client ??= CreateClient();
-                }
+                return existing;
             }
-            return _client;
+            lock (_initializationLock)
+            {
+                ObjectDisposedException.ThrowIf(_resourcesReleased, this);
+                if (_client is null)
+                {
+                    Volatile.Write(ref _client, CreateClient());
+                }
+                return _client;
+            }
         }
     }
 
     /// <summary>
     /// Gets a value indicating whether the factory has been initialized.
     /// </summary>
-    protected bool IsFactoryInitialized => _factory is not null;
+    protected bool IsFactoryInitialized => Volatile.Read(ref _factory) is not null;
 
     /// <summary>
     /// Gets a value indicating whether the client has been initialized.
     /// </summary>
-    protected bool IsClientInitialized => _client is not null;
+    protected bool IsClientInitialized => Volatile.Read(ref _client) is not null;
 
     /// <summary>
     /// Called to configure the web host builder before the factory is created.
@@ -183,46 +194,99 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        if (SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default)
         {
+            Task.Run(() => DisposeAsync().AsTask()).GetAwaiter().GetResult();
             return;
         }
-
-        // Call DisposeAsync synchronously to avoid blocking issues with WebApplicationFactory
-        DisposeAsyncCore().AsTask().GetAwaiter().GetResult();
-        _disposed = true;
-        GC.SuppressFinalize(this);
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync()
     {
-        if (_disposed)
+        TaskCompletionSource completion;
+        lock (_initializationLock)
         {
-            return;
+            if (_disposal is not null)
+            {
+                return new ValueTask(_disposal.Task);
+            }
+            completion = _disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        await DisposeAsyncCore();
-        _disposed = true;
+        _ = FinishDisposalAsync(completion);
+        return new ValueTask(completion.Task);
+    }
+
+    private async Task FinishDisposalAsync(TaskCompletionSource completion)
+    {
+        Exception? failure = null;
+        try
+        {
+            await DisposeAsyncCore().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+
+        // An override can fail before calling the base implementation.
+        try
+        {
+            await ReleaseResourcesAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failure = failure is null ? ex : new AggregateException(failure, ex);
+        }
+
+        if (failure is not null)
+        {
+            completion.SetException(failure);
+            return;
+        }
         GC.SuppressFinalize(this);
+        completion.SetResult();
     }
 
     /// <summary>
     /// Asynchronously releases the managed resources used by the test class.
     /// </summary>
     [SuppressMessage("Naming", "IDE1006:Naming Styles", Justification = "Matches the standard async dispose pattern.")]
-    protected virtual async ValueTask DisposeAsyncCore()
-    {
-        if (_factory is not null)
-        {
-            await _factory.DisposeAsync();
-            _factory = null;
-        }
+    protected virtual ValueTask DisposeAsyncCore() => ReleaseResourcesAsync();
 
-        if (_client is not null)
+    private async ValueTask ReleaseResourcesAsync()
+    {
+        TestWebApplicationFactory<TEntryPoint>? factory;
+        HttpClient? client;
+        lock (_initializationLock)
         {
-            _client.Dispose();
-            _client = null;
+            _resourcesReleased = true;
+            factory = _factory;
+            client = _client;
+            Volatile.Write(ref _factory, null);
+            Volatile.Write(ref _client, null);
         }
+        if (factory is not null)
+        {
+            try
+            {
+                await factory.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception factoryFailure)
+            {
+                try
+                {
+                    client?.Dispose();
+                }
+                catch (Exception clientFailure)
+                {
+                    throw new AggregateException(factoryFailure, clientFailure);
+                }
+                throw;
+            }
+        }
+        client?.Dispose();
     }
 }

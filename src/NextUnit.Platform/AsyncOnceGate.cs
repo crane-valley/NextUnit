@@ -32,6 +32,8 @@ internal sealed class AsyncOnceGate
     /// </summary>
     public async Task RunOnceAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Fast path for the common case, where the operation completed long ago. The volatile read
         // pairs with the write below so a caller that sees the flag also sees the operation's effects.
         if (Volatile.Read(ref _completed))

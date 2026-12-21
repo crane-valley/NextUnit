@@ -30,25 +30,28 @@ namespace NextUnit.Internal;
 /// simply lived until the process exited.
 /// </para>
 /// </remarks>
-internal static class SharedInstanceStore
+internal sealed class SharedInstanceStore(CancellationToken cancellationToken = default)
 {
+    // Hosts always supply a store. Direct expander callers share the standalone scope.
+    internal static SharedInstanceStore Standalone { get; } = new();
+
+    internal CancellationToken CancellationToken { get; } = cancellationToken;
+
     // Null and "default" collapse onto one entry exactly as they did in 1.x. The generator requires a
     // key for SharedType.Keyed, so this only decides what a hand-built descriptor gets.
     private const string DefaultKey = "default";
 
-    private static readonly ConcurrentDictionary<SharedInstanceKey, Lazy<SharedInstance>> _instances = new();
+    private readonly ConcurrentDictionary<SharedInstanceKey, Lazy<SharedInstance>> _instances = new();
 
     // Guards the boundary between registering an instance and retiring the store. Both sides are
     // short and hold no user code: a constructor runs outside it and only the finished instance is
     // published under it.
-    private static readonly Lock _gate = new();
+    private readonly Lock _gate = new();
 
-    // What disposal actually walks, rather than the keyed entries. An instance is registered here the
-    // moment it exists, so a cleanup that runs while a data source constructor is still going cannot
-    // drop a keyed entry it finds empty and leave the finished instance owned by nobody.
-    private static readonly List<SharedInstance> _live = [];
+    // Preserve creation order across all sharing modes for reverse disposal.
+    private readonly List<SharedInstance> _live = [];
 
-    private static long _sequence;
+    private long _sequence;
 
     /// <summary>
     /// Returns the instance the given sharing scope calls for, creating it on first use.
@@ -60,7 +63,7 @@ internal static class SharedInstanceStore
     /// <param name="factory">
     /// The generated factory for the type, preferred over reflection when the generator emitted one.
     /// </param>
-    public static object GetOrCreate(
+    public object GetOrCreate(
         Type sourceType,
         SharedType sharedType,
         string? key,
@@ -110,26 +113,17 @@ internal static class SharedInstanceStore
     /// failed to release its resources.
     /// </para>
     /// <para>
-    /// Both hosts call this only once every expansion has finished: Microsoft.Testing.Platform closes
-    /// the session after the requests that expand are done, and the VSTest adapter expands
-    /// synchronously and disposes after the loop. Nothing here arbitrates a concurrent expansion, and
-    /// an expansion that starts after a cleanup is a bug at the call site rather than a case to guard
-    /// against. What the barrier below does buy is that the store's own state stays consistent: an
-    /// instance whose constructor was still running cannot end up disposed and handed to its caller,
-    /// nor registered where no cleanup will ever see it.
+    /// The owner must finish enumeration before retiring its store. An abandoned discovery
+    /// retains its own store until its last reader exits.
     /// </para>
     /// </remarks>
     /// <exception cref="AggregateException">More than one instance failed to dispose.</exception>
-    public static async ValueTask DisposeAllAsync()
+    public async ValueTask DisposeAllAsync()
     {
         List<SharedInstance> removed;
 
         lock (_gate)
         {
-            // Retiring the keyed entries and taking the live instances in one step is what makes the
-            // boundary mean anything. A constructor that was already running when this pass started
-            // can only register after this section, so it is never in what this pass disposes, and
-            // its caller cannot be handed an instance this pass released.
             _instances.Clear();
 
             removed = [.. _live];
@@ -176,13 +170,21 @@ internal static class SharedInstanceStore
     /// This exists for the VSTest adapter, whose <c>ITestExecutor</c> contract is synchronous and
     /// already blocks on the run itself.
     /// </remarks>
-    public static void DisposeAll() =>
-        DisposeAllAsync().AsTask().ConfigureAwait(false).GetAwaiter().GetResult();
+    public void DisposeAll()
+    {
+        // Start user disposal away from a synchronization context the caller is about to block.
+        if (SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default)
+        {
+            Task.Run(() => DisposeAllAsync().AsTask()).GetAwaiter().GetResult();
+            return;
+        }
+        DisposeAllAsync().AsTask().GetAwaiter().GetResult();
+    }
 
     /// <summary>
     /// Records a freshly created instance as live and stamps it with its creation order.
     /// </summary>
-    private static SharedInstance Register(object instance)
+    private SharedInstance Register(object instance)
     {
         var created = new SharedInstance(instance, Interlocked.Increment(ref _sequence));
 

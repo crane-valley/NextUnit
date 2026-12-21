@@ -45,12 +45,8 @@ internal sealed class TestOutputCapture : ITestOutput
     /// </summary>
     public void WriteLine(string format, params object?[] args)
     {
-        var buffer = GetOrCreateBuffer();
-        lock (buffer)
-        {
-            buffer.Output.AppendFormat(format, args);
-            buffer.Output.AppendLine();
-        }
+        // Formatting can call user code that writes to this output from another thread.
+        WriteLine(string.Format(format, args));
     }
 
     private OutputBuffer GetOrCreateBuffer()

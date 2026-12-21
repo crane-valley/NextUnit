@@ -52,7 +52,7 @@ internal static class TestDataRowResolver
         return data switch
         {
             null => [],
-            object?[] array => array,
+            object?[] array => [.. array],
             ITuple tuple => ConvertTuple(tuple),
             string text => [text],
             IEnumerable enumerable => enumerable.Cast<object?>().ToArray(),
@@ -64,7 +64,7 @@ internal static class TestDataRowResolver
     {
         return data switch
         {
-            object?[] array => array,
+            object?[] array => [.. array],
             ITuple tuple => ConvertTuple(tuple),
             _ => [data]
         };

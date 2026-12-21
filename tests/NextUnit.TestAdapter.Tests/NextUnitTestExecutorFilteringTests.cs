@@ -23,6 +23,23 @@ namespace NextUnit.TestAdapter.Tests
         public void Dispose() => Generated.GeneratedTestRegistry.Clear();
 
         [Fact]
+        public void Overlap_CannotReplaceTheActiveCancellationSource()
+        {
+            var executor = new NextUnitTestExecutor();
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            IEnumerable<string> Sources()
+            {
+                Assert.Throws<InvalidOperationException>(() => executor.RunTests(Array.Empty<TestCase>(), null, handle));
+                executor.Cancel();
+                yield return Source;
+            }
+
+            executor.RunTests(Sources(), null, handle);
+            Assert.Empty(((InvestigationFrameworkHandle)handle).Results);
+            executor.RunTests(Array.Empty<string>(), null, handle);
+        }
+
+        [Fact]
         public void SourceRun_RejectAllFilterDoesNotRunTestBodies()
         {
             Generated.GeneratedTestRegistry.Reset(includeSecondProvider: false);
