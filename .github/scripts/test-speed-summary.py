@@ -40,12 +40,17 @@ class SummaryTests(unittest.TestCase):
         self.summary = self.work / "summary.md"
         (self.work / "render.py").write_text(renderer(), encoding="utf-8")
 
-        sample = root / "tools/speed-comparison/results/runtime-comparison.json"
-        self.run_data = json.loads(sample.read_text(encoding="utf-8"))
-        self.run_data.update(BenchmarkId="round-robin-runtime", MetricRevision=3, RunnerImage="ubuntu26",
-                             RunId="123", Commit="a" * 40, Rounds=21, ExpectedTestCount=127)
-        for row in self.run_data["Summaries"]:
-            row["Runs"] = 21
+        names = ("NextUnit (AOT)", "TUnit (AOT)", "NextUnit", "TUnit", "NUnit", "MSTest", "xUnit")
+        self.run_data = dict(
+            BenchmarkId="round-robin-runtime", MetricRevision=3, RunnerImage="ubuntu26",
+            RunId="123", Commit="a" * 40, Rounds=21, ExpectedTestCount=127,
+            GeneratedAtUtc="2026-08-01T12:00:00+00:00", OperatingSystem="Ubuntu", Architecture="X64",
+            DotNetSdkVersion="10.0.100", Runtime=".NET 10.0.1", Processor="X64",
+            Summaries=[dict(Framework=name, Version="1.0.0", Runs=21, MeanMilliseconds=value,
+                            MedianMilliseconds=value, MinimumMilliseconds=value - 2,
+                            MaximumMilliseconds=value + 2, StandardDeviationMilliseconds=1.5,
+                            RelativeToNextUnit=99)
+                       for name, value in zip(names, (10, 20, 200, 400, 300, 250, 500))])
         self.gate = dict(RunId="123", Commit="a" * 40, GeneratedAtUtc=self.run_data["GeneratedAtUtc"],
                          Series="PullRequest", MinimumBaselineRuns=3, MinimumComparableSamples=8,
                          BaselineRunCount=0, ReferenceVersionChanges=[], SkippedRecordCount=0,
@@ -78,7 +83,8 @@ class SummaryTests(unittest.TestCase):
         folder = Path(os.environ["MEASURED_RESULTS"])
         self.run_data = json.loads((folder / "runtime-comparison.json").read_text(encoding="utf-8"))
         self.gate = json.loads((folder / "regression-assessment.json").read_text(encoding="utf-8"))
-        body = self.render(run_id=os.environ["GITHUB_RUN_ID"], commit=os.environ["GITHUB_SHA"])
+        body = self.render(run_id=os.environ["GITHUB_RUN_ID"], commit=os.environ["GITHUB_SHA"],
+                           series=os.environ.get("SERIES", "pull-request"))
         self.assertIn("### Native AOT", body)
         self.assertIn("### JIT", body)
         self.assertIn("<summary>Regression analysis</summary>", body)
@@ -86,10 +92,6 @@ class SummaryTests(unittest.TestCase):
             self.assertIn(f"{row['MedianMilliseconds']:.2f} ms", body)
 
     def test_two_mode_tables_and_collapsed_details(self):
-        rows = {row["Framework"]: row for row in self.run_data["Summaries"]}
-        for name, value in [("NextUnit", 200), ("NextUnit (AOT)", 10), ("NUnit", 300)]:
-            rows[name].update(MedianMilliseconds=value, MinimumMilliseconds=1, MaximumMilliseconds=1000,
-                              StandardDeviationMilliseconds=1.5, RelativeToNextUnit=99)
         self.run_data["Summaries"].reverse()
         body = self.render()
         aot, jit = body.split("<details>")[0].split("### JIT")
@@ -141,6 +143,22 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("Regression analysis unavailable", body)
         self.assertIn("### JIT", body)
         self.assertNotIn("Stable", body)
+
+    def test_non_string_timestamp_suppresses_invalid_measurements(self):
+        self.run_data["GeneratedAtUtc"] = None
+        self.render(report=False)
+
+    def test_malformed_assessment_timestamp_keeps_the_timings(self):
+        self.gate["GeneratedAtUtc"] = 1
+        body = self.render()
+        self.assertIn("Regression analysis unavailable", body)
+        self.assertIn("### JIT", body)
+
+    def test_probability_stays_below_the_decision_threshold_after_formatting(self):
+        row = self.gate["Assessments"][0]
+        self.evaluate(row, "Suspected")
+        row["RegressionProbability"] = 0.00999
+        self.assertIn("p (slower) <0.01", self.render())
 
     def test_another_measurement_cannot_supply_the_verdict(self):
         self.gate["GeneratedAtUtc"] = "2026-01-01T00:00:00Z"

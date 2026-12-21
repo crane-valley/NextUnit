@@ -271,7 +271,7 @@ No second scheduled comparison was added.
   changed the history, rerun the whole workflow to measure against that baseline. A workflow-level
   concurrency group normally prevents this race.
 - `summary` reads size-limited JSON artifacts without checking out code. It validates the run identity,
-  participant names and measurements, then builds the job summary from a fixed Markdown template.
+  participant names and summary statistics, then builds the job summary from a fixed Markdown template.
   A missing or mismatched assessment leaves the timings visible and the verdict unavailable.
   Missing or invalid measurements suppress the comment. The original reports remain in the artifact.
 - `comment` posts the summary on same-repository pull requests other than Dependabot runs. Only this job

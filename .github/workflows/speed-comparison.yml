@@ -351,7 +351,9 @@ jobs:
               return item
 
           def timestamp(item):
-              value = datetime.fromisoformat(item["GeneratedAtUtc"].replace("Z", "+00:00"))
+              raw = item["GeneratedAtUtc"]
+              require(isinstance(raw, str))
+              value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
               require(value.tzinfo is not None)
               return value.astimezone(timezone.utc)
 
@@ -423,12 +425,13 @@ jobs:
               return ("\n".join(lines), details("Timing statistics and versions", "\n".join(stats)),
                       details("Environment and method", "\n".join(environment)))
 
-          def probability(value):
+          def probability(value, alpha):
               if value < 0.0001:
                   return "<0.0001"
               if value > 0.9999:
                   return ">0.9999"
-              return f"{value:.4f}"
+              rounded = f"{value:.4f}"
+              return f"<{alpha:g}" if value < alpha <= float(rounded) else rounded
 
           def analysis(run):
               gate = read("regression-assessment.json", 30000)
@@ -437,6 +440,7 @@ jobs:
               minimum = count(gate["MinimumBaselineRuns"], 1)
               samples = count(gate["MinimumComparableSamples"], 1)
               matching = count(gate["BaselineRunCount"])
+              alpha = number(gate["SignificanceLevel"], 0, 1)
               explanations = {
                   "Stable": "Stable", "Improved": "Improved", "Suspected": "Suspected regression",
                   "Confirmed": "Confirmed regression", "InsufficientBaseline": "Baseline warming up"
@@ -469,7 +473,7 @@ jobs:
                               require(field == "Assessments" and gate["Series"] == "Baseline")
                           change = number(row["RelativeChange"], -1)
                           probabilities = [number(row[key], 0, 1) for key in ("RegressionProbability", "ImprovementProbability")]
-                          slower, faster = map(probability, probabilities)
+                          slower, faster = (probability(p, alpha) for p in probabilities)
                           cells = f"{number(row['BaselineNormalizedMedian']):.4f} | {change:+.1%}"
                           evidence.append(f"- {mode} · robust spread {number(row['BaselineRobustDeviation']):.4f}"
                                           f" · p (slower) {slower} · p (faster) {faster}")
@@ -499,7 +503,6 @@ jobs:
 
               change = number(gate["MinimumRelativeChange"], 0, 1)
               deviations = number(gate["RobustDeviationMultiple"])
-              alpha = number(gate["SignificanceLevel"], 0, 1)
               lines.extend(["", "Medians are normalized against the geometric mean of the references in each round. "
                             "Only same-mode comparisons affect the gate. AOT has one reference, so a shared slowdown can cancel out.",
                             "", f"A regression requires a slowdown of at least {change:.0%} and at least {deviations:g} robust standard "
