@@ -36,6 +36,12 @@ require a build of `NextUnit.Platform` that implements `ITrxReportCapability`. T
 is included on `main` and awaits release. On earlier builds, the reporter can fail after all
 tests pass. Omit the report options and upload step on those builds.
 
+The reported duration spans the first attempt through final cleanup, including retry delays.
+A test that skips at runtime retains its output and elapsed
+time. A test skipped before execution has no measured duration. If a file disappears before
+reporting, the platform keeps its artifact metadata. The VSTest adapter reports the unavailable
+file as a message and omits its attachment link.
+
 For one project, choose a filename explicitly. For a solution, let each test host generate
 its own filename to avoid overwriting reports.
 

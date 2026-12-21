@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SpeedComparison.Analysis;
 
 namespace Tests.Benchmark;
@@ -10,6 +11,7 @@ internal static class RegressionCommand
     private const string ResultOption = "--result";
     private const string RecordOption = "--record";
     private const string ReportOption = "--report";
+    private const string AssessmentOption = "--assessment";
     private const string SeriesOption = "--series";
 
     /// <summary>
@@ -18,7 +20,7 @@ internal static class RegressionCommand
     /// </summary>
     public static async Task<int> AnalyzeAsync(string[] args)
     {
-        var options = ParseOptions(args, HistoryOption, RecordOption, ResultOption, ReportOption, SeriesOption);
+        var options = ParseOptions(args, HistoryOption, RecordOption, ResultOption, ReportOption, AssessmentOption, SeriesOption);
         string? resultsDirectory = null;
         string Resolve(string option, string name)
         {
@@ -35,7 +37,8 @@ internal static class RegressionCommand
         var historyPath = options.GetValueOrDefault(HistoryOption);
         var recordPath = Resolve(RecordOption, "history-record.json");
         var reportPath = Resolve(ReportOption, "REGRESSION_REPORT.md");
-        RequireDistinctPaths(resultPath, historyPath, recordPath, reportPath);
+        var assessmentPath = options.GetValueOrDefault(AssessmentOption);
+        RequireDistinctPaths(resultPath, historyPath, recordPath, reportPath, assessmentPath);
         var series = ParseSeries(options.GetValueOrDefault(SeriesOption));
 
         if (!File.Exists(resultPath))
@@ -76,6 +79,35 @@ internal static class RegressionCommand
 
         await WriteOutputAsync(reportPath, report);
         await WriteOutputAsync(recordPath, PerformanceHistoryStore.Serialize(gate.Record) + Environment.NewLine);
+
+        if (assessmentPath is not null)
+        {
+            // Keep the presentation data separate from the history schema and the human-readable report.
+            var assessment = new
+            {
+                result.RunId,
+                result.Commit,
+                result.GeneratedAtUtc,
+                Series = gate.Series.ToString(),
+                gate.BaselineRunCount,
+                gate.SkippedRecordCount,
+                gate.ReferenceVersionChanges,
+                gate.Assessments,
+                gate.CrossModeAssessments,
+                RegressionGate.MinimumBaselineRuns,
+                RegressionGate.MinimumComparableSamples,
+                RegressionGate.MinimumRelativeChange,
+                RegressionGate.RobustDeviationMultiple,
+                RegressionGate.SignificanceLevel
+            };
+            var settings = new JsonSerializerOptions
+            {
+                // A non-finite ratio must not replace the gate's exit code with a serialization error.
+                NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+                Converters = { new JsonStringEnumConverter<RegressionVerdict>() }
+            };
+            await WriteOutputAsync(assessmentPath, JsonSerializer.Serialize(assessment, settings) + Environment.NewLine);
+        }
 
         Console.WriteLine(report);
         Console.WriteLine($"Regression report: {reportPath}");

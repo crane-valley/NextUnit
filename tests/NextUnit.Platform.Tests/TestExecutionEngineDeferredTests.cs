@@ -313,19 +313,19 @@ public sealed class TestExecutionEngineDeferredTests
 
         public int ErrorReportAttempts => Volatile.Read(ref _errorReportAttempts);
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             Task.CompletedTask;
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) =>
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
             Task.CompletedTask;
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
         {
             Interlocked.Increment(ref _errorReportAttempts);
             return Task.CompletedTask;
         }
 
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) =>
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             throw new InvalidOperationException("sink is down");
     }
 }

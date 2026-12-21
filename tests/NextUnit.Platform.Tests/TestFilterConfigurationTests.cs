@@ -6,6 +6,51 @@ namespace NextUnit.Platform.Tests;
 public class TestFilterConfigurationTests
 {
     [Test]
+    public void TestNameMatchingDoesNotDependOnRunnerCulture()
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+            var patterns = TestFilterConfigurationLoader.CompileRegexPatterns(["^invoice$"]);
+            var regex = new TestFilterConfiguration { TestNameRegexPatterns = patterns };
+            var wildcard = new TestFilterConfiguration { TestNamePatterns = ["inv*"] };
+            Assert.True(wildcard.ShouldIncludeTest([], [], "Invoice"));
+            Assert.True(regex.ShouldIncludeTest([], [], "Invoice"));
+            Assert.True(patterns[0].MatchTimeout > TimeSpan.Zero);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Test]
+    public void MatchTimeoutIdentifiesTheFilterAndFailsSelection()
+    {
+        const string pattern = "^(a+)+$";
+        var regex = new System.Text.RegularExpressions.Regex(
+            pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(1));
+        var config = new TestFilterConfiguration { TestNameRegexPatterns = [regex] };
+        var name = new string('a', 48) + "!";
+        var failure = Assert.Throws<InvalidOperationException>(() => config.ShouldIncludeTest([], [], name));
+        Assert.Contains(pattern, failure.Message);
+        Assert.Contains(name, failure.Message);
+        Assert.True(failure.InnerException is System.Text.RegularExpressions.RegexMatchTimeoutException);
+    }
+
+    [Test]
+    public void WildcardsMatchTheWholeNameIncludingLineBreaks()
+    {
+        var config = new TestFilterConfiguration { TestNamePatterns = ["A?B", "C*D", "Exact", "A.B"] };
+        Assert.False(config.ShouldIncludeTest([], [], "Exact\n"));
+        Assert.True(config.ShouldIncludeTest([], [], "A\nB"));
+        Assert.True(config.ShouldIncludeTest([], [], "C\r\nD"));
+        Assert.False(config.ShouldIncludeTest([], [], "ExactMore"));
+        Assert.False(config.ShouldIncludeTest([], [], "AxxB"));
+    }
+
+    [Test]
     public void RequiresDynamicExpansion_IncludeFilter_ReturnsTrue()
     {
         var config = new TestFilterConfiguration

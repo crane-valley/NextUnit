@@ -20,47 +20,47 @@ internal sealed class RecordingSink : ITestExecutionSink
     /// The output and artifacts delivered with each result, in report order. Retry publishes only the
     /// last attempt's output and artifacts, so tests assert on what actually reached the adapter.
     /// </summary>
-    public List<(string? Output, IReadOnlyList<Artifact>? Artifacts)> Reports { get; } = [];
+    public List<TestResultDetails> Reports { get; } = [];
 
-    public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+    public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default)
     {
         lock (_lock)
         {
             Passed.Add(test);
-            Reports.Add((output, artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
     }
 
-    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default)
     {
         lock (_lock)
         {
             Failed.Add((test, ex));
-            Reports.Add((output, artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
     }
 
-    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
     {
         lock (_lock)
         {
             Errors.Add((test, ex));
-            Reports.Add((output, artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
     }
 
-    public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null)
+    public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default)
     {
         lock (_lock)
         {
             Skipped.Add(test);
-            Reports.Add((null, artifacts));
+            Reports.Add(details);
         }
 
         return Task.CompletedTask;
@@ -77,18 +77,18 @@ internal sealed class ThrowingReportSink(CancellationToken cancellationToken = d
 
     public int ErrorReportAttempts => Volatile.Read(ref _errorReportAttempts);
 
-    public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+    public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) => Task.CompletedTask;
 
-    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) => Task.CompletedTask;
 
-    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
     {
         Interlocked.Increment(ref _errorReportAttempts);
         cancellationToken.ThrowIfCancellationRequested();
         throw new InvalidOperationException("sink is down");
     }
 
-    public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) => Task.CompletedTask;
+    public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) => Task.CompletedTask;
 }
 
 /// <summary>

@@ -17,38 +17,35 @@ internal interface ITestExecutionSink
     /// Reports that a test has passed successfully.
     /// </summary>
     /// <param name="test">The test case that passed.</param>
-    /// <param name="output">The test output captured during execution, or null if no output.</param>
-    /// <param name="artifacts">The artifacts attached to the test, or null if none.</param>
+    /// <param name="details">Output, attachments and timing for an executed test.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null);
+    public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default);
 
     /// <summary>
     /// Reports that a test has failed due to an assertion failure.
     /// </summary>
     /// <param name="test">The test case that failed.</param>
     /// <param name="ex">The assertion exception that caused the failure.</param>
-    /// <param name="output">The test output captured during execution, or null if no output.</param>
-    /// <param name="artifacts">The artifacts attached to the test, or null if none.</param>
+    /// <param name="details">Output, attachments and timing for an executed test.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null);
+    public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default);
 
     /// <summary>
     /// Reports that a test encountered an unexpected error.
     /// </summary>
     /// <param name="test">The test case that encountered an error.</param>
     /// <param name="ex">The exception that was thrown.</param>
-    /// <param name="output">The test output captured during execution, or null if no output.</param>
-    /// <param name="artifacts">The artifacts attached to the test, or null if none.</param>
+    /// <param name="details">Output, attachments and timing for an executed test.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null);
+    public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default);
 
     /// <summary>
     /// Reports that a test was skipped.
     /// </summary>
     /// <param name="test">The test case that was skipped.</param>
-    /// <param name="artifacts">The artifacts attached to the test before skipping, or null if none.</param>
+    /// <param name="details">Output, attachments and timing for an executed test.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
-    public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null);
+    public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default);
 }
 
 /// <summary>
@@ -848,6 +845,7 @@ internal sealed class TestExecutionEngine
         // attempts of one test case as one sequence. Never shared with another test case: the field
         // would then have to be synchronized, and a policy's state would leak across tests.
         IRetryPolicy? policy = null;
+        var timer = new TestExecutionTimer();
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
@@ -873,7 +871,7 @@ internal sealed class TestExecutionEngine
             using var contextScope = TestContext.Enter(testContext);
 
             var attemptResult = await ExecuteSingleAttemptAsync(
-                testCase, sink, testContext, attemptSource, timeoutCts, testOutput, budget, cancellationToken).ConfigureAwait(false);
+                testCase, sink, testContext, attemptSource, timeoutCts, testOutput, budget, timer, cancellationToken).ConfigureAwait(false);
 
             if (attemptResult.IsTerminal)
             {
@@ -923,8 +921,7 @@ internal sealed class TestExecutionEngine
                             failure,
                             decision.PolicyFailure),
                         cancellationToken,
-                        testOutput.GetOutput(),
-                        testContext.Artifacts).ConfigureAwait(false);
+                        timer.Capture(testOutput, testContext)).ConfigureAwait(false);
                     return;
                 }
 
@@ -943,7 +940,7 @@ internal sealed class TestExecutionEngine
             // Attempts are spent, or the policy declined a further one: report the failure.
             AppendAttemptSummary(testOutput, budget);
             await ReportFinalExceptionAsync(
-                testCase, sink, failure, cancellationToken, testOutput.GetOutput(), testContext.Artifacts).ConfigureAwait(false);
+                testCase, sink, failure, cancellationToken, timer.Capture(testOutput, testContext)).ConfigureAwait(false);
             return;
         }
 
@@ -1107,6 +1104,7 @@ internal sealed class TestExecutionEngine
         CancellationTokenSource? timeoutCts,
         TestOutputCapture testOutput,
         AttemptBudget budget,
+        TestExecutionTimer timer,
         CancellationToken cancellationToken)
     {
         var notification = attemptSource is null ? null : new AttemptNotification(attemptSource);
@@ -1220,7 +1218,7 @@ internal sealed class TestExecutionEngine
                 throw teardownCancellation;
             }
 
-            await ReportAttemptOutcomeAsync(testCase, sink, result, testOutput, currentContext, budget, cancellationToken).ConfigureAwait(false);
+            await ReportAttemptOutcomeAsync(testCase, sink, result, testOutput, currentContext, budget, timer, cancellationToken).ConfigureAwait(false);
             return result;
         }
 
@@ -1232,7 +1230,7 @@ internal sealed class TestExecutionEngine
         var reportedFailure = CombineWithCleanupFailures(result, cleanupFailures);
         AppendAttemptSummary(testOutput, budget);
         await ReportFinalExceptionAsync(
-            testCase, sink, reportedFailure, cancellationToken, testOutput.GetOutput(), currentContext.Artifacts).ConfigureAwait(false);
+            testCase, sink, reportedFailure, cancellationToken, timer.Capture(testOutput, currentContext)).ConfigureAwait(false);
 
         if (teardownCancellation is not null)
         {
@@ -1551,11 +1549,9 @@ internal sealed class TestExecutionEngine
         TestOutputCapture testOutput,
         ITestContext currentContext,
         AttemptBudget budget,
+        TestExecutionTimer timer,
         CancellationToken cancellationToken)
     {
-        // Artifacts collected before a timeout or a runtime skip are preserved.
-        var artifacts = currentContext.Artifacts;
-
         // A timeout ends the retry sequence, so it is the last attempt this test runs and the attempt
         // count belongs on it as much as on an exhausted budget. A pass or a runtime skip gets none:
         // neither failed after anything.
@@ -1566,9 +1562,9 @@ internal sealed class TestExecutionEngine
 
         return result.Outcome switch
         {
-            AttemptOutcome.Passed => sink.ReportPassedAsync(testCase, testOutput.GetOutput(), artifacts),
-            AttemptOutcome.TimedOut => ReportFinalExceptionAsync(testCase, sink, result.Exception!, cancellationToken, testOutput.GetOutput(), artifacts, forceError: true),
-            AttemptOutcome.Skipped => sink.ReportSkippedAsync(testCase.WithSkipReason(result.Exception!.Message), artifacts),
+            AttemptOutcome.Passed => sink.ReportPassedAsync(testCase, timer.Capture(testOutput, currentContext)),
+            AttemptOutcome.TimedOut => ReportFinalExceptionAsync(testCase, sink, result.Exception!, cancellationToken, timer.Capture(testOutput, currentContext), forceError: true),
+            AttemptOutcome.Skipped => sink.ReportSkippedAsync(testCase.WithSkipReason(result.Exception!.Message), timer.Capture(testOutput, currentContext)),
             _ => Task.CompletedTask
         };
     }
@@ -1614,15 +1610,14 @@ internal sealed class TestExecutionEngine
         ITestExecutionSink sink,
         Exception exception,
         CancellationToken cancellationToken,
-        string? output = null,
-        IReadOnlyList<Artifact>? artifacts = null,
+        TestResultDetails details = default,
         bool forceError = false)
     {
         try
         {
             var report = !forceError && exception is AssertionFailedException assertion
-                ? sink.ReportFailedAsync(testCase, assertion, output, artifacts)
-                : sink.ReportErrorAsync(testCase, exception, output, artifacts);
+                ? sink.ReportFailedAsync(testCase, assertion, details)
+                : sink.ReportErrorAsync(testCase, exception, details);
             await report.ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
@@ -1995,28 +1990,28 @@ internal sealed class TestExecutionEngine
             _scheduler = scheduler;
         }
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default)
         {
             _scheduler.ReportOutcome(test.Id, TestOutcome.Passed);
-            return _inner.ReportPassedAsync(test, output, artifacts);
+            return _inner.ReportPassedAsync(test, details);
         }
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default)
         {
             _scheduler.ReportOutcome(test.Id, TestOutcome.Failed);
-            return _inner.ReportFailedAsync(test, ex, output, artifacts);
+            return _inner.ReportFailedAsync(test, ex, details);
         }
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
         {
             _scheduler.ReportOutcome(test.Id, TestOutcome.Error);
-            return _inner.ReportErrorAsync(test, ex, output, artifacts);
+            return _inner.ReportErrorAsync(test, ex, details);
         }
 
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null)
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default)
         {
             _scheduler.ReportOutcome(test.Id, TestOutcome.Skipped);
-            return _inner.ReportSkippedAsync(test, artifacts);
+            return _inner.ReportSkippedAsync(test, details);
         }
     }
 }

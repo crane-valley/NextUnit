@@ -179,8 +179,8 @@ Confirmed. That is the intended behaviour twice over:
 - Pull-request runs deliberately do not write history. A pull request measures unmerged code, so appending
   it would contaminate the baseline that the default branch is judged against, and two pushes to the same
   branch would count as a "repeat" of a regression the default branch never had.
-- A pull-request run reads the baseline and reports into the job summary and a pull-request comment. A
-  suspected regression there is a prompt to look, not a blocked merge.
+- A pull-request run reports against the baseline in the job summary. Eligible same-repository pull
+  requests also receive a comment. A suspected regression invites investigation and leaves the gate open.
 
 At the weekly cadence a real regression therefore turns the scheduled run red two weeks after it lands.
 A maintainer who does not want to wait can trigger the workflow manually **on `main`**: a dispatch there
@@ -212,6 +212,10 @@ dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- \
 report, and exits non-zero for invalid input or a confirmed regression. Omitting `--history` analyses against
 an empty baseline. An explicitly named history file must exist. An empty file is useful for seeing the
 report format. `--series pull-request` reproduces what a pull request would report.
+
+Use `--assessment <file.json>` to export the per-mode verdicts, thresholds and diagnostic data used by
+the workflow. The export includes the run ID, commit and measurement time so the summary can match it
+to the runtime data. The CLI writes this optional file even for a confirmed regression.
 
 Outside the checkout, run the built CLI with explicit `--result`, `--report` and `--record` paths.
 Use distinct paths for every input and output, including `--history` when supplied. Analysis alone
@@ -266,6 +270,9 @@ No second scheduled comparison was added.
   It refetches after a rejected push and retries only if the baseline is unchanged. If another run
   changed the history, rerun the whole workflow to measure against that baseline. A workflow-level
   concurrency group normally prevents this race.
-- `comment` posts bounded reports as literal text on eligible same-repository pull requests. Only this
-  job can write pull request comments.
-- `summary` publishes both reports to the job summary.
+- `summary` reads size-limited JSON artifacts without checking out code. It validates the run identity,
+  participant names and summary statistics, then builds the job summary from a fixed Markdown template.
+  A missing or mismatched assessment leaves the timings visible and the verdict unavailable.
+  Missing or invalid measurements suppress the comment. The original reports remain in the artifact.
+- `comment` posts the summary on same-repository pull requests other than Dependabot runs. Only this job
+  can write comments. It receives the formatted body as data and never downloads artifacts or runs PR code.

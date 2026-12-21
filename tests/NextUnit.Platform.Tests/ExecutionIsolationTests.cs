@@ -270,9 +270,9 @@ public sealed class ExecutionIsolationTests
 
     private sealed class CallbackSink(Func<TestCaseDescriptor, Task> report) : ITestExecutionSink
     {
-        public Task ReportPassedAsync(TestCaseDescriptor test, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => report(test);
-        public Task ReportSkippedAsync(TestCaseDescriptor test, IReadOnlyList<Artifact>? artifacts = null) => report(test);
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => report(test);
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, string? output = null, IReadOnlyList<Artifact>? artifacts = null) => report(test);
+        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) => report(test);
+        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) => report(test);
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) => report(test);
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) => report(test);
     }
 }
