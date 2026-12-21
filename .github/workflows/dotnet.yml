@@ -314,7 +314,7 @@ jobs:
           -p:UseLocalNextUnitPackage=true \
           -p:PublishAotPackageSmoke=true
         RuntimeIdentifier=linux-x64 UseLocalNextUnitPackage=true PublishAotPackageSmoke=true \
-          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj
+          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -RuntimeTarget net10.0/linux-x64 -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj
         dotnet publish tests/NextUnit.PackageSmoke/NextUnit.PackageSmoke.csproj \
           --configuration Release \
           --runtime linux-x64 \

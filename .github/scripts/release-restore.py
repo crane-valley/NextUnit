@@ -37,6 +37,10 @@ def restore(expected_sdk=None, expected_digest=None):
     if (expected_sdk is None) != (expected_digest is None):
         raise ValueError("Supply the build SDK and digest together")
     if expected_sdk is None:
+        expected_sdk = os.environ.get("RELEASE_SDK")
+        if os.environ.get("GITHUB_ACTIONS") == "true" and not expected_sdk:
+            raise ValueError("Missing SDK version from setup-dotnet")
+    if expected_sdk is None:
         installed = re.findall(r"^10\.0\.(\d+) ", dotnet("--list-sdks"), re.MULTILINE)
         if not installed:
             raise ValueError("Release builds require an installed stable .NET 10.0 SDK")

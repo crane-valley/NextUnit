@@ -1,4 +1,4 @@
-"""Verify the source metadata of an already signature-checked NuGet package."""
+"""Verify the source metadata before publication and after repository signature verification."""
 
 import re
 import sys

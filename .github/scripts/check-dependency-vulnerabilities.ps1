@@ -31,6 +31,9 @@ param(
     # Audit the exact assets from an earlier restore, scoped to these targets only.
     [switch] $RestoredOnly,
 
+    # dotnet list package can omit packages resolved only for a runtime identifier.
+    [string] $RuntimeTarget,
+
     [ValidateSet('warn', 'fail')]
     [string] $ExpiredEntryAction = 'warn',
 
@@ -184,6 +187,52 @@ function Read-AllowlistFile {
     return $entries.ToArray()
 }
 
+function Get-RuntimeFramework {
+    param([string] $Project, [string] $TargetName)
+
+    $file = Join-Path (Split-Path $Project) 'obj/project.assets.json'
+    $assets = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+    $target = $assets.targets[$TargetName]
+    if (-not $target) { throw "Missing restored target $TargetName in $file." }
+    $packages = @($target.Keys | Where-Object { $target[$_].type -eq 'package' })
+    if (-not $packages.Count) { throw "No packages in $TargetName." }
+    Write-Host "Auditing $TargetName packages from ${file}: $($packages -join ', ')"
+
+    # Use the selected SDK's NuGet range semantics, including prerelease versions.
+    $sdk = & dotnet --version
+    $pattern = '^' + [regex]::Escape($sdk) + ' \[(.+)\]$'
+    $line = & dotnet --list-sdks | Where-Object { $_ -match $pattern } | Select-Object -First 1
+    if (-not ($line -match $pattern)) { throw "Cannot locate SDK $sdk." }
+    Add-Type -Path (Join-Path $Matches[1] "$sdk/NuGet.Versioning.dll")
+
+    # NuGet's VulnerabilityInfo pages are additive. An unavailable page invalidates the scan.
+    $index = Invoke-RestMethod 'https://api.nuget.org/v3/vulnerabilities/index.json'
+    if ($index -isnot [array] -or $index.Count -notin (1..16)) { throw 'Invalid NuGet vulnerability index.' }
+    $matchesFound = foreach ($entry in $index) {
+        $uri = [uri]$entry.'@id'
+        if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'api.nuget.org') { throw 'Invalid NuGet advisory URL.' }
+        $page = (Invoke-WebRequest $uri -MaximumRedirection 0).Content | ConvertFrom-Json -AsHashtable
+        if ($page -isnot [System.Collections.IDictionary]) { throw "Invalid vulnerability page $uri." }
+        foreach ($key in $packages) {
+            $id, $version = $key -split '/', 2
+            foreach ($item in $page[$id.ToLowerInvariant()]) {
+                $range = [NuGet.Versioning.VersionRange]::Parse($item.versions)
+                if ($range.Satisfies([NuGet.Versioning.NuGetVersion]::Parse($version))) {
+                    [pscustomobject]@{
+                        id = $id
+                        resolvedVersion = $version
+                        vulnerabilities = @([pscustomobject]@{
+                            advisoryurl = $item.url
+                            severity = @('Low', 'Moderate', 'High', 'Critical')[$item.severity]
+                        })
+                    }
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ framework = $TargetName; transitivePackages = @($matchesFound) }
+}
+
 function Get-TargetVulnerability {
     param(
         [string] $Path,
@@ -273,7 +322,14 @@ function Get-TargetVulnerability {
             -Path ([string](Get-OptionalProperty -InputObject $project -Name 'path'))
         $scanned.Add($projectPath)
 
-        foreach ($framework in (Get-OptionalArray -InputObject $project -Name 'frameworks')) {
+        $frameworks = @(Get-OptionalArray -InputObject $project -Name 'frameworks')
+        if ($RuntimeTarget) {
+            if (-not $RestoredOnly -or [IO.Path]::GetExtension($Path) -ne '.csproj') {
+                throw 'RuntimeTarget requires a restored project.'
+            }
+            $frameworks += Get-RuntimeFramework -Project $Path -TargetName $RuntimeTarget
+        }
+        foreach ($framework in $frameworks) {
             $moniker = [string](Get-OptionalProperty -InputObject $framework -Name 'framework')
             $packages = @(Get-OptionalArray -InputObject $framework -Name 'topLevelPackages') +
                         @(Get-OptionalArray -InputObject $framework -Name 'transitivePackages')

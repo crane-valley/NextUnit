@@ -83,7 +83,7 @@ jobs:
       run: |
         dotnet restore samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj --runtime linux-x64 -p:PublishAotSampleTests=true
         RuntimeIdentifier=linux-x64 PublishAotSampleTests=true \
-          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj
+          pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -RuntimeTarget net10.0/linux-x64 -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt -Target samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj
         dotnet publish samples/NextUnit.SampleTests/NextUnit.SampleTests.csproj --no-restore \
           --configuration Release \
           --runtime linux-x64 \

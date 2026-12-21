@@ -60,11 +60,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # No step here talks to git, and this workflow uploads an artifact, so
-          # the checkout must not leave a credential in .git/config.
           persist-credentials: false
 
       - name: Setup .NET
+        id: setup
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
@@ -104,6 +103,8 @@ jobs:
 
       - name: Pin SDK and resolve the release graph
         id: restore
+        env:
+          RELEASE_SDK: ${{ steps.setup.outputs.dotnet-version }}
         run: python3 .github/scripts/release-restore.py
 
       - name: Audit the release graph
@@ -176,11 +177,16 @@ jobs:
             "NextUnit.TestAdapter.$PACKAGE_VERSION.snupkg"
             "NextUnit.AspNetCore.$PACKAGE_VERSION.snupkg"
           )
+          commit=$(git rev-parse HEAD)
           for expected_file in "${expected_files[@]}"; do
             path="./artifacts/packages/$expected_file"
             if [ ! -f "$path" ]; then
               echo "Error: required package file not found: $path"
               exit 1
+            fi
+            if [[ "$expected_file" == *.nupkg ]]; then
+              package=${expected_file%."$PACKAGE_VERSION".nupkg}
+              python3 .github/scripts/verify-package-metadata.py "$path" "$package" "$PACKAGE_VERSION" "$commit"
             fi
             echo "Verified $path"
           done
@@ -242,8 +248,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # No step here talks to git, and this workflow uploads an artifact, so
-          # the checkout must not leave a credential in .git/config.
           persist-credentials: false
 
       - name: Setup .NET

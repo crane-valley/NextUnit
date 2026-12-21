@@ -339,8 +339,8 @@ nuget.org publishing credential.
 1. `build` - selects an exact .NET 10 SDK, generates temporary NuGet lock files for the solution,
    records a digest of the resolved graphs including package content hashes, and audits the restored
    dependencies. It builds and packs eleven release files (seven `.nupkg` plus four `.snupkg`),
-   verifies that exact set, then seals a sha256 manifest of it as a job output and uploads the packages
-   as an artifact. No OIDC permission.
+   verifies the file set and package source metadata against the checkout, then seals a SHA-256 manifest
+   as a job output and uploads the packages as an artifact. No OIDC permission.
 2. `smoke` - requires the same SDK and lock graph digest before building and testing. It verifies the
    artifact against the sealed manifest, then checks both PackageSmoke projects, VSTest, and the template
    against the downloaded packages. Full audits of the solution and consumer assets block publishing on

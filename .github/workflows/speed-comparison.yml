@@ -80,7 +80,7 @@ jobs:
         run: |
           # RUNNER_TEMP rather than the runner context: the latter is unavailable in job-level env,
           # and an invalid context there silently removes the whole workflow from the check list.
-          history_file="$RUNNER_TEMP/round-robin-runtime.jsonl"
+          history_file="$RUNNER_TEMP/${HISTORY_PATH##*/}"
           : > "$history_file"
 
           # An absent branch and an unreachable remote must not look alike. Treating a network or
@@ -216,14 +216,24 @@ jobs:
             const sections = ['## Speed Comparison Results (round-robin)'];
             for (const [name, header] of reports) {
               const path = 'results/' + name;
-              if (name === 'REGRESSION_REPORT.md' && !fs.existsSync(path)) continue;
+              if (!fs.existsSync(path)) {
+                core.warning('Missing benchmark report: ' + name);
+                continue;
+              }
               const stat = fs.lstatSync(path);
-              if (!stat.isFile() || stat.size > 30000) throw Error('Invalid report file');
-              const report = fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
-              if (!report.startsWith(header + '\n') || report.includes('~~~~')) throw Error('Invalid report format');
+              if (!stat.isFile() || stat.size > 30000) {
+                core.warning('Invalid file type or oversized report: ' + name);
+                continue;
+              }
+              const report = fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+              if (!report.startsWith(header + '\n') || report.includes('~~~~')) {
+                core.warning('Unexpected benchmark report format: ' + name);
+                continue;
+              }
               // Render PR-controlled text literally, including links and mentions.
               sections.push('~~~~text\n' + report + '\n~~~~');
             }
+            if (sections.length === 1) return;
             await github.rest.issues.createComment({
               ...context.repo,
               issue_number: context.issue.number,
@@ -253,9 +263,19 @@ jobs:
           AFTER: ${{ needs.benchmark.outputs.history-after }}
         run: |
           set -euo pipefail
-          prepared="$GITHUB_WORKSPACE/prepared/round-robin-runtime.jsonl"
-          [[ -f "$prepared" && ! -L "$prepared" && "$AFTER" =~ ^[0-9a-f]{64}$ && "$BEFORE" =~ ^[0-9a-f]{64}$ ]]
-          [[ "$(sha256sum < "$prepared" | cut -d' ' -f1)" == "$AFTER" ]]
+          prepared="$GITHUB_WORKSPACE/prepared/${HISTORY_PATH##*/}"
+          if [[ ! -f "$prepared" || -L "$prepared" ]]; then
+            echo "::error::Missing or invalid prepared history file."
+            exit 1
+          fi
+          if [[ ! "$AFTER" =~ ^[0-9a-f]{64}$ || ! "$BEFORE" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Missing or invalid history digest from the benchmark."
+            exit 1
+          fi
+          if [[ "$(sha256sum < "$prepared" | cut -d' ' -f1)" != "$AFTER" ]]; then
+            echo "::error::Downloaded history does not match the prepared digest."
+            exit 1
+          fi
 
           # Build the index from the remote tree without checking out or executing any of its files.
           for attempt in 1 2 3; do

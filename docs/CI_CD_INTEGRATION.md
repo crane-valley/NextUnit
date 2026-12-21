@@ -177,6 +177,9 @@ TUnit, xUnit, NUnit, and MSTest configurations of `tools/speed-comparison`.
 
 Package integration audits the temporary VSTest project before its intentional test failure and the
 Linux Native AOT packages before publishing the executable. Nightly also audits the AOT sample.
+For AOT, the scanner also checks the runtime-specific target in `project.assets.json` against
+[NuGet advisory data](https://learn.microsoft.com/en-us/nuget/api/vulnerability-info) because the
+package list can omit dependencies that appear only in that target.
 These checks and the [release checks](RELEASE_PROCESS.md) use `-RestoredOnly` to inspect the
 existing assets of each named target without replacing its restore settings. A missing project
 result, scan failure, expired exception, or unapproved vulnerability fails these checks.

@@ -260,10 +260,12 @@ chain silently and postpone a real regression by weeks.
 One workflow, `speed-comparison.yml`, keeps its existing weekly schedule and path-filtered pull-request run.
 No second scheduled comparison was added.
 
-- `benchmark` fetches the history, measures, analyses, reports, and fails on a confirmed regression.
-  It runs with `contents: read`.
-- `publish-history` appends the run to `benchmark-data`. It is a separate job so that the token able to
-  write to a branch is never held by a job that builds and runs pull-request code. It retries on a rejected
-  push by refetching and reapplying its record, and a workflow-level concurrency group keyed on the ref
-  stops two default-branch runs from racing in the first place.
+- `benchmark` fetches the history, measures, analyses, reports, and prepares the updated history with
+  read-only permissions. A confirmed regression still produces a record before the job fails.
+- `publish-history` checks the artifact digest and commits only the prepared history to `benchmark-data`.
+  It refetches after a rejected push and retries only if the baseline is unchanged. If another run
+  changed the history, rerun the whole workflow to measure against that baseline. A workflow-level
+  concurrency group normally prevents this race.
+- `comment` posts bounded reports as literal text on eligible same-repository pull requests. Only this
+  job can write pull request comments.
 - `summary` publishes both reports to the job summary.
