@@ -23,6 +23,16 @@ Round-robin mode is the source of the table in `docs/PERFORMANCE.md`. It:
 
 The round count must be a positive multiple of seven. The default is 21.
 
+### Reading the comparison
+
+The GitHub Actions summary and eligible pull-request comments show the regression verdict first.
+The Native AOT table reports median time and standard deviation. The JIT table divides each median by
+the NextUnit JIT median, so a ratio of 1.20× means the framework took 20% longer in that run.
+
+Expand the sections below the tables for timing statistics, versions, the environment, the measurement
+method and regression analysis. The regression check uses reference-normalized history. A warming
+baseline means there is insufficient history to make a decision.
+
 ### Process deadlines
 
 The sample benchmark and the comparison runners allow 900 seconds per build or publish and

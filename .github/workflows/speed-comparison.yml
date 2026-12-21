@@ -16,6 +16,7 @@ on:
       - 'benchmarks/Shared/**'
       - 'tools/speed-comparison/**'
       - '.github/workflows/speed-comparison.yml'
+      - '.github/scripts/test-speed-summary.py'
 
 permissions:
   contents: read
@@ -29,6 +30,7 @@ concurrency:
 env:
   DOTNET_VERSION: '10.0.x'
   DOTNET_NOLOGO: true
+  SERIES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'baseline' || 'pull-request' }}
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   # The rolling history lives on an orphan branch rather than in an artifact or a cache: artifacts
   # expire and caches are evicted, while a branch survives runner churn and stays reviewable.
@@ -132,13 +134,18 @@ jobs:
       # never enters the history has no predecessor of its own, so a pull request or a manual dispatch on
       # a side branch reports against the baseline without ever being able to fail on it.
       - name: Check for a performance regression
-        env:
-          SERIES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'baseline' || 'pull-request' }}
         run: |
           dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- \
             --analyze-regression \
             --history "$HISTORY_FILE" \
-            --series "$SERIES"
+            --series "$SERIES" \
+            --assessment tools/speed-comparison/results/regression-assessment.json
+
+      - name: Check the renderer against this run's measurements and verdicts
+        if: github.event_name == 'pull_request'
+        env:
+          MEASURED_RESULTS: tools/speed-comparison/results
+        run: python3 .github/scripts/test-speed-summary.py
 
       - name: Note whether a history record was produced
         id: history-record
@@ -161,6 +168,7 @@ jobs:
             tools/speed-comparison/results/RUNTIME_COMPARISON.md
             tools/speed-comparison/results/runtime-comparison.json
             tools/speed-comparison/results/REGRESSION_REPORT.md
+            tools/speed-comparison/results/regression-assessment.json
           retention-days: 90
         # Guarded on the measurement step, not on the job: RUNTIME_COMPARISON.md is tracked in Git, so a
         # run that failed before overwriting it would otherwise publish the committed numbers under
@@ -192,52 +200,24 @@ jobs:
   comment:
     name: Comment on the pull request
     runs-on: ubuntu-latest
-    needs: benchmark
+    needs: [benchmark, summary]
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' && needs.benchmark.outputs.measured == 'true' &&
-          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+          needs.summary.outputs.body != '' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]' }}
     permissions:
       pull-requests: write
     continue-on-error: true
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: speed-comparison-results-${{ needs.benchmark.outputs.artifact-attempt }}
-          path: results
-
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          COMMENT_JSON: ${{ needs.summary.outputs.body }}
         with:
           script: |
-            const fs = require('node:fs');
-            const reports = [
-              ['RUNTIME_COMPARISON.md', '# Round-robin runtime comparison'],
-              ['REGRESSION_REPORT.md', '## Performance regression check']
-            ];
-            const sections = ['## Speed Comparison Results (round-robin)'];
-            for (const [name, header] of reports) {
-              const path = 'results/' + name;
-              if (!fs.existsSync(path)) {
-                core.warning('Missing benchmark report: ' + name);
-                continue;
-              }
-              const stat = fs.lstatSync(path);
-              if (!stat.isFile() || stat.size > 30000) {
-                core.warning('Invalid file type or oversized report: ' + name);
-                continue;
-              }
-              const report = fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-              if (!report.startsWith(header + '\n') || report.includes('~~~~')) {
-                core.warning('Unexpected benchmark report format: ' + name);
-                continue;
-              }
-              // Render PR-controlled text literally, including links and mentions.
-              sections.push('~~~~text\n' + report + '\n~~~~');
-            }
-            if (sections.length === 1) return;
             await github.rest.issues.createComment({
               ...context.repo,
               issue_number: context.issue.number,
-              body: sections.join('\n\n')
+              body: JSON.parse(process.env.COMMENT_JSON)
             });
 
   publish-history:
@@ -325,42 +305,241 @@ jobs:
     runs-on: ubuntu-latest
     needs: benchmark
     if: always()
+    outputs:
+      body: ${{ steps.render.outputs.body }}
 
     steps:
       - name: Download results
+        if: needs.benchmark.outputs.measured == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: speed-comparison-results-${{ needs.benchmark.outputs.artifact-attempt }}
           path: results
         continue-on-error: true
 
-      - name: Generate job summary
+      # Render in an isolated job. Never execute code from a PR checkout or artifact here.
+      - name: Render benchmark results
+        id: render
+        shell: python3 -I {0}
+        env:
+          BENCHMARK_STATUS: ${{ needs.benchmark.result }}
         run: |
-          echo "# Speed Comparison Benchmark Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          import json
+          import math
+          import os
+          import re
+          import stat
+          from datetime import datetime, timezone
+          from pathlib import Path
 
-          LATEST_MD=$(find results -name "RUNTIME_COMPARISON.md" -type f 2>/dev/null | head -1)
+          # Neither this job nor the PR writer checks out the pull request. Artifacts supply data only.
+          aot = ("NextUnit (AOT)", "TUnit (AOT)")
+          jit = ("NextUnit", "TUnit", "NUnit", "MSTest", "xUnit")
+          subjects = (aot[0], jit[0])
+          invalid = (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError)
 
-          if [ -n "$LATEST_MD" ] && [ -f "$LATEST_MD" ]; then
-            cat "$LATEST_MD" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            # The results now survive a failing job, because a confirmed regression fails after measuring.
-            # The message therefore reports the measurement, not the job.
-            echo "✅ Benchmarks measured successfully" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ Benchmark results not found" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Available files:" >> $GITHUB_STEP_SUMMARY
-            find results -type f 2>/dev/null || echo "No files found" >> $GITHUB_STEP_SUMMARY
-          fi
+          def require(condition):
+              if not condition:
+                  raise ValueError("Invalid benchmark data")
 
-          REGRESSION_MD=$(find results -name "REGRESSION_REPORT.md" -type f 2>/dev/null | head -1)
+          def read(name, limit):
+              path = Path("results") / name
+              info = path.lstat()
+              require(not path.parent.is_symlink() and stat.S_ISREG(info.st_mode) and info.st_size <= limit)
+              item = json.loads(path.read_text(encoding="utf-8-sig"))
+              require(item["RunId"] == os.environ["GITHUB_RUN_ID"] and item["Commit"] == os.environ["GITHUB_SHA"])
+              return item
 
-          if [ -n "$REGRESSION_MD" ] && [ -f "$REGRESSION_MD" ]; then
-            echo "" >> $GITHUB_STEP_SUMMARY
-            cat "$REGRESSION_MD" >> $GITHUB_STEP_SUMMARY
-          fi
+          def timestamp(item):
+              raw = item["GeneratedAtUtc"]
+              require(isinstance(raw, str))
+              value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+              require(value.tzinfo is not None)
+              return value.astimezone(timezone.utc)
 
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Job Status**: ${{ needs.benchmark.result }}" >> $GITHUB_STEP_SUMMARY
-        continue-on-error: true
+          def count(value, minimum=0):
+              require(type(value) is int and minimum <= value <= 2**31 - 1)
+              return value
+
+          def number(value, minimum=0, maximum=1e12):
+              require(type(value) in (int, float) and math.isfinite(value) and minimum <= value <= maximum)
+              return value
+
+          def label(value):
+              # Dynamic labels never become mentions, links, HTML, Markdown delimiters or table separators.
+              if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9 .(),+_/-]{1,100}", value.replace(" @ ", " at ")):
+                  return f"`{value}`"
+              return "—"
+
+          def indexed(rows, names):
+              require(isinstance(rows, list) and len(rows) == len(names))
+              result = {row["Framework"]: row for row in rows}
+              require(result.keys() == set(names))
+              return result
+
+          def details(title, content):
+              return f"<details>\n<summary>{title}</summary>\n\n{content}\n\n</details>"
+
+          def timings(run):
+              require(run["BenchmarkId"] == "round-robin-runtime")
+              rounds = count(run["Rounds"], 1)
+              tests = count(run["ExpectedTestCount"], 1)
+              rows = indexed(run["Summaries"], aot + jit)
+              require(rounds % len(rows) == 0)
+              for row in rows.values():
+                  require(count(row["Runs"]) == rounds)
+                  low = number(row["MinimumMilliseconds"])
+                  high = number(row["MaximumMilliseconds"])
+                  require(0 < low <= number(row["MedianMilliseconds"]) <= high)
+                  mean = number(row["MeanMilliseconds"])
+                  require(low <= mean <= high or math.isclose(mean, low) or math.isclose(mean, high))
+                  number(row["StandardDeviationMilliseconds"])
+
+              base = rows["NextUnit"]["MedianMilliseconds"]
+              stats = ["| Framework | Version | Mean | StdDev | Min | Max |", "| --- | --- | ---: | ---: | ---: | ---: |"]
+              lines = [f"{tests} tests · {rounds} measured runs per framework"]
+              for mode, names, metric in [("Native AOT", aot, "StdDev"), ("JIT", jit, "Median / NextUnit")]:
+                  lines.extend(["", f"### {mode}", "", f"| Framework | Median | {metric} |", "| --- | ---: | ---: |"])
+                  for name in sorted(names, key=lambda key: rows[key]["MedianMilliseconds"]):
+                      row = rows[name]
+                      median = row["MedianMilliseconds"]
+                      deviation = row["StandardDeviationMilliseconds"]
+                      extra = f"{deviation:.2f} ms" if names == aot else f"{number(median / base):.2f}×"
+                      display = name.removesuffix(" (AOT)")
+                      time = f"{median:.2f} ms"
+                      if name in subjects:
+                          display, time = f"**{display}**", f"**{time}**"
+                      lines.append(f"| {display} | {time} | {extra} |")
+                      stats.append(f"| {name} | {label(row['Version'])} | {row['MeanMilliseconds']:.2f} ms | "
+                                   f"{deviation:.2f} ms | {row['MinimumMilliseconds']:.2f} ms | {row['MaximumMilliseconds']:.2f} ms |")
+
+              utc = timestamp(run)
+              environment = [
+                  f"- Measured {utc:%Y-%m-%d %H:%M:%S} UTC on {label(run['OperatingSystem'])} ({label(run['Architecture'])}).",
+                  f"- SDK {label(run['DotNetSdkVersion'])} · Runtime {label(run['Runtime'])} · CPU {label(run['Processor'])}.",
+                  f"- Runner {label(run['RunnerImage'])} · Metric revision {count(run['MetricRevision'], 1)}.",
+                  "- Each executable runs once to warm up. The order rotates each round. Build and publish time are excluded.",
+                  "- MTP runs with `--no-progress --no-ansi` and redirected output. Telemetry and TUnit HTML reports are off.",
+                  "- JIT ratios divide the framework median by the NextUnit JIT median. Lower is faster."
+              ]
+              return ("\n".join(lines), details("Timing statistics and versions", "\n".join(stats)),
+                      details("Environment and method", "\n".join(environment)))
+
+          def probability(value, alpha):
+              if value < 0.0001:
+                  return "<0.0001"
+              if value > 0.9999:
+                  return ">0.9999"
+              rounded = f"{value:.4f}"
+              return f"<{alpha:g}" if value < alpha <= float(rounded) else rounded
+
+          def analysis(run):
+              gate = read("regression-assessment.json", 30000)
+              series = {"pull-request": "PullRequest", "baseline": "Baseline"}[os.environ["SERIES"]]
+              require(timestamp(gate) == timestamp(run) and gate["Series"] == series)
+              minimum = count(gate["MinimumBaselineRuns"], 1)
+              samples = count(gate["MinimumComparableSamples"], 1)
+              matching = count(gate["BaselineRunCount"])
+              alpha = number(gate["SignificanceLevel"], 0, 1)
+              explanations = {
+                  "Stable": "Stable", "Improved": "Improved", "Suspected": "Suspected regression",
+                  "Confirmed": "Confirmed regression", "InsufficientBaseline": "Baseline warming up"
+              }
+              history = f"{matching} matching run" + ("" if matching == 1 else "s")
+              lines = [f"{history}. Each mode needs {minimum} usable runs and {samples} valid samples per run."]
+              short = {}
+              investigate = False
+              for field, title in [("Assessments", "Same-mode comparison"), ("CrossModeAssessments", "Cross-mode diagnostic")]:
+                  entries = indexed(gate[field], subjects)
+                  lines.extend(["", f"**{title}**", "",
+                                "| Mode | Usable runs | Median | Baseline | Change | Verdict |",
+                                "| --- | ---: | ---: | ---: | ---: | --- |"])
+                  evidence = []
+                  for name, mode in zip(subjects, ("AOT", "JIT")):
+                      row = entries[name]
+                      verdict = row["Verdict"]
+                      text = explanations[verdict]
+                      usable = count(row["BaselineRunCount"])
+                      valid = count(row["CurrentSampleCount"])
+                      require(usable <= matching and valid <= run["Rounds"])
+                      current = f"{number(row['CurrentNormalizedMedian']):.4f}" if valid else "—"
+                      if verdict == "InsufficientBaseline":
+                          if valid < samples:
+                              text = "Too few samples" if valid else "No valid samples"
+                          cells = "— | —"
+                      else:
+                          require(usable >= minimum and valid >= samples)
+                          if verdict == "Confirmed":
+                              require(field == "Assessments" and gate["Series"] == "Baseline")
+                          change = number(row["RelativeChange"], -1)
+                          probabilities = [number(row[key], 0, 1) for key in ("RegressionProbability", "ImprovementProbability")]
+                          slower, faster = (probability(p, alpha) for p in probabilities)
+                          cells = f"{number(row['BaselineNormalizedMedian']):.4f} | {change:+.1%}"
+                          evidence.append(f"- {mode} · robust spread {number(row['BaselineRobustDeviation']):.4f}"
+                                          f" · p (slower) {slower} · p (faster) {faster}")
+                      lines.append(f"| {mode} | {usable} | {current} | {cells} | {text} |")
+                      if field == "Assessments":
+                          short[mode] = text
+                      elif verdict == "Suspected":
+                          investigate = True
+                  if evidence:
+                      lines.extend(["", *evidence])
+
+              if len(set(short.values())) == 1:
+                  headline = short["JIT"]
+              else:
+                  headline = " · ".join(f"{mode} — {text}" for mode, text in short.items())
+              if "Confirmed regression" in short.values():
+                  icon = "🔴"
+              elif any(v not in ("Improved", "Stable") for v in short.values()) or investigate:
+                  icon = "🟡"
+              else:
+                  icon = "🟢"
+              status = f"{icon} **{headline}**"
+              if headline == "Baseline warming up":
+                  status += f" · {history}. Each mode needs {minimum} usable runs."
+              if investigate:
+                  status += " · Investigate the cross-mode shift."
+
+              change = number(gate["MinimumRelativeChange"], 0, 1)
+              deviations = number(gate["RobustDeviationMultiple"])
+              lines.extend(["", "Medians are normalized against the geometric mean of the references in each round. "
+                            "Only same-mode comparisons affect the gate. AOT has one reference, so a shared slowdown can cancel out.",
+                            "", f"A regression requires a slowdown of at least {change:.0%} and at least {deviations:g} robust standard "
+                            f"deviations above the baseline median. It must pass a one-sided Mann–Whitney U test at p < {alpha:g}. "
+                            "Only consecutive recorded regressions fail the gate."])
+              if gate["Series"] == "PullRequest":
+                  lines.extend(["", "This read-only run cannot confirm a regression or update history."])
+              skipped = count(gate["SkippedRecordCount"])
+              if skipped:
+                  lines.extend(["", f"{skipped} history records used a different schema and were skipped."])
+              updates = gate["ReferenceVersionChanges"]
+              require(isinstance(updates, list) and len(updates) <= len(aot + jit))
+              if updates:
+                  lines.extend(["", "**Reference version changes**", ""])
+                  for update in updates:
+                      require(isinstance(update, str))
+                      old, separator, new = update.partition(" -> ")
+                      lines.append(f"- {label(old)} → {label(new)}" if separator else f"- {label(update)}")
+              return status, details("Regression analysis", "\n".join(lines))
+
+          body = ""
+          try:
+              run = read("runtime-comparison.json", 2_000_000)
+              tables, stats, method = timings(run)
+          except invalid:
+              print("::warning::Missing or invalid benchmark measurements")
+          else:
+              try:
+                  status, regression = analysis(run)
+              except invalid:
+                  print("::warning::Missing or invalid regression assessment")
+                  status, regression = "⚪ **Regression analysis unavailable**", ""
+              body = "\n\n".join(filter(None, ["## ⚡ Speed Comparison", status, tables, stats, method, regression]))
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              print(body or "## Speed Comparison\n\nNo valid benchmark measurements were available.", file=stream)
+              print(f"\n**Benchmark job** · {os.environ['BENCHMARK_STATUS']}", file=stream)
+          if body:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+                  print("body=" + json.dumps(body, ensure_ascii=False), file=stream)
