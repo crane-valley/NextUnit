@@ -30,7 +30,11 @@ internal sealed class ParallelScheduler
     /// <param name="outcome">The test outcome.</param>
     public void ReportOutcome(TestCaseId testId, TestOutcome outcome)
     {
-        _outcomes.TryAdd(testId, outcome);
+        if (_graph.Nodes.TryGetValue(testId, out var node) &&
+            (node.Dependents.Count > 0 || node.Method is { Dependents.Count: > 0 }))
+        {
+            _outcomes.TryAdd(testId, outcome);
+        }
     }
 
     /// <summary>
@@ -93,6 +97,28 @@ internal sealed class ParallelScheduler
         while (ready.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (ready.Count == 1)
+            {
+                var single = ready.Dequeue();
+                if (!AreDependenciesComplete(single, completed))
+                {
+                    continue;
+                }
+
+                var skip = ShouldSkipDueToFailedDependencies(single);
+                if (skip)
+                {
+                    ReportOutcome(single.Test.Id, TestOutcome.Skipped);
+                    Complete(single);
+                }
+                yield return SingleBatch(single.Test, skip);
+                if (!skip)
+                {
+                    Complete(single);
+                }
+                continue;
+            }
 
             // Collect all tests that are ready to run, separating those to skip
             var readyTests = new List<DependencyGraph.Node>();
@@ -175,6 +201,21 @@ internal sealed class ParallelScheduler
         }
     }
 
+    private TestBatch SingleBatch(TestCaseDescriptor test, bool skip)
+    {
+        var parallel = test.Parallel;
+        var serial = skip || parallel.NotInParallel;
+        return new TestBatch
+        {
+            Tests = [skip ? test.WithSkipReason("Dependency failed") : test],
+            MaxDegreeOfParallelism = serial ? 1 : parallel.ParallelLimit ?? _globalMaxDegreeOfParallelism,
+            IsSerial = serial,
+            IsSkipBatch = skip,
+            ParallelGroup = serial ? null : parallel.ParallelGroup,
+            ConstraintKeys = !skip && parallel.NotInParallel ? parallel.ConstraintKeys.Distinct().ToArray() : []
+        };
+    }
+
     /// <summary>
     /// Groups ready tests into batches based on parallel execution constraints.
     /// </summary>
@@ -247,10 +288,7 @@ internal sealed class ParallelScheduler
         {
             batches.Add(new TestBatch
             {
-                Tests = constraintGroup.Nodes
-                    .OrderByDescending(static node => node.Test.Priority)
-                    .Select(static node => node.Test)
-                    .ToList(),
+                Tests = constraintGroup.Nodes.Select(static node => node.Test).ToList(),
                 MaxDegreeOfParallelism = 1,
                 IsSerial = true,
                 ParallelGroup = null,
@@ -259,17 +297,13 @@ internal sealed class ParallelScheduler
         }
 
         // Group parallel tests by their ParallelLimit, preserving priority order within each group
-        var testsByLimit = parallelTests
-            .GroupBy(n => n.Test.Parallel.ParallelLimit ?? _globalMaxDegreeOfParallelism)
-            .Select(g => (Limit: g.Key, Nodes: g.OrderByDescending(n => n.Test.Priority).ToList()))
-            .ToList();
-
-        foreach (var (limit, nodes) in testsByLimit)
+        var testsByLimit = parallelTests.GroupBy(n => n.Test.Parallel.ParallelLimit ?? _globalMaxDegreeOfParallelism);
+        foreach (var group in testsByLimit)
         {
             batches.Add(new TestBatch
             {
-                Tests = nodes.Select(static node => node.Test).ToList(),
-                MaxDegreeOfParallelism = limit,
+                Tests = group.Select(static node => node.Test).ToList(),
+                MaxDegreeOfParallelism = group.Key,
                 IsSerial = false,
                 ParallelGroup = null,
                 ConstraintKeys = Array.Empty<string>()

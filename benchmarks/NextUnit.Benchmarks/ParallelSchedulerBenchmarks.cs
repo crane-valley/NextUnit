@@ -11,15 +11,30 @@ public class ParallelSchedulerBenchmarks
     [Params(100, 1_000, 10_000)]
     public int TestCount { get; set; }
 
+    public enum Workload
+    {
+        Independent,
+        DependencyChain,
+        DistinctKeys
+    }
+
+    [ParamsAllValues]
+    public Workload Scenario { get; set; }
+
     [GlobalSetup]
     public void Setup()
     {
         var tests = Enumerable.Range(0, TestCount)
-            .Select(static index => new TestCaseDescriptor
+            .Select(index => new TestCaseDescriptor
             {
                 Id = new TestCaseId($"SchedulerTests.Test{index}"),
                 DisplayName = $"Test{index}",
-                Parallel = new ParallelInfo { ParallelLimit = 8 }
+                Dependencies = Scenario == Workload.DependencyChain && index > 0
+                    ? [new TestCaseId($"SchedulerTests.Test{index - 1}")]
+                    : [],
+                Parallel = Scenario == Workload.DistinctKeys
+                    ? new ParallelInfo { NotInParallel = true, ConstraintKeys = [$"key{index}"] }
+                    : new ParallelInfo { ParallelLimit = 8 }
             })
             .ToArray();
 

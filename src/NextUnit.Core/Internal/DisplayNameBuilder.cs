@@ -1,8 +1,8 @@
 using System.Collections;
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace NextUnit.Internal;
@@ -13,8 +13,9 @@ namespace NextUnit.Internal;
 /// </summary>
 internal static class DisplayNameBuilder
 {
-    private static readonly ConcurrentDictionary<Type, IDisplayNameFormatter> _formatterCache = new();
-    private static readonly ConcurrentDictionary<Type, byte> _warnedFormatters = new();
+    private static readonly ConditionalWeakTable<Type, IDisplayNameFormatter> _formatterCache = new();
+    private static readonly ConditionalWeakTable<Type, object> _warnedFormatters = new();
+    private static readonly object _warningMarker = new();
 
     /// <summary>
     /// Builds a display name for a test case using the priority order:
@@ -84,7 +85,7 @@ internal static class DisplayNameBuilder
     {
         // Warn once per formatter type: an always-failing formatter is invoked once per expanded data
         // row, so repeating the warning would flood logs and slow discovery on large data sources.
-        if (!_warnedFormatters.TryAdd(formatterType, 0))
+        if (!_warnedFormatters.TryAdd(formatterType, _warningMarker))
         {
             return;
         }
@@ -97,22 +98,51 @@ internal static class DisplayNameBuilder
     /// <summary>
     /// Formats a display name template by replacing placeholders with argument values.
     /// Supports {0}, {1}, etc. for positional arguments.
-    /// Uses StringBuilder for efficient in-place replacements.
+    /// Only placeholders in the original template are interpreted.
     /// </summary>
     /// <param name="template">The template string with placeholders.</param>
     /// <param name="arguments">The arguments to substitute.</param>
     /// <returns>The formatted display name.</returns>
     public static string FormatWithPlaceholders(string template, object?[] arguments)
     {
-        var sb = new StringBuilder(template);
-
-        for (var i = 0; i < arguments.Length; i++)
+        StringBuilder? result = null;
+        Dictionary<int, string>? formatted = null;
+        var start = 0;
+        for (var pos = 0; pos < template.Length; pos++)
         {
-            var placeholder = $"{{{i}}}";
-            sb.Replace(placeholder, FormatArgument(arguments[i]));
-        }
+            if (template[pos] != '{')
+            {
+                continue;
+            }
+            var end = pos + 1;
+            while (end < template.Length && char.IsAsciiDigit(template[end]))
+            {
+                end++;
+            }
+            var digits = template.AsSpan(pos + 1, end - pos - 1);
+            if (end == template.Length || template[end] != '}' ||
+                (digits.Length > 1 && digits[0] == '0') ||
+                !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
+                index >= arguments.Length)
+            {
+                continue;
+            }
 
-        return sb.ToString();
+            result ??= new StringBuilder(template.Length);
+            result.Append(template, start, pos - start);
+            if (formatted is null || !formatted.TryGetValue(index, out var value))
+            {
+                value = FormatArgument(arguments[index]);
+                if (template.AsSpan(end + 1).Contains('{'))
+                {
+                    (formatted ??= [])[index] = value;
+                }
+            }
+            result.Append(value);
+            pos = end;
+            start = end + 1;
+        }
+        return result is null ? template : result.Append(template, start, template.Length - start).ToString();
     }
 
     /// <summary>

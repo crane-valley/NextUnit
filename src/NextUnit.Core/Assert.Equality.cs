@@ -74,8 +74,8 @@ public static partial class Assert
         {
             if (expectedStr != actualStr)
             {
-                var richMessage = Internal.AssertionMessageFormatter.FormatStringDifference(expectedStr, actualStr);
-                throw new AssertionFailedException(message ?? richMessage);
+                throw new AssertionFailedException(message ??
+                    Internal.AssertionMessageFormatter.FormatStringDifference(expectedStr, actualStr));
             }
             return;
         }
@@ -84,20 +84,19 @@ public static partial class Assert
         if (expected is IEnumerable expectedEnum && actual is IEnumerable actualEnum
             && expected is not string && actual is not string)
         {
-            var expectedItems = expectedEnum.Cast<object?>().ToList();
-            var actualItems = ReferenceEquals(expectedEnum, actualEnum)
-                ? expectedItems
-                : actualEnum.Cast<object?>().ToList();
-            if (!expectedItems.SequenceEqual(actualItems))
+            if (ReferenceEquals(expectedEnum, actualEnum) || EqualPrimitiveArrays(expectedEnum, actualEnum))
             {
-                throw new AssertionFailedException(message ??
-                    Internal.AssertionMessageFormatter.FormatCollectionDifference(expectedItems, actualItems));
+                return;
+            }
+
+            var difference = Internal.AssertionMessageFormatter.CompareCollections(expectedEnum, actualEnum, message);
+            if (difference is not null)
+            {
+                throw new AssertionFailedException(difference);
             }
             return;
         }
 
-        // EqualityComparer<T>.Default avoids boxing value-type arguments while keeping the
-        // semantics of object.Equals, including NaN being equal to NaN.
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
         {
             // For complex objects, use rich formatting
@@ -105,14 +104,30 @@ public static partial class Assert
                 !expected.GetType().IsPrimitive && !actual.GetType().IsPrimitive &&
                 expected.GetType() != typeof(decimal) && actual.GetType() != typeof(decimal))
             {
-                var richMessage = Internal.AssertionMessageFormatter.FormatObjectDifference(expected, actual);
-                throw new AssertionFailedException(message ?? richMessage);
+                throw new AssertionFailedException(message ??
+                    Internal.AssertionMessageFormatter.FormatObjectDifference(expected, actual));
             }
 
             throw new AssertionFailedException(
                 message ?? $"Expected: {expected}; Actual: {actual}");
         }
     }
+
+    // Restrict the span fast path to arrays whose element equality agrees with object.Equals.
+    // The CLR can cast between signed and unsigned arrays, so require identical runtime types.
+    private static bool EqualPrimitiveArrays(IEnumerable expected, IEnumerable actual) =>
+        expected.GetType() == actual.GetType() && (expected, actual) switch
+        {
+            (byte[] left, byte[] right) => left.AsSpan().SequenceEqual(right),
+            (short[] left, short[] right) => left.AsSpan().SequenceEqual(right),
+            (int[] left, int[] right) => left.AsSpan().SequenceEqual(right),
+            (long[] left, long[] right) => left.AsSpan().SequenceEqual(right),
+            (char[] left, char[] right) => left.AsSpan().SequenceEqual(right),
+            (bool[] left, bool[] right) => left.AsSpan().SequenceEqual(right),
+            (float[] left, float[] right) => left.AsSpan().SequenceEqual(right),
+            (double[] left, double[] right) => left.AsSpan().SequenceEqual(right),
+            _ => false
+        };
 
     /// <summary>
     /// Verifies that two values are equal using a custom comparer.

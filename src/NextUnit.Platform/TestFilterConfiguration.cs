@@ -75,24 +75,43 @@ internal sealed class TestFilterConfiguration
         string testName,
         bool isExplicit = false)
     {
-        if (isExplicit && !IncludeExplicitTests)
+        return !IsExcluded(categories, tags, isExplicit);
+    }
+
+    private bool IsExcluded(IReadOnlyList<string> categories, IReadOnlyList<string> tags, bool isExplicit) =>
+        (isExplicit && !IncludeExplicitTests) ||
+        Intersects(categories, ExcludeCategories) || Intersects(tags, ExcludeTags);
+
+    private static bool Intersects(IReadOnlyList<string> values, IReadOnlyList<string> filters)
+    {
+        if (filters.Count == 0)
         {
             return false;
         }
 
-        if (ExcludeCategories.Count > 0 &&
-            categories.Any(category => ExcludeCategories.Contains(category, StringComparer.OrdinalIgnoreCase)))
+        for (var i = 0; i < values.Count; i++)
         {
-            return false;
+            for (var j = 0; j < filters.Count; j++)
+            {
+                if (string.Equals(values[i], filters[j], StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
         }
+        return false;
+    }
 
-        if (ExcludeTags.Count > 0 &&
-            tags.Any(tag => ExcludeTags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+    private static bool Matches(IReadOnlyList<Regex> patterns, string name)
+    {
+        for (var i = 0; i < patterns.Count; i++)
         {
-            return false;
+            if (patterns[i].IsMatch(name))
+            {
+                return true;
+            }
         }
-
-        return RequiresDynamicExpansion || ShouldIncludeTest(categories, tags, testName, isExplicit);
+        return false;
     }
 
     /// <summary>
@@ -105,36 +124,13 @@ internal sealed class TestFilterConfiguration
     /// <returns><c>true</c> if the test should be included; otherwise, <c>false</c>.</returns>
     public bool ShouldIncludeTest(IReadOnlyList<string> categories, IReadOnlyList<string> tags, string testName, bool isExplicit = false)
     {
-        // Explicit tests are excluded by default unless --explicit flag is used
-        if (isExplicit && !IncludeExplicitTests)
+        if (IsExcluded(categories, tags, isExplicit))
         {
             return false;
         }
-
-        // Exclude filters take precedence
-        if (ExcludeCategories.Count > 0 && categories.Any(c => ExcludeCategories.Contains(c, StringComparer.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        if (ExcludeTags.Count > 0 && tags.Any(t => ExcludeTags.Contains(t, StringComparer.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        // If no include filters are specified, test passes
-        if (!RequiresDynamicExpansion)
-        {
-            return true;
-        }
-
-        // Test must match at least one include filter (OR logic)
-        var matchesCategory = IncludeCategories.Count > 0 && categories.Any(c => IncludeCategories.Contains(c, StringComparer.OrdinalIgnoreCase));
-        var matchesTag = IncludeTags.Count > 0 && tags.Any(t => IncludeTags.Contains(t, StringComparer.OrdinalIgnoreCase));
-        var matchesNamePattern = _compiledWildcardPatterns.Count > 0 && _compiledWildcardPatterns.Any(regex => regex.IsMatch(testName));
-        var matchesRegex = TestNameRegexPatterns.Count > 0 && TestNameRegexPatterns.Any(regex => regex.IsMatch(testName));
-
-        return matchesCategory || matchesTag || matchesNamePattern || matchesRegex;
+        return !RequiresDynamicExpansion ||
+            Intersects(categories, IncludeCategories) || Intersects(tags, IncludeTags) ||
+            Matches(_compiledWildcardPatterns, testName) || Matches(TestNameRegexPatterns, testName);
     }
 
     /// <summary>

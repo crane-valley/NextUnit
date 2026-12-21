@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.InteropServices;
 
 namespace NextUnit;
 
@@ -132,20 +133,43 @@ public static partial class Assert
     {
         ArgumentNullException.ThrowIfNull(collection);
 
-        var list = collection as IList<T> ?? collection.ToList();
-        if (list.Count == 0)
+        if (collection is IList<T> list)
+        {
+            return list.Count switch
+            {
+                1 => list[0],
+                0 => throw new AssertionFailedException(message ?? "Collection is empty. Expected exactly one element."),
+                var size => throw new AssertionFailedException(
+                    message ?? $"Collection contains {size} elements. Expected exactly one element.")
+            };
+        }
+
+        using var enumerator = collection.GetEnumerator();
+        if (!enumerator.MoveNext())
         {
             throw new AssertionFailedException(
                 message ?? "Collection is empty. Expected exactly one element.");
         }
 
-        if (list.Count > 1)
+        var item = enumerator.Current;
+        if (!enumerator.MoveNext())
         {
-            throw new AssertionFailedException(
-                message ?? $"Collection contains {list.Count} elements. Expected exactly one element.");
+            return item;
+        }
+        if (message is not null)
+        {
+            throw new AssertionFailedException(message);
         }
 
-        return list[0];
+        if (!collection.TryGetNonEnumeratedCount(out var count))
+        {
+            count = 2;
+            while (enumerator.MoveNext())
+            {
+                count++;
+            }
+        }
+        throw new AssertionFailedException($"Collection contains {count} elements. Expected exactly one element.");
     }
 
     /// <summary>
@@ -246,43 +270,35 @@ public static partial class Assert
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(actual);
 
-        var expectedList = expected.ToList();
-        var actualList = actual.ToList();
-
-        if (expectedList.Count != actualList.Count)
+        var counts = new Dictionary<T, int>(EqualityComparer<T>.Default);
+        var expectedCount = 0;
+        foreach (var item in expected)
         {
-            throw new AssertionFailedException(
-                message ?? $"Collections have different counts. Expected: {expectedList.Count}; Actual: {actualList.Count}");
+            expectedCount++;
+            CollectionsMarshal.GetValueRefOrAddDefault(counts, item, out _)++;
         }
 
-        var expectedCounts = new Dictionary<T, int>(EqualityComparer<T>.Default);
-        var actualCounts = new Dictionary<T, int>(EqualityComparer<T>.Default);
-
-        foreach (var item in expectedList)
+        var actualCount = 0;
+        var mismatch = false;
+        foreach (var item in actual)
         {
-            expectedCounts.TryGetValue(item, out var count);
-            expectedCounts[item] = count + 1;
-        }
-
-        foreach (var item in actualList)
-        {
-            actualCounts.TryGetValue(item, out var count);
-            actualCounts[item] = count + 1;
-        }
-
-        if (expectedCounts.Count != actualCounts.Count)
-        {
-            throw new AssertionFailedException(
-                message ?? "Collections are not equivalent.");
-        }
-
-        foreach (var kvp in expectedCounts)
-        {
-            if (!actualCounts.TryGetValue(kvp.Key, out var actualCount) || actualCount != kvp.Value)
+            actualCount++;
+            if (!mismatch)
             {
-                throw new AssertionFailedException(
-                    message ?? "Collections are not equivalent.");
+                // After a mismatch, only the final count can affect the diagnostic.
+                ref var remaining = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, item, out _);
+                mismatch = remaining-- == 0;
             }
+        }
+
+        if (expectedCount != actualCount)
+        {
+            throw new AssertionFailedException(
+                message ?? $"Collections have different counts. Expected: {expectedCount}; Actual: {actualCount}");
+        }
+        if (mismatch)
+        {
+            throw new AssertionFailedException(message ?? "Collections are not equivalent.");
         }
     }
 

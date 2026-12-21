@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -89,58 +90,99 @@ internal static class AssertionMessageFormatter
     }
 
     /// <summary>
-    /// Formats a collection comparison failure with detailed item-by-item comparison.
+    /// Compares in one pass, keeping only the items and differences a diagnostic can display.
     /// </summary>
-    public static string FormatCollectionDifference<T>(IReadOnlyList<T> expectedList, IReadOnlyList<T> actualList)
+    public static string? CompareCollections(IEnumerable expected, IEnumerable actual, string? message)
     {
+        using var left = expected.Cast<object?>().GetEnumerator();
+        using var right = actual.Cast<object?>().GetEnumerator();
+        var expectedCount = 0;
+        var actualCount = 0;
+        var differenceCount = 0;
+        var expectedItems = new List<object?>();
+        var actualItems = new List<object?>();
+        StringBuilder? details = null;
+        var hasLeft = true;
+        var hasRight = true;
+        for (var index = 0; ; index++)
+        {
+            hasLeft = hasLeft && left.MoveNext();
+            hasRight = hasRight && right.MoveNext();
+            if (!hasLeft && !hasRight)
+            {
+                break;
+            }
+
+            var x = hasLeft ? left.Current : null;
+            var y = hasRight ? right.Current : null;
+            if (hasLeft)
+            {
+                expectedCount++;
+            }
+            if (hasRight)
+            {
+                actualCount++;
+            }
+            if (index < MaxDisplayedCollectionItems && message is null)
+            {
+                if (hasLeft)
+                {
+                    expectedItems.Add(x);
+                }
+                if (hasRight)
+                {
+                    actualItems.Add(y);
+                }
+            }
+
+            if (hasLeft && hasRight && Equals(x, y))
+            {
+                continue;
+            }
+            if (message is not null)
+            {
+                return message;
+            }
+            if (++differenceCount > MaxDisplayedDifferences)
+            {
+                continue;
+            }
+            details ??= new StringBuilder();
+            if (!hasLeft)
+            {
+                details.AppendLine($"  [{index}]: MISSING (actual has extra item: {FormatItem(y)})");
+            }
+            else if (!hasRight)
+            {
+                details.AppendLine($"  [{index}]: {FormatItem(x)} (missing in actual)");
+            }
+            else
+            {
+                details.AppendLine($"  [{index}]: Expected {FormatItem(x)}, Actual {FormatItem(y)}");
+            }
+        }
+
+        if (details is null)
+        {
+            return null;
+        }
         var sb = new StringBuilder();
         sb.AppendLine("Collection assertion failed:");
-        sb.AppendLine($"Expected count: {expectedList.Count}");
-        sb.AppendLine($"Actual count:   {actualList.Count}");
-
-        // Find differences
-        var maxCount = Math.Max(expectedList.Count, actualList.Count);
-        var differences = new List<string>();
-
-        for (int i = 0; i < maxCount; i++)
+        sb.AppendLine($"Expected count: {expectedCount}");
+        sb.AppendLine($"Actual count:   {actualCount}");
+        sb.AppendLine();
+        sb.AppendLine("Differences:");
+        sb.Append(details);
+        if (differenceCount > MaxDisplayedDifferences)
         {
-            if (i >= expectedList.Count)
-            {
-                differences.Add($"  [{i}]: MISSING (actual has extra item: {FormatItem(actualList[i])})");
-            }
-            else if (i >= actualList.Count)
-            {
-                differences.Add($"  [{i}]: {FormatItem(expectedList[i])} (missing in actual)");
-            }
-            else if (!Equals(expectedList[i], actualList[i]))
-            {
-                differences.Add($"  [{i}]: Expected {FormatItem(expectedList[i])}, Actual {FormatItem(actualList[i])}");
-            }
+            sb.AppendLine($"  ... and {differenceCount - MaxDisplayedDifferences} more differences");
         }
-
-        if (differences.Count > 0)
+        if (expectedCount <= MaxDisplayedCollectionItems && actualCount <= MaxDisplayedCollectionItems)
         {
             sb.AppendLine();
-            sb.AppendLine("Differences:");
-            foreach (var diff in differences.Take(MaxDisplayedDifferences))
-            {
-                sb.AppendLine(diff);
-            }
-
-            if (differences.Count > MaxDisplayedDifferences)
-            {
-                sb.AppendLine($"  ... and {differences.Count - MaxDisplayedDifferences} more differences");
-            }
+            sb.AppendLine("Expected: [" + string.Join(", ", expectedItems.Select(FormatItem)) + "]");
+            sb.AppendLine("Actual:   [" + string.Join(", ", actualItems.Select(FormatItem)) + "]");
         }
-
-        // Show full collections if they're small
-        if (expectedList.Count <= MaxDisplayedCollectionItems && actualList.Count <= MaxDisplayedCollectionItems)
-        {
-            sb.AppendLine();
-            sb.AppendLine("Expected: [" + string.Join(", ", expectedList.Select(FormatItem)) + "]");
-            sb.AppendLine("Actual:   [" + string.Join(", ", actualList.Select(FormatItem)) + "]");
-        }
-
         return sb.ToString().TrimEnd();
     }
 

@@ -88,6 +88,36 @@ public class AssertCollectionTests
     }
 
     [Test]
+    public void Single_ReportsTheCountOrStopsAtTheSecondItemForCustomMessages()
+    {
+        var visits = 0;
+        IEnumerable<int> Values()
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                visits++;
+                yield return i;
+            }
+        }
+
+        var failure = Assert.Throws<AssertionFailedException>(() => Assert.Single(Values()));
+        Assert.Contains("5 elements", failure.Message);
+        Assert.Equal(5, visits);
+        visits = 0;
+        Assert.Equal("many", Assert.Throws<AssertionFailedException>(() => Assert.Single(Values(), "many")).Message);
+        Assert.Equal(2, visits);
+    }
+
+    [Test]
+    public void Equivalent_PreservesCountDiagnosticWhenAnUnexpectedItemAppearsFirst()
+    {
+        var failure = Assert.Throws<AssertionFailedException>(() =>
+            Assert.Equivalent(Enumerable.Repeat(1, 2), Enumerable.Repeat(2, 3)));
+        Assert.Contains("Expected: 2; Actual: 3", failure.Message);
+        Assert.Equivalent(new[] { 2, 1, 2 }, new[] { 2, 2, 1 });
+    }
+
+    [Test]
     public void Single_OneElement_ReturnsElement()
     {
         Assert.Equal(42, Assert.Single(new[] { 42 }));

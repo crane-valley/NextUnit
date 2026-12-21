@@ -338,21 +338,20 @@ internal static class CombinedDataSourceExpander
         return affordable >= int.MaxValue - 1 ? int.MaxValue - 1 : (int)affordable + 1;
     }
 
-    private static List<object?[]> ComputeCartesianProduct(List<object?[]> parameterValues)
+    private static IEnumerable<object?[]> ComputeCartesianProduct(List<object?[]> parameterValues)
     {
         if (parameterValues.Count == 0)
         {
-            return [];
+            yield break;
         }
 
-        var result = new List<object?[]>();
         var indices = new int[parameterValues.Count];
         var lengths = parameterValues.Select(v => v.Length).ToArray();
 
         // Check for empty parameter values
         if (lengths.Any(l => l == 0))
         {
-            return [];
+            yield break;
         }
 
         while (true)
@@ -363,7 +362,7 @@ internal static class CombinedDataSourceExpander
             {
                 combination[i] = parameterValues[i][indices[i]];
             }
-            result.Add(combination);
+            yield return combination;
 
             // Increment indices (like a multi-digit counter)
             var carry = true;
@@ -383,11 +382,9 @@ internal static class CombinedDataSourceExpander
             // If we carried out of the first position, we're done
             if (carry)
             {
-                break;
+                yield break;
             }
         }
-
-        return result;
     }
 
 }

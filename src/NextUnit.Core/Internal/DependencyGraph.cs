@@ -86,15 +86,16 @@ internal sealed class DependencyGraph
     public static DependencyGraph Build(IEnumerable<TestCaseDescriptor> tests, IReadOnlySet<TestCaseId>? unsuccessfulMethods = null)
     {
         var nodes = tests.ToDictionary(t => t.Id, t => new Node(t));
-        Dictionary<TestCaseId, ExpandedMethod>? methods = null;
+        Dictionary<string, ExpandedMethod>? methods = null;
         Dictionary<TestCaseId, string>? errors = null;
 
         foreach (var node in nodes.Values)
         {
             foreach (var depId in node.Test.Dependencies)
             {
-                methods ??= IndexExpandedMethods(nodes);
-                if (methods.TryGetValue(depId, out var method))
+                // Only a method dependency can refer to multiple rows. A row ID is already exact.
+                if (depId.Value.AsSpan().IndexOfAny('[', ':', '#') < 0 &&
+                    (methods ??= IndexExpandedMethods(nodes)).TryGetValue(depId.Value, out var method))
                 {
                     method.Dependents.Add(node);
                 }
@@ -123,9 +124,10 @@ internal sealed class DependencyGraph
         return new DependencyGraph(nodes, unsuccessfulMethods);
     }
 
-    private static Dictionary<TestCaseId, ExpandedMethod> IndexExpandedMethods(Dictionary<TestCaseId, Node> nodes)
+    private static Dictionary<string, ExpandedMethod> IndexExpandedMethods(Dictionary<TestCaseId, Node> nodes)
     {
-        var methods = new Dictionary<TestCaseId, ExpandedMethod>();
+        var methods = new Dictionary<string, ExpandedMethod>(StringComparer.Ordinal);
+        var lookup = methods.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (var node in nodes.Values)
         {
             // Arguments and matrices use '[', runtime sources use ':', and repeats append '#'.
@@ -136,11 +138,11 @@ internal sealed class DependencyGraph
                 continue;
             }
 
-            var methodId = new TestCaseId(id[..suffix]);
-            if (!methods.TryGetValue(methodId, out var method))
+            if (!lookup.TryGetValue(id.AsSpan(0, suffix), out var method))
             {
+                var methodId = new TestCaseId(id[..suffix]);
                 method = new ExpandedMethod(methodId);
-                methods.Add(methodId, method);
+                methods.Add(methodId.Value, method);
                 // A name-only dependency also covers a parameterless overload in the selection.
                 if (nodes.TryGetValue(methodId, out var plain))
                 {
