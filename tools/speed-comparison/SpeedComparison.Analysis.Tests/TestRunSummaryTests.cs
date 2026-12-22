@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BenchmarkSupport;
 using NextUnit;
 
@@ -5,6 +6,23 @@ namespace SpeedComparison.Analysis.Tests;
 
 public class TestRunSummaryTests
 {
+    [Test]
+    public void MeasuredTestsReceiveTheReportedArgumentsAfterAnyWrapper()
+    {
+        var test = new ProcessStartInfo("/usr/bin/time");
+        test.ArgumentList.Add("-v");
+        test.ArgumentList.Add("sample");
+        TestRunSummary.Configure(test, isTest: true);
+        Assert.Equal("-v sample --progress off --no-ansi", string.Join(' ', test.ArgumentList));
+        Assert.Equal(5, test.ArgumentList.Count);
+        Assert.Equal("--progress off --no-ansi", TestRunSummary.TestArguments);
+
+        var build = new ProcessStartInfo("dotnet");
+        build.ArgumentList.Add("build");
+        TestRunSummary.Configure(build, isTest: false);
+        Assert.Equal("build", build.ArgumentList.Single());
+    }
+
     [Test]
     public void OnlyExactFinalResultsAreAccepted()
     {

@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TUnitVersion>1.61.15</TUnitVersion>
-        <XUnitVersion>3.2.2</XUnitVersion>
-        <NUnitVersion>4.6.1</NUnitVersion>
-        <NUnitAdapterVersion>6.2.0</NUnitAdapterVersion>
-        <MSTestVersion>4.3.2</MSTestVersion>
+        <TUnitVersion>1.95.9</TUnitVersion>
+        <XUnitVersion>4.0.4</XUnitVersion>
+        <NUnitVersion>5.0.0</NUnitVersion>
+        <NUnitAdapterVersion>6.4.0</NUnitAdapterVersion>
+        <MSTestVersion>4.5.3</MSTestVersion>
     </PropertyGroup>
 
     <!-- Define constants based on TestFramework property -->

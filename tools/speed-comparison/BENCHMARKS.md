@@ -42,7 +42,7 @@ printed during measurement.
 - Native Microsoft.Testing.Platform executables for every framework
 - One excluded warm-up process per participant
 - Cyclic run order across NextUnit, TUnit, NUnit, MSTest, xUnit, NextUnit (AOT), and TUnit (AOT)
-- `--no-progress --no-ansi` for every executable
+- `--progress off --no-ansi` for every executable
 - `TESTINGPLATFORM_TELEMETRY_OPTOUT=1`
 - `TUNIT_DISABLE_HTML_REPORTER=true`
 

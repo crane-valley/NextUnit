@@ -5,12 +5,23 @@ namespace BenchmarkSupport;
 
 internal static class TestRunSummary
 {
+    private static readonly string[] _testArguments = ["--progress", "off", "--no-ansi"];
+    public static string TestArguments => string.Join(' ', _testArguments);
+
     private static readonly Regex _summary = new(
         @"^Test run summary: Passed![^\r\n]*\r?\n\s*total: +(\d+)\r?\n\s*failed: +0\r?\n\s*succeeded: +(\d+)\r?\n\s*skipped: +(\d+)\r?$",
         RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
-    public static void Configure(ProcessStartInfo startInfo)
+    public static void Configure(ProcessStartInfo startInfo, bool isTest)
     {
+        if (isTest)
+        {
+            foreach (var argument in _testArguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+        }
+
         startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
         startInfo.Environment["TESTINGPLATFORM_UI_LANGUAGE"] = "en-us";
         startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";

@@ -139,7 +139,7 @@ public class ExecutionModeTests
     [Test]
     public void PreviousWorkload_DoesNotFeedTheDiagnosticOrVersionChanges()
     {
-        var history = History().Select(x => x with { MetricRevision = 2 }).ToArray();
+        var history = History().Select(x => x with { MetricRevision = ComparisonResult.CurrentMetricRevision - 1 }).ToArray();
         var current = Current();
         current = current with { Summaries = [.. current.Summaries.Select(s => s with { Version = "2.0.0" })] };
         var result = RegressionGate.Evaluate(current, history, GateSeries.Baseline);

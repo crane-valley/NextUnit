@@ -73,7 +73,7 @@ Runs with the same timestamp cannot establish which came first. Each participant
 position equally often in the current measurement. The comparison also requires a matching baseline key:
 
 ```text
-round-robin-runtime | metric r3 | 127 tests | 21 rounds | ubuntu24 | X64 | sdk 10.0 | runtime 10.0 | references MSTest, NUnit, TUnit, TUnit (AOT), xUnit
+round-robin-runtime | metric r4 | 127 tests | 21 rounds | ubuntu26 | X64 | sdk 11.0 | runtime 10.0 | references MSTest, NUnit, TUnit, TUnit (AOT), xUnit
 ```
 
 The key holds the benchmark, its metric revision, the size and shape of the workload, the runner image
@@ -111,7 +111,7 @@ comparable run, the report says so, which is the first thing to check when a fin
 The exact SDK version, runtime version, image build, and every participant's framework version are recorded
 on every line regardless, so any result can be traced back to them.
 
-## Metric revision 3 and cross-mode context
+## Metric revision 4 and cross-mode context
 
 Revision 1 used one denominator containing four managed references and one AOT reference for both modes.
 This assumes their startup costs respond equally to environment changes. The October 2026 history shows
@@ -124,8 +124,12 @@ reported as a **cross-mode diagnostic**, with the same effect-size, spread, and 
 flag movement shared by AOT implementations that the primary ratio cannot see. It never confirms or fails:
 history stores primary verdicts, which must not be reused as a different metric's confirmation chain.
 Revision 3 keeps those ratios and checks the results of the shared workloads so optimized builds
-retain their calculations. Both comparisons now require revision 3 samples. Earlier measurements
-describe different work even when the total remains 127.
+retain their calculations.
+
+Revision 4 switches all seven executables to `--progress off --no-ansi`. The pinned frameworks
+now use Microsoft.Testing.Platform 2.5.3, which emits a warning on every invocation of the old
+`--no-progress` option. Both comparisons start a new baseline so emitting that warning cannot
+affect the comparison across revisions. Older measurements stay in history.
 
 A stable primary ratio is not a claim of unchanged absolute performance. Review raw timings, the diagnostic,
 reference versions, and environment metadata together; a diagnostic shift warrants investigation.

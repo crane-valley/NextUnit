@@ -78,7 +78,7 @@ internal static class RoundRobinComparison
             Trigger = EnvironmentValue("GITHUB_EVENT_NAME") ?? "local",
             Rounds = rounds,
             ExpectedTestCount = ExpectedTestCount,
-            Methodology = "Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; --no-progress --no-ansi; telemetry disabled; TUnit HTML report disabled.",
+            Methodology = $"Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; {TestRunSummary.TestArguments}; telemetry disabled; TUnit HTML report disabled.",
             Summaries = summaries,
             Measurements = measurements
         };
@@ -194,8 +194,8 @@ internal static class RoundRobinComparison
 
     private static async Task RunTestProcessAsync(string executablePath)
     {
-        var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath, "--no-progress", "--no-ansi");
-        TestRunSummary.Configure(startInfo);
+        var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath);
+        TestRunSummary.Configure(startInfo, isTest: true);
         TestRunSummary.Verify(await RunProcessAsync(startInfo, BenchmarkProcess.RunTimeout), ExpectedTestCount);
     }
 
@@ -307,7 +307,7 @@ internal static class RoundRobinComparison
         builder.AppendLine("- Cyclic round-robin across five framework-dependent and two Native AOT executables, with one untimed warm-up per participant.");
         builder.AppendLine("- Runtime samples exclude build and Native AOT publish time; both AOT executables target the host RID.");
         builder.AppendLine("- Standalone MTP executables with stdout and stderr redirected.");
-        builder.AppendLine("- Common `--no-progress --no-ansi` arguments and telemetry disabled.");
+        builder.AppendLine($"- Common `{TestRunSummary.TestArguments}` arguments and telemetry disabled.");
         builder.AppendLine("- TUnit HTML report generation disabled.");
         return builder.ToString();
     }

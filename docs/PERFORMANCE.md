@@ -10,6 +10,10 @@ to builds and test runs.
 
 ## Cross-framework comparison
 
+The table below is a historical snapshot of PR #160. See the
+[comparison workflow](https://github.com/crane-valley/NextUnit/actions/workflows/speed-comparison.yml)
+for runs that use the current benchmark dependencies.
+
 The checked-in unified suite compiles shared test bodies into 127 tests for NextUnit, TUnit, MSTest,
 xUnit, and NUnit. NextUnit and TUnit are measured both as framework-dependent executables and as
 self-contained Native AOT executables. Every executable must report all 127 tests as passed before a
@@ -103,7 +107,7 @@ so it projects each row into a test case as it arrives instead of materializing 
 - One warm-up per participant is excluded. The 21 measured rounds use a cyclic order, making every
   participant occupy each of the seven execution positions exactly three times.
 - Build, restore, and Native AOT publish time are excluded from runtime samples for every participant.
-- Standard output and error are redirected. Every executable receives `--no-progress --no-ansi`, and
+- Standard output and error are redirected. Every executable receives `--progress off --no-ansi`, and
   platform telemetry is disabled.
 - TUnit's default HTML report is disabled because no other compared framework writes an HTML artifact
   during the run. Leaving that extra file I/O enabled would measure reporting policy rather than the
@@ -128,8 +132,10 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 
 ## Reproducing results
 
-Start each Bash block at the repository root. Metric revision 3 checks the shared computation
-results so optimized builds retain the workload. The historical tables above predate that change.
+Start each Bash block at the repository root. Metric revision 4 uses `--progress off --no-ansi`
+with Microsoft.Testing.Platform 2.5.3 across all seven executables. Revision 3 introduced checks
+on shared computation results so optimized builds retain the workload. The historical PR #160
+tables predate those changes.
 The sample-suite measurement now runs the built executable directly and validates all 410 tests
 including platform-specific skips. The engine microbenchmark also counts each reported outcome.
 Keep earlier `dotnet run` timings and engine timings without outcome tracking separate.
