@@ -95,8 +95,17 @@ def verify_dependencies(metadata, package, versions):
         include, exclude = ("All", "") if package == "NextUnit" else ("", "Build,Analyzers")
         expected.append(("net10.0", name, versions[name], asset_flags(include), asset_flags(exclude)))
 
+    # An empty group still participates in NuGet framework selection.
+    groups = metadata.findall("{*}dependencies/{*}group")
+    expected_targets = {
+        "NextUnit.Generator": [],
+        TEMPLATE: [".NETStandard2.0"],
+    }.get(package, ["net10.0"])
+    match(f"{package} dependencies: framework groups", expected_targets,
+          [group.get("targetFramework") for group in groups])
+
     actual = []
-    for group in metadata.findall("{*}dependencies/{*}group"):
+    for group in groups:
         for node in group.findall("{*}dependency"):
             actual.append((
                 group.get("targetFramework"), node.get("id"), node.get("version"),

@@ -76,7 +76,7 @@ class PackageContractTests(unittest.TestCase):
             spec = (
                 '<package xmlns="urn:test"><metadata><id>NextUnit.Core</id>'
                 f'<version>{versions[package]}</version>'
-                f'<dependencies><group>{dependency}</group></dependencies></metadata></package>'
+                f'<dependencies><group targetFramework="net10.0">{dependency}</group></dependencies></metadata></package>'
             )
             data = BytesIO()
             with zipfile.ZipFile(data, "w") as archive:
@@ -113,6 +113,8 @@ class PackageContractTests(unittest.TestCase):
 
         check(fixture)
         check(fixture.replace("Build,Analyzers", "Analyzers, Build"))
+        with self.assertRaisesRegex(ValueError, "framework groups.*net9.0"):
+            check(fixture.replace("</dependencies>", '<group targetFramework="net9.0"/></dependencies>'))
         for name, source in (
             ("target", fixture.replace("net10.0", "net9.0")),
             ("include", fixture.replace('exclude="Build,Analyzers"', 'include="All"')),
@@ -126,6 +128,27 @@ class PackageContractTests(unittest.TestCase):
                                   '<frameworkReferences><group targetFramework="net10.0">'
                                   '<frameworkReference name="Microsoft.AspNetCore.App"/>'
                                   '</group></frameworkReferences></metadata>'))
+
+    def test_empty_and_duplicate_groups_change_the_consumer_contract(self):
+        versions = contract["package_versions"]()
+
+        def check(package, *frameworks):
+            groups = "".join(f'<group targetFramework="{framework}"/>' for framework in frameworks)
+            metadata = ET.fromstring(f"<metadata><dependencies>{groups}</dependencies></metadata>")
+            contract["verify_dependencies"](metadata, package, versions)
+
+        check("NextUnit.Core", "net10.0")
+        check("NextUnit.Generator")
+        check("NextUnit.Templates", ".NETStandard2.0")
+        for package, groups in (
+            ("NextUnit.Core", ("net10.0", "net9.0")),
+            ("NextUnit.Core", ("net10.0", "net10.0")),
+            ("NextUnit.Core", ()),
+            ("NextUnit.Generator", ("net10.0",)),
+            ("NextUnit.Templates", ("net10.0",)),
+        ):
+            with self.subTest(package=package, groups=groups), self.assertRaisesRegex(ValueError, "framework groups"):
+                check(package, *groups)
 
     def test_default_project_rejects_graph_drift_and_a_cached_copy_of_the_same_version(self):
         versions = contract["package_versions"]()
