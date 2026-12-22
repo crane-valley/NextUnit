@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It also flags shallow comparisons of nested arrays and lists. The diagnostic defaults to Info.
   New projects from the updated template opt into a warning.
 
+### Fixed
+
+- Report a runner configuration error when the default VSTest target would skip a standalone
+  `NextUnit.Platform` and `NextUnit.Generator` executable and exit successfully.
+  This can also fail `dotnet test` on a solution. Use the Microsoft.Testing.Platform runner, or
+  intentionally exclude the standalone project from VSTest with `IsTestProject=false` and run
+  it separately with `dotnet run`.
+
 ## [4.1.0] - 2026-12-22
 
 ### Upgrading from 4.0.1

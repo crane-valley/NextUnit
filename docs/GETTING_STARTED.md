@@ -80,6 +80,48 @@ Update your `.csproj` file:
 Check [TRX compatibility](CI_CD_INTEGRATION.md#trx-reports) before enabling reports.
 No `OutputType=Exe`, `Program.cs`, or separate analyzer reference is needed.
 
+### Optional standalone executable
+
+Use the single `NextUnit` reference above for the analyzers and TRX output. If you only need
+a test executable, this smaller project uses five resolved packages on `net10.0` and omits
+the NextUnit analyzers, the TRX reporter and the testing platform MSBuild package.
+Keep the two NextUnit versions in sync. The generator creates the entry point.
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NextUnit.Platform" Version="4.1.0" />
+    <PackageReference Include="NextUnit.Generator" Version="4.1.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
+```
+
+Add the [first test](#writing-your-first-test), then run `dotnet run -- --minimum-expected-tests 1`.
+The `dotnet test` runner setting in `global.json` applies to every project using that file.
+If they all use Microsoft.Testing.Platform, merge this setting into `global.json`.
+
+```json
+{
+  "test": { "runner": "Microsoft.Testing.Platform" }
+}
+```
+
+With this setting, run `dotnet test --project MyProject.Tests.csproj --minimum-expected-tests 1`.
+On 4.1.0, the default VSTest runner can exit successfully without running any standalone tests.
+The development version of the standalone generator reports this configuration error for
+executables that directly reference `NextUnit.Platform` with no `IsTestProject` setting. Keep using the
+[VSTest adapter setup](../README.md#individual-packages-and-legacy-vstest) for projects that require VSTest.
+
+For a solution that uses VSTest and runs this executable separately, set
+`<IsTestProject>false</IsTestProject>` in the standalone project only. This intentionally excludes
+it from VSTest. Keep a separate `dotnet run --project MyProject.Tests.csproj -- --minimum-expected-tests 1`
+step in CI so its tests still run.
+
 ## Writing Your First Test
 
 Create a new file `CalculatorTests.cs`:
