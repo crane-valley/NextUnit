@@ -27,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\NUGET_README.md" Pack="true" PackagePath="\README.md" />
   </ItemGroup>
 
   <!-- Public API surface is tracked in PublicAPI.Shipped.txt so a refactor cannot change it silently. -->

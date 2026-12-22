@@ -128,8 +128,10 @@ def verify_archive(path, package, versions):
             raise ValueError(f"{package} must contain one NuGet core properties entry")
         match(f"{package} files", expected + properties, files)
         metadata, = ET.fromstring(archive.read(spec)).findall("{*}metadata")
+        if archive.read("README.md") != (ROOT / "NUGET_README.md").read_bytes():
+            raise ValueError(f"{package} must ship NUGET_README.md as README.md")
 
-    for key, value in (("id", package), ("version", versions[package])):
+    for key, value in (("id", package), ("version", versions[package]), ("readme", "README.md")):
         match(f"{package} {key}", [value], [node.text for node in metadata.findall("{*}" + key)])
     verify_dependencies(metadata, package, versions)
 

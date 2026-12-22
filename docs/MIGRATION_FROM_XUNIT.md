@@ -1,7 +1,7 @@
 # Migrating from xUnit to NextUnit
 
-This guide helps you migrate your xUnit tests to NextUnit.
-The good news: NextUnit is designed to be familiar to xUnit users, so migration is straightforward!
+This guide maps xUnit tests to NextUnit. Start with one class and check both passing and failing
+cases. Some assertions keep the same name but accept different inputs.
 
 This guide, like the rest of the documentation on `main`, describes NextUnit as it stands there while
 pinning the latest released version, so between releases it can mention an API the pinned version
@@ -9,11 +9,10 @@ does not ship yet; to read it as it stood for an earlier release, check out that
 
 ## Why Migrate to NextUnit?
 
-- **Faster test discovery** - Source generators vs runtime reflection
-- **Native AOT support** - Full trim compatibility
-- **Better parallel control** - Fine-grained `[ParallelLimit]` and `[NotInParallel]`
-- **Multi-scope lifecycle** - Test, Class, and Assembly scopes
-- **Clearer attribute names** - `[Test]` instead of `[Fact]`, no confusing `[Theory]`
+- **Generated discovery** - The same registry is used for regular and Native AOT builds
+- **Parallel control** - Set concurrency limits with `[ParallelLimit]` and exclusions with `[NotInParallel]`
+- **Multi-scope lifecycle** - Test, Class, Assembly, and Session scopes
+- **Single test attribute** - Use `[Test]` for ordinary and parameterized tests
 - **Familiar assertion API** - The `Assert.*` calls listed in [Step 4](#assertions-that-compile-unchanged) keep their shape
 
 ## Quick Migration Checklist
@@ -845,15 +844,15 @@ public class AsyncTests
 | Parameterized Tests | `[Theory]` + `[InlineData]` | `[Test]` + `[Arguments]` |
 | Data Sources | `[MemberData]`, `[ClassData]` | `[TestData]` |
 | Skip Tests | `[Fact(Skip="...")]` | `[Skip("...")]` |
-| Test Setup | Constructor | `[Before(LifecycleScope.Test)]` |
-| Test Teardown | `IDisposable` | `[After(LifecycleScope.Test)]` |
+| Test Setup | Constructor or `IAsyncLifetime.InitializeAsync` | `[Before(LifecycleScope.Test)]` |
+| Test Teardown | `IDisposable.Dispose` or `DisposeAsync` | `[After(LifecycleScope.Test)]` |
 | Class Setup | `IClassFixture<T>` | `[Before(LifecycleScope.Class)]` |
-| Collection Fixture | `ICollectionFixture<T>` | `[Before(LifecycleScope.Assembly)]` |
-| Parallelization | JSON config | `[ParallelLimit]`, `[NotInParallel]` |
-| Test Ordering | Third-party | `[DependsOn]`, `[ExecutionPriority]` (built-in) |
+| Collection Fixture | `ICollectionFixture<T>` | `[Before(LifecycleScope.Assembly)]` and `[After(LifecycleScope.Assembly)]` cover the whole assembly |
+| Parallelization | [Collections and runner settings](https://xunit.net/docs/running-tests-in-parallel) | `[ParallelLimit]`, `[NotInParallel]` |
+| Test Ordering | Custom `ITestCaseOrderer` | `[DependsOn]` for dependencies, `[ExecutionPriority]` for scheduling |
 | Assertions | `Assert.*` | `Assert.*` (the calls in [Assertions That Compile Unchanged](#assertions-that-compile-unchanged) keep their shape) |
-| Test Discovery | Runtime reflection | Source generator (faster) |
-| Native AOT | Limited | Full support |
+| Test Discovery | Reflection or source generation in AOT mode | Generated registry |
+| Native AOT | [AOT packages for C# from version 4.0](https://xunit.net/docs/getting-started/v3/native-aot) | Supported by the standard package |
 
 ## Migration Tips
 
