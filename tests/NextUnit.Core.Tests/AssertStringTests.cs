@@ -122,6 +122,46 @@ public class AssertStringTests
     }
 
     [Test]
+    public void StringChecks_ShortMessagesKeepTheirExactFieldsAndNamedEscapes()
+    {
+        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("abc", "abd"));
+        var contains = Assert.Throws<AssertionFailedException>(() => Assert.Contains("abc", "abd"));
+        Assert.Equal("String does not start with expected value.\nExpected start: \"abc\"\nActual: \"abd\"", prefix.Message);
+        Assert.Equal("String does not contain expected substring.\nExpected substring: \"abc\"\nActual: \"abd\"", contains.Message);
+        var controls = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("x", "\0\r\n\t"));
+        Assert.EndsWith("Actual: \"\\0\\r\\n\\t\"", controls.Message);
+    }
+
+    [Test]
+    public void StringChecks_KeepPrintableScalarsAndEscapeInvalidOrHiddenOnes()
+    {
+        const string visible = "注文\U0001F69A";
+        var printable = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("café", visible));
+        Assert.EndsWith($"Expected end: \"café\"\nActual: \"{visible}\"", printable.Message);
+
+        const string malformed = "a\uD800b\uDC00\U000E0100";
+        var escaped = Assert.Throws<AssertionFailedException>(() => Assert.Contains("xyz", malformed));
+        Assert.EndsWith("Actual: \"a\\uD800b\\uDC00\\U000E0100\"", escaped.Message);
+    }
+
+    [Test]
+    public void StringChecks_DirectQuotingMatchesTheEscapeRulesAtAsciiBoundaries()
+    {
+        const string plain = " !0AZaz~";
+        var message = Assert.Throws<AssertionFailedException>(() => Assert.Contains("missing", plain)).Message;
+        Assert.Equal("String does not contain expected substring.\nExpected substring: \"missing\"\nActual: \" !0AZaz~\"", message);
+        Assert.Equal("Did not expect: \" !0AZaz~\"", Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(plain, plain)).Message);
+
+        const string escaped = "\u001F \"\\~\u007F\u0080\u200B";
+        const string quoted = "\"\\u001F \\\"\\\\~\\u007F\\u0080\\u200B\"";
+        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(escaped, plain)).Message;
+        var suffix = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith(plain, escaped)).Message;
+        Assert.Contains($"Expected start: {quoted}\nActual: \"{plain}\"", prefix);
+        Assert.EndsWith($"Actual: {quoted}", suffix);
+        Assert.Equal($"Did not expect: {quoted}", Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(escaped, escaped)).Message);
+    }
+
+    [Test]
     public void StartsWith_MatchingPrefix_DoesNotThrow()
     {
         Assert.StartsWith("Hello", "Hello world");
@@ -195,13 +235,16 @@ public class AssertStringTests
     public void StringChecks_DistinguishNullFromEmptyAndLiteralMarkers()
     {
         string? missing = null;
-        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("item", missing));
-        var suffix = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("item", missing));
+        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("注文", missing));
+        var suffix = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("item\n", missing));
+        var clipped = Assert.Throws<AssertionFailedException>(() => Assert.Contains(new string('x', 101), missing));
         var absent = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", missing));
         var empty = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", string.Empty));
         var literal = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", "<null>"));
-        Assert.EndsWith("Actual: <null>", prefix.Message);
-        Assert.EndsWith("Actual: <null>", suffix.Message);
+        Assert.Equal("String does not start with expected value.\nExpected start: \"注文\"\nActual: <null>", prefix.Message);
+        Assert.EndsWith("Expected end: \"item\\n\"\nActual: <null>", suffix.Message);
+        Assert.Contains("1 UTF-16 code unit omitted", clipped.Message);
+        Assert.EndsWith("Actual: <null>", clipped.Message);
         Assert.EndsWith("Actual: <null>", absent.Message);
         Assert.EndsWith("Actual: \"\"", empty.Message);
         Assert.EndsWith("Actual: \"<null>\"", literal.Message);
