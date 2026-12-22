@@ -407,6 +407,35 @@ repository root:
 
 Then run `dotnet test`, or `dotnet test --project MyProject.Tests.csproj` for one project.
 
+### Discover tests and rerun a single case
+
+Build once, then use the same executable for discovery and execution. This PowerShell example
+selects a case by its display name. It stops if the name matches zero or multiple cases.
+
+```powershell
+dotnet build
+if ($LASTEXITCODE) { throw "Build failed" }
+$json = dotnet run --no-build -- --list-tests json --progress off --no-ansi
+if ($LASTEXITCODE) { throw "Discovery failed" }
+$tests = ($json | ConvertFrom-Json).tests
+$cases = @($tests | Where-Object displayName -eq 'Add_TwoNumbers_ReturnsSum')
+if ($cases.Count -ne 1) { throw "Select exactly one case" }
+dotnet run --no-build -- --filter-uid $cases[0].uid --minimum-expected-tests 1
+if ($LASTEXITCODE) { throw "Rerun failed" }
+```
+
+This workflow works with 4.1.0. Read the UID from the current build and pass it as one argument.
+Data row indices can change when you reorder a source. An unknown UID selects no tests and returns
+exit code 8. Discovery can run eager data providers. A deferred source has one UID for the whole
+group. Tests with hard dependencies also need their prerequisites selected.
+
+On the development branch, SDK builds also include the method signature in `type`. For files
+under the test project, `location.file` is relative to the project directory and uses forward
+slashes. `location.lineStart` is the zero-based line containing the method name. Use the test
+project directory as the base when opening a file. Only the JSON listing requests relative file
+locations. IDE sessions and execution reports do not use them. Linked files outside the project omit
+`location`. Consumers should tolerate missing fields, including when reading a 4.1.0 listing.
+
 ### Visual Studio
 
 1. Build your project (Ctrl+Shift+B)

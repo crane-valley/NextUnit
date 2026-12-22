@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Include method signatures in Microsoft.Testing.Platform discovery for SDK projects.
+  The JSON test list also includes project-relative source locations. TRX row names are preserved.
+  Existing UIDs and the selection rules for data rows are unchanged.
+
 ## [4.1.0] - 2026-12-22
 
 ### Upgrading from 4.0.1

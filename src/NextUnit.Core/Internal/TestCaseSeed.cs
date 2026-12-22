@@ -17,6 +17,7 @@ internal sealed class TestCaseSeed
     {
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
+        MethodMetadata = descriptor.MethodMetadata;
         ParameterTypes = descriptor.ParameterTypes;
         ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
@@ -45,6 +46,7 @@ internal sealed class TestCaseSeed
     {
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
+        MethodMetadata = descriptor.MethodMetadata;
         ParameterTypes = descriptor.ParameterTypes;
         ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
@@ -73,6 +75,7 @@ internal sealed class TestCaseSeed
     {
         TestClass = descriptor.TestClass;
         MethodName = descriptor.MethodName;
+        MethodMetadata = descriptor.MethodMetadata;
         ParameterTypes = descriptor.ParameterTypes;
         ExpectedArguments = descriptor.DeclaredParameters is null ? null : GetArgumentCount(ParameterTypes);
         TestClassFactory = descriptor.TestClassFactory;
@@ -103,6 +106,8 @@ internal sealed class TestCaseSeed
     public Type TestClass { get; }
 
     public string MethodName { get; }
+
+    private TestMethodMetadata? MethodMetadata { get; }
 
     public Type[] ParameterTypes { get; }
 
@@ -214,6 +219,7 @@ internal sealed class TestCaseSeed
             DisplayName = displayName,
             TestClass = TestClass,
             MethodName = MethodName,
+            MethodMetadata = MethodMetadata,
             TestMethodWithArguments = testMethod,
             TestClassFactory = TestClassFactory,
             Lifecycle = Lifecycle,
@@ -259,6 +265,7 @@ internal sealed class TestCaseSeed
             DisplayName = $"{source.DisplayName} (deferred data source: {source.DataSourceName})",
             TestClass = TestClass,
             MethodName = MethodName,
+            MethodMetadata = MethodMetadata,
             TestClassFactory = TestClassFactory,
             Lifecycle = Lifecycle,
             Parallel = Parallel,

@@ -61,7 +61,72 @@ def build(directory, failure=None):
     dotnet(directory, "build", "--no-restore", failure=failure)
 
 
+def check_discovery(root):
+    source = """using NextUnit;
+namespace Smoke;
+public sealed class Calc
+{
+    [Test]
+    public System.Threading.Tasks.Task Zed() => System.Threading.Tasks.Task.CompletedTask;
+    [Test, Arguments(2), Arguments(3)]
+    public void Add(int value) => Assert.Equal(2, value);
+    [Test]
+    public void Add() { }
+}
+"""
+    directory = project(root, "Selection", "NextUnit", source=source)
+    build(directory)
+    run = ["run", "--no-build", "--", "--progress", "off", "--no-ansi"]
+    listing = [*run, "--list-tests", "json"]
+    tests = json.loads(dotnet(directory, *listing))["tests"]
+    if tests != json.loads(dotnet(directory, *listing))["tests"]:
+        raise RuntimeError("Repeated discovery returned different test metadata.")
+    by_uid = {test["uid"]: test for test in tests}
+    expected = {
+        "Smoke.Calc.Zed": ("Zed", [], "System.Threading.Tasks.Task", "Task Zed()"),
+        "Smoke.Calc.Add[0]": ("Add", ["System.Int32"], "System.Void", "void Add(int value)"),
+        "Smoke.Calc.Add[1]": ("Add", ["System.Int32"], "System.Void", "void Add(int value)"),
+        "Smoke.Calc.Add": ("Add", [], "System.Void", "void Add()"),
+    }
+    if len(tests) != len(expected) or set(by_uid) != set(expected):
+        raise RuntimeError(f"Unexpected test identities: {tests}")
+    for uid, test in by_uid.items():
+        method, parameters, result, declaration = expected[uid]
+        signature = test["type"]
+        location = test["location"]
+        if (signature["namespace"], signature["typeName"], signature["methodName"],
+                signature["parameterTypeFullNames"], signature["returnTypeFullName"]) != (
+                    "Smoke", "Calc", method, parameters, result
+                ):
+            raise RuntimeError(f"Incorrect method identity: {test}")
+        if location["file"] != "Calc.cs" or declaration not in source.splitlines()[location["lineStart"]]:
+            raise RuntimeError(f"Incorrect project-relative source: {test}")
+    # The other row deliberately fails, so a filter ignored by the runner cannot pass this check.
+    dotnet(directory, *run, "--filter-uid", by_uid["Smoke.Calc.Add[0]"]["uid"], "--minimum-expected-tests", "1")
+    missing = subprocess.run(
+        ["dotnet", *run, "--filter-uid", "Smoke.Calc.Missing"], cwd=directory, capture_output=True, text=True
+    )
+    if missing.returncode != 8:
+        raise RuntimeError(f"An unknown test UID must report no tests (8): {missing.returncode} {missing.stdout}")
+
+    results = directory / "TestResults"
+    failed = subprocess.run(
+        ["dotnet", *run, "--report-trx", "--report-trx-filename", "selection.trx", "--results-directory", results],
+        cwd=directory, capture_output=True, text=True,
+    )
+    if failed.returncode != 2:
+        raise RuntimeError(f"Expected one failing row: {failed.returncode} {failed.stdout}")
+    report = ET.parse(results / "selection.trx")
+    definitions = report.findall(".//{*}UnitTest")
+    if len(definitions) != len(expected) or any(
+        row.find("{*}TestMethod").attrib["name"] != row.attrib["name"] for row in definitions
+    ):
+        raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
+
+
 def check(root):
+    check_discovery(root)
+
     baseline = project(root, "Baseline", "NextUnit")
     (baseline / "global.json").write_text(json.dumps({
         "sdk": {"version": "10.0.100", "rollForward": "latestPatch"}

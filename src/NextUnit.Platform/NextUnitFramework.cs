@@ -1,5 +1,6 @@
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
+using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
 using Microsoft.Testing.Platform.Messages;
@@ -21,10 +22,7 @@ internal sealed class NextUnitFramework :
     IDataProducer,
     IDisposable
 {
-    // TODO M4: _services will be used for dependency injection and service resolution
-#pragma warning disable IDE0052 // Remove unread private members
-    private readonly IServiceProvider _services;
-#pragma warning restore IDE0052
+    private readonly bool _listJson;
     private readonly TestExecutionEngine _engine = new();
 
     // One framework instance serves every request the platform issues, and discovery and execution
@@ -56,7 +54,10 @@ internal sealed class NextUnitFramework :
         IServiceProvider services)
     {
         _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
-        _services = services;
+        var options = services.GetService(typeof(ICommandLineOptions)) as ICommandLineOptions;
+        _listJson = options is not null && options.IsOptionSet("list-tests")
+            && options.TryGetOptionArgumentList("list-tests", out var arguments)
+            && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
     }
@@ -616,10 +617,8 @@ internal sealed class NextUnitFramework :
             // that lists before running -- --list-tests, and any IDE that discovers through the
             // platform -- sees no tests at all.
             cancellationToken.ThrowIfCancellationRequested();
-            var testNode = TestNodeFactory.CreateWithOwnedProperties(
-                testCase,
-                [DiscoveredTestNodeStateProperty.CachedInstance],
-                includeTrx: _trx?.IsEnabled == true);
+            var testNode = TestNodeFactory.CreateForDiscovery(
+                testCase, includeTrx: _trx?.IsEnabled == true, includeLocation: _listJson);
 
             await messageBus.PublishAsync(
                 this,

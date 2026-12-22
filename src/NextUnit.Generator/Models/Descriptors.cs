@@ -104,6 +104,10 @@ internal sealed record TestMethodDescriptor
     public string FullyQualifiedTypeName { get; }
     public string MethodName { get; }
     public bool HasOverloads { get; }
+    public int? MetadataIndex { get; private set; }
+
+    public TestMethodDescriptor WithMetadataIndex(int index) => this with { MetadataIndex = index };
+
     public int DataParameterCount => Parameters.Length - (AcceptsCancellationToken ? 1 : 0);
     public bool NotInParallel { get; }
     public EquatableArray<string> ConstraintKeys { get; }

@@ -370,6 +370,7 @@ public sealed class TestCaseDescriptor
         DisplayName = other.DisplayName;
         TestClass = other.TestClass;
         MethodName = other.MethodName;
+        MethodMetadata = other.MethodMetadata;
         TestMethod = other.TestMethod;
         TestMethodWithArguments = other.TestMethodWithArguments;
         TestClassFactory = other.TestClassFactory;
@@ -416,6 +417,11 @@ public sealed class TestCaseDescriptor
     /// Gets or initializes the name of the test method.
     /// </summary>
     public string MethodName { get; init; } = "";
+
+    /// <summary>
+    /// Gets the generated method signature and source location, shared by all rows of the method.
+    /// </summary>
+    public TestMethodMetadata? MethodMetadata { get; init; }
 
     /// <summary>
     /// Gets or initializes the delegate to invoke the test method.
@@ -600,6 +606,11 @@ public sealed class TestDataDescriptor
     /// Gets or initializes the name of the test method.
     /// </summary>
     public string MethodName { get; init; } = "";
+
+    /// <summary>
+    /// Gets the generated method signature and source location, shared by all rows of the method.
+    /// </summary>
+    public TestMethodMetadata? MethodMetadata { get; init; }
 
     /// <summary>
     /// Gets or initializes the generated test class factory.
@@ -894,6 +905,11 @@ public sealed class CombinedDataSourceDescriptor
     public string MethodName { get; init; } = "";
 
     /// <summary>
+    /// Gets the generated method signature and source location, shared by all rows of the method.
+    /// </summary>
+    public TestMethodMetadata? MethodMetadata { get; init; }
+
+    /// <summary>
     /// Gets or initializes the generated test class factory.
     /// </summary>
     public TestClassFactoryDelegate? TestClassFactory { get; init; }
@@ -1058,6 +1074,11 @@ public sealed class ClassDataSourceDescriptor
     /// Gets or initializes the name of the test method.
     /// </summary>
     public string MethodName { get; init; } = "";
+
+    /// <summary>
+    /// Gets the generated method signature and source location, shared by all rows of the method.
+    /// </summary>
+    public TestMethodMetadata? MethodMetadata { get; init; }
 
     /// <summary>
     /// Gets or initializes the generated test class factory.
