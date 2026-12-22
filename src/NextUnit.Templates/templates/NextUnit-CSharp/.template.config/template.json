@@ -88,6 +88,16 @@
       "continueOnError": true
     },
     {
+      "id": "runExampleInstructions",
+      "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\")",
+      "description": "Run the sample test",
+      "manualInstructions": [
+        { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor dotnet test (.NET 10 SDK or later), set test.runner to Microsoft.Testing.Platform in global.json.\nThis setting affects all projects using that file." }
+      ],
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true
+    },
+    {
       "id": "openInEditor",
       "condition": "(HostIdentifier != \"dotnetcli\" && HostIdentifier != \"dotnetcli-preview\")",
       "description": "Opens UnitTest1.cs in the editor.",

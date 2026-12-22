@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Print the first test command and expected result after creating a project with
+  `dotnet new nextunit`. The template leaves the repository's test runner and SDK settings intact.
 - Show the selectable UID in Microsoft.Testing.Platform console failures so rows with identical
   display names can be rerun. Deferred data failures identify the whole group as the selection.
 - Include method signatures in Microsoft.Testing.Platform discovery for SDK projects.

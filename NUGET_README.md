@@ -107,8 +107,11 @@ From the parent directory of `MyProject.Tests`, run the project.
 dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
 ```
 
-To run an entire repository with `dotnet test` on the .NET 10 SDK, select
-Microsoft.Testing.Platform in the repository's `global.json`:
+The `global.json` runner setting requires the .NET 10 SDK or later.
+If `dotnet test` reports that the VSTest target is no longer supported, the command above runs
+the generated project directly. To use `dotnet test` when all affected projects support
+Microsoft.Testing.Platform, merge this setting into the repository's `global.json`. Preserve
+any existing SDK settings.
 
 ```json
 {

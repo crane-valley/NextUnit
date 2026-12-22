@@ -39,7 +39,10 @@ cd MyProject.Tests
 dotnet run -- --minimum-expected-tests 1
 ```
 
-Expect one passing test. The minimum count prevents a run with no tests from looking successful.
+Expect one passing test, `AddsTwoNumbers`. The minimum count prevents a run with no tests from
+looking successful. If you tried `dotnet test` and saw a VSTest error, use the last command above
+or [configure the test runner](#using-dotnet-test) for the repository.
+
 To try the failure output, change the expected value in `UnitTest1.cs` from `4` to `5` and run the
 last command again. The message should identify the expected value (5), the actual value (4),
 and the failing line. Restore `4` and [rerun the case](#discover-tests-and-rerun-a-single-case).
@@ -442,8 +445,18 @@ classes or groups stay in the pattern. For instance, `^Case[0-9]{2,3}$,^Smoke$` 
 single pattern and takes precedence over the environment setting. In regex `(?x)` mode, a line comment
 starting with `#` includes any commas through the next newline or the end of the setting.
 
-To use `dotnet test` across a repository with the .NET 10 SDK, add this `global.json` at the
-repository root:
+### Using dotnet test
+
+If the SDK reports `Testing with VSTest target is no longer supported`, run
+`dotnet run -- --minimum-expected-tests 1` from the generated project directory.
+This works without changing the test runner for other projects.
+
+The `global.json` runner setting requires the .NET 10 SDK or later. Check the selected SDK
+with `dotnet --version` from the project directory.
+
+When all projects using the same `global.json` support Microsoft.Testing.Platform, merge the
+`test` setting below into that file. Keep existing settings such as `sdk.version`. If you have
+no `global.json`, create one at the repository root with this content.
 
 ```json
 {
@@ -453,7 +466,8 @@ repository root:
 }
 ```
 
-Then run `dotnet test`, or `dotnet test --project MyProject.Tests.csproj` for one project.
+Run `dotnet test` from the solution directory. To check the new project alone, run
+`dotnet test --project MyProject.Tests.csproj --minimum-expected-tests 1` in its directory.
 
 ### Discover tests and rerun a single case
 
