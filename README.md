@@ -103,11 +103,15 @@ public class CalculatorTests
 ### Running Tests
 
 ```bash
-dotnet run --project MyProject.Tests          # Run one test project
-dotnet test                                   # Run all tests when MTP is selected in global.json
+dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
+dotnet test  # With Microsoft.Testing.Platform selected in global.json
 ```
 
-With the .NET 10 SDK, `dotnet test` selects Microsoft.Testing.Platform at repository scope:
+The `global.json` runner setting requires the .NET 10 SDK or later.
+If `dotnet test` reports that the VSTest target is no longer supported, run the first command
+above. It needs no repository-level configuration. To use `dotnet test` across a repository of
+Microsoft.Testing.Platform projects, merge this setting into the root `global.json`. Keep any
+existing SDK settings.
 
 ```json
 {
@@ -117,8 +121,8 @@ With the .NET 10 SDK, `dotnet test` selects Microsoft.Testing.Platform at reposi
 }
 ```
 
-NextUnit repositories can copy the checked-in `global.json`; `dotnet run` needs no repository-level
-configuration.
+The runner selection affects every project using this file. In a mixed repository, use
+`dotnet run` for the generated project to keep other projects on their current runner.
 
 ### Individual packages and legacy VSTest
 

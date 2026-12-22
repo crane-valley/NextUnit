@@ -391,7 +391,20 @@ jobs:
     - name: Create a project from the template
       shell: bash
       run: |
-        dotnet new nextunit --name TemplateSmoke --output "$TEMPLATE_OUTPUT_DIR/TemplateSmoke" --no-restore
+        dotnet new nextunit --name TemplateSmoke --output "$TEMPLATE_OUTPUT_DIR/TemplateSmoke" --no-restore \
+          | tee "$RUNNER_TEMP/nextunit-create.log"
+        if ! grep -Fq 'dotnet run -- --minimum-expected-tests 1' "$RUNNER_TEMP/nextunit-create.log"; then
+          echo "Error: the template did not print the first test command."
+          exit 1
+        fi
+        if ! grep -Fq 'AddsTwoNumbers' "$RUNNER_TEMP/nextunit-create.log"; then
+          echo "Error: the template did not identify the example test."
+          exit 1
+        fi
+        if [ -e "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/global.json" ]; then
+          echo "Error: the template must preserve repository SDK and runner selection."
+          exit 1
+        fi
         # Source mapping, not source order, is what keeps the template content off nuget.org: the
         # pinned version also exists there, and without a mapping either copy could win the restore.
         cat > "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" <<'EOF'
@@ -427,6 +440,8 @@ jobs:
           cat "$metadata"
           exit 1
         fi
+        # Exercise the printed command in the generated project with the local package mapping.
+        (cd "$TEMPLATE_OUTPUT_DIR/TemplateSmoke" && dotnet run -- --minimum-expected-tests 1)
         dotnet build "$project" --configuration Release --no-restore
         # --minimum-expected-tests fails the run when fewer tests than expected are reported, so a
         # zero exit code proves the example test was both discovered and passed.
@@ -460,8 +475,8 @@ jobs:
         $run = @('run', '-c', 'Release', '--no-build', '--', '--progress', 'off', '--no-ansi')
         $listing = dotnet @run --list-tests json
         if ($LASTEXITCODE) { throw "Discovery failed" }
-        $cases = @(($listing | ConvertFrom-Json).tests | Where-Object displayName -ceq 'AddsTwoNumbers')
-        if ($cases.Count -ne 1 -or [string]::IsNullOrWhiteSpace($cases[0].uid)) {
+        $cases = @(($listing | ConvertFrom-Json).tests)
+        if ($cases.Count -ne 1 -or $cases[0].displayName -cne 'AddsTwoNumbers' -or [string]::IsNullOrWhiteSpace($cases[0].uid)) {
             throw "Expected one AddsTwoNumbers case with a valid UID"
         }
         dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
