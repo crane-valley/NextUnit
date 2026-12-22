@@ -22,71 +22,27 @@ internal static class AssertionMessageFormatter
     /// </summary>
     public static string FormatStringDifference(string? expected, string? actual)
     {
-        if (expected == null && actual == null)
+        if (expected is null || actual is null)
         {
-            return "Both strings are null";
+            return $"Expected: {FormatItem(expected)}; Actual: {FormatItem(actual)}";
         }
 
-        if (expected == null)
+        int index = FindFirstDifference(expected, actual);
+        if (index < 0)
         {
-            return $"Expected: <null>; Actual: \"{actual}\"";
+            return $"Strings are equal: {FormatItem(expected)}";
         }
 
-        if (actual == null)
-        {
-            return $"Expected: \"{expected}\"; Actual: <null>";
-        }
-
-        // If strings are equal, this shouldn't be called, but handle it anyway
-        if (expected == actual)
-        {
-            return $"Strings are equal: \"{expected}\"";
-        }
-
+        bool full = expected.Length <= MaxShortStringLength && actual.Length <= MaxShortStringLength;
         var sb = new StringBuilder();
         sb.AppendLine("String assertion failed:");
         sb.AppendLine($"Expected length: {expected.Length}");
         sb.AppendLine($"Actual length:   {actual.Length}");
-
-        // Find first difference
-        int firstDiff = FindFirstDifference(expected, actual);
-        if (firstDiff >= 0)
-        {
-            sb.AppendLine($"First difference at index {firstDiff}:");
-
-            // Show context around the difference
-            int contextStart = Math.Max(0, firstDiff - ContextBefore);
-            int contextEnd = Math.Min(Math.Max(expected.Length, actual.Length), firstDiff + ContextAfter);
-
-            if (contextStart > 0)
-            {
-                sb.Append("...");
-            }
-
-            sb.AppendLine();
-            sb.Append("Expected: ");
-            AppendStringWithHighlight(sb, expected, contextStart, contextEnd, firstDiff);
-            sb.AppendLine();
-
-            sb.Append("Actual:   ");
-            AppendStringWithHighlight(sb, actual, contextStart, contextEnd, firstDiff);
-            sb.AppendLine();
-
-            if (contextEnd < Math.Max(expected.Length, actual.Length))
-            {
-                sb.AppendLine("...");
-            }
-        }
-
-        // Show the full strings if they're short
-        if (expected.Length <= MaxShortStringLength && actual.Length <= MaxShortStringLength)
-        {
-            sb.AppendLine();
-            sb.AppendLine($"Expected: \"{expected}\"");
-            sb.AppendLine($"Actual:   \"{actual}\"");
-        }
-
-        return sb.ToString().TrimEnd();
+        sb.AppendLine($"First difference at index {index} (UTF-16):");
+        AppendStringWithHighlight(sb.Append("Expected: "), expected, index, full);
+        sb.AppendLine();
+        AppendStringWithHighlight(sb.Append("Actual:   "), actual, index, full);
+        return sb.ToString();
     }
 
     /// <summary>
@@ -275,63 +231,103 @@ internal static class AssertionMessageFormatter
         return -1; // Strings are equal
     }
 
-    private static void AppendStringWithHighlight(StringBuilder sb, string str, int start, int end, int highlightIndex)
+    private static void AppendStringWithHighlight(StringBuilder sb, string text, int index, bool full)
     {
-        int actualEnd = Math.Min(end, str.Length);
-
-        if (start < str.Length)
+        // The differing UTF-16 unit can be the second half of a pair. Highlight the whole scalar.
+        int focus = index > 0 && char.IsSurrogatePair(text, index - 1) ? index - 1 : index;
+        int start = full ? 0 : Math.Max(0, focus - ContextBefore);
+        int end = full ? text.Length : focus + Math.Min(text.Length - focus, ContextAfter);
+        if (start > 0 && char.IsSurrogatePair(text, start - 1))
         {
-            // Before highlight
-            if (highlightIndex > start && highlightIndex <= actualEnd)
-            {
-                sb.Append(EscapeString(str.Substring(start, highlightIndex - start)));
-
-                // Highlight character
-                if (highlightIndex < str.Length)
-                {
-                    sb.Append($"[{EscapeChar(str[highlightIndex])}]");
-
-                    // After highlight
-                    if (highlightIndex + 1 < actualEnd)
-                    {
-                        sb.Append(EscapeString(str.Substring(highlightIndex + 1, actualEnd - highlightIndex - 1)));
-                    }
-                }
-                else
-                {
-                    sb.Append("[END]");
-                }
-            }
-            else
-            {
-                sb.Append(EscapeString(str.Substring(start, actualEnd - start)));
-            }
+            start--;
         }
-        else if (highlightIndex == str.Length)
+
+        if (start > 0)
+        {
+            sb.Append("...");
+        }
+        AppendEscaped(sb, text, start, focus);
+        if (focus == text.Length)
         {
             sb.Append("[END]");
+            return;
+        }
+
+        sb.Append('[');
+        int next = AppendCharacter(sb, text, focus);
+        sb.Append(']');
+        int written = AppendEscaped(sb, text, next, end);
+        if (written < text.Length)
+        {
+            sb.Append("...");
+        }
+
+        if (Rune.TryGetRuneAt(text, focus, out var rune))
+        {
+            sb.Append($" (U+{rune.Value:X4})");
+        }
+        else
+        {
+            sb.Append($" (unpaired surrogate 0x{(int)text[focus]:X4})");
         }
     }
 
-    private static string EscapeString(string str)
+    private static int AppendEscaped(StringBuilder sb, string text, int start, int end)
     {
-        return str
-            .Replace("\r", "\\r")
-            .Replace("\n", "\\n")
-            .Replace("\t", "\\t")
-            .Replace("\"", "\\\"");
+        int index = start;
+        while (index < end)
+        {
+            index = AppendCharacter(sb, text, index);
+        }
+        return index;
     }
 
-    private static string EscapeChar(char c)
+    private static int AppendCharacter(StringBuilder sb, string text, int index)
     {
-        return c switch
+        if (!Rune.TryGetRuneAt(text, index, out var rune))
         {
-            '\r' => "\\r",
-            '\n' => "\\n",
-            '\t' => "\\t",
-            '\"' => "\\\"",
-            _ => c.ToString()
+            sb.Append($"\\u{(int)text[index]:X4}");
+            return index + 1;
+        }
+
+        string? escape = rune.Value switch
+        {
+            '\\' => @"\\",
+            '"' => "\\\"",
+            '\0' => @"\0",
+            '\r' => @"\r",
+            '\n' => @"\n",
+            '\t' => @"\t",
+            _ when NeedsUnicodeEscape(rune) => rune.IsBmp ? $"\\u{rune.Value:X4}" : $"\\U{rune.Value:X8}",
+            _ => null
         };
+        if (escape is null)
+        {
+            sb.Append(text, index, rune.Utf16SequenceLength);
+        }
+        else
+        {
+            sb.Append(escape);
+        }
+        return index + rune.Utf16SequenceLength;
+    }
+
+    private static bool NeedsUnicodeEscape(Rune rune)
+    {
+        // Collection items have no separate code point label. Blank fillers and variation
+        // selectors can hide differences even though they are neither controls nor whitespace.
+        return Rune.IsControl(rune) || (rune.Value != ' ' && Rune.IsWhiteSpace(rune))
+            || Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format
+            || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or 0x2800 or 0x3164 or 0xFFA0
+                or 0xFFFE or 0xFFFF or >= 0x180B and <= 0x180F or >= 0xFE00 and <= 0xFE0F
+                or >= 0xE0100 and <= 0xE01EF;
+    }
+
+    internal static string QuoteString(string text)
+    {
+        var sb = new StringBuilder("\"");
+        AppendEscaped(sb, text, 0, text.Length);
+        return sb.Append('"').ToString();
     }
 
     private static string FormatItem<T>(T? item)
@@ -343,7 +339,7 @@ internal static class AssertionMessageFormatter
 
         if (item is string str)
         {
-            return $"\"{EscapeString(str)}\"";
+            return QuoteString(str);
         }
 
         try

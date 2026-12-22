@@ -520,6 +520,20 @@ Assert.NotNull(value);                // Verify not null
 Default equality failure messages use `<null>` to distinguish a null value from
 an empty string. A custom failure message is displayed as supplied.
 
+On the development branch, the default `Assert.Equal` string diff highlights the first mismatch
+and gives the zero-based UTF-16 index. For example, an ordinary space and a non-breaking space
+can look identical on screen. The message shows their Unicode values.
+
+```text
+First difference at index 7 (UTF-16):
+Expected: Express[ ]delivery (U+0020)
+Actual:   Express[\u00A0]delivery (U+00A0)
+```
+
+`[END]` means one string ended before the other. An emoji can occupy two UTF-16 positions.
+The index points to the first differing unit. The brackets enclose a single Unicode code point,
+which can be only part of a joined emoji or a character with a combining mark.
+
 ### Collection Assertions
 
 ```csharp

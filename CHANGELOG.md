@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Highlight string differences at index zero, distinguish invisible characters and keep surrogate
+  pairs intact in the default string equality diagnostic. String values in collection and object
+  comparisons also escape backslashes, controls, non-standard spaces and variation selectors.
+  Distinguish a literal `"<null>"` from a null reference in `Assert.Equal` failures.
 - Report a runner configuration error when the default VSTest target would skip a standalone
   `NextUnit.Platform` and `NextUnit.Generator` executable and exit successfully.
   This can also fail `dotnet test` on a solution. Use the Microsoft.Testing.Platform runner, or

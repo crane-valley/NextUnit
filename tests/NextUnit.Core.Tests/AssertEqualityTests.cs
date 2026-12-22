@@ -181,6 +181,123 @@ public class AssertEqualityTests
     }
 
     [Test]
+    public void Equal_DistinguishesNullFromTheLiteralNullMarker()
+    {
+        var actualNull = Assert.Throws<AssertionFailedException>(() => Assert.Equal<string?>("<null>", null));
+        var expectedNull = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal<string?>(null, "<null>", EqualityComparer<string?>.Default));
+        Assert.Equal("Expected: \"<null>\"; Actual: <null>", actualNull.Message);
+        Assert.Equal("Expected: <null>; Actual: \"<null>\"", expectedNull.Message);
+    }
+
+    [Test]
+    public void Equal_ShowsTheFirstCharacterAndWhichStringEnded()
+    {
+        var first = Assert.Throws<AssertionFailedException>(() => Assert.Equal("red", "bed")).Message;
+        Assert.Contains("First difference at index 0", first);
+        Assert.Contains("Expected: [r]ed (U+0072)", first);
+        Assert.Contains("Actual:   [b]ed (U+0062)", first);
+
+        var empty = Assert.Throws<AssertionFailedException>(() => Assert.Equal("", "a")).Message;
+        Assert.Contains("Expected: [END]", empty);
+        Assert.Contains("Actual:   [a] (U+0061)", empty);
+        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.Equal("net10", "net")).Message;
+        Assert.Contains("Expected: net[1]0 (U+0031)", prefix);
+        Assert.Contains("Actual:   net[END]", prefix);
+    }
+
+    [Test]
+    public void Equal_DistinguishesInvisibleCharactersAndLiteralEscapes()
+    {
+        var spaces = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("Express delivery", "Express\u00A0delivery")).Message;
+        Assert.Contains("Expected: Express[ ]delivery (U+0020)", spaces);
+        Assert.Contains(@"Actual:   Express[\u00A0]delivery (U+00A0)", spaces);
+
+        var format = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("ORD-14\u200B7", "ORD-14\u20607")).Message;
+        Assert.Contains("First difference at index 6", format);
+        Assert.Contains(@"Expected: ORD-14[\u200B]7 (U+200B)", format);
+        Assert.Contains(@"Actual:   ORD-14[\u2060]7 (U+2060)", format);
+        Assert.False(format.Contains("\u200B", StringComparison.Ordinal));
+        Assert.False(format.Contains("\u2060", StringComparison.Ordinal));
+
+        var escaped = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("a\\n\t\"b", "a\n\t\"b")).Message;
+        Assert.Contains("a[\\\\]n\\t\\\"b", escaped);
+        Assert.Contains("a[\\n]\\t\\\"b", escaped);
+        Assert.False(escaped.Contains("a\n", StringComparison.Ordinal));
+        Assert.False(escaped.Contains("\t", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void Equal_DistinguishesLiteralEscapesInCollectionItems()
+    {
+        var text = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal(new[] { @"a\u200Bb" }, new[] { "a\u200Bb" })).Message;
+        Assert.Contains("Expected: [\"a\\\\u200Bb\"]", text);
+        Assert.Contains("Actual:   [\"a\\u200Bb\"]", text);
+        Assert.False(text.Contains("\u200B", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void Equal_ShowsVariationSelectorsAndBlankFillersInCollections()
+    {
+        var text = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal(new[] { "a\uFE0F\u034F" }, new[] { "a\u3164\U000E0100" })).Message;
+        Assert.Contains(@"a\uFE0F\u034F", text);
+        Assert.Contains(@"a\u3164\U000E0100", text);
+    }
+
+    [Test]
+    public void Equal_DoesNotWriteRawControlsIntoTextReports()
+    {
+        var text = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("\u001B[31mX\0\uFFFE", "\u001B[31mY\u2028\uFFFF")).Message;
+        Assert.Contains(@"\u001B[31m[X]\0\uFFFE", text);
+        Assert.Contains(@"\u001B[31m[Y]\u2028\uFFFF", text);
+        Assert.False(text.Contains("\u001B", StringComparison.Ordinal));
+        Assert.False(text.Contains("\0", StringComparison.Ordinal));
+        Assert.False(text.Contains("\u2028", StringComparison.Ordinal));
+        Assert.Equal(text, System.Xml.XmlConvert.VerifyXmlChars(text));
+    }
+
+    [Test]
+    public void Equal_HighlightsWholeUnicodeScalarsAtUtf16Offsets()
+    {
+        var text = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("注\U0001F600文", "注\U0001F601文")).Message;
+        Assert.Contains("First difference at index 2", text);
+        Assert.Contains("注[\U0001F600]文", text);
+        Assert.Contains("注[\U0001F601]文", text);
+        Assert.Contains("U+1F600", text);
+        Assert.Contains("U+1F601", text);
+        var invalid = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("x\uD800", "x\uDC00")).Message;
+        Assert.Contains(@"x[\uD800]", invalid);
+        Assert.Contains(@"x[\uDC00]", invalid);
+        _ = new System.Text.UTF8Encoding(false, true).GetBytes(invalid);
+    }
+
+    [Test]
+    public void Equal_KeepsLongDiagnosticsBoundedAndPreservesCustomText()
+    {
+        var before = "hidden-start" + "\U0001F600" + new string('p', 19);
+        var after = new string('s', 38) + "\U0001F601" + new string('x', 4096) + "hidden-end";
+        var text = Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal(before + "A" + after, before + "B" + after)).Message;
+        Assert.Contains("[A]", text);
+        Assert.Contains("[B]", text);
+        Assert.False(text.Contains("hidden-start", StringComparison.Ordinal));
+        Assert.False(text.Contains("hidden-end", StringComparison.Ordinal));
+        Assert.False(text.Contains(@"\uD83D", StringComparison.Ordinal));
+        Assert.False(text.Contains(@"\uDE00", StringComparison.Ordinal));
+        _ = new System.Text.UTF8Encoding(false, true).GetBytes(text);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal("a", "b", "custom")).Message);
+    }
+
+    [Test]
     public void Equal_EqualCollections_DoesNotThrow()
     {
         Assert.Equal(new[] { 1, 2, 3 }, new[] { 1, 2, 3 });
