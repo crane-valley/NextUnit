@@ -5,6 +5,7 @@ from io import BytesIO
 import hashlib
 import json
 from pathlib import Path
+import re
 import runpy
 import tempfile
 import unittest
@@ -63,6 +64,18 @@ class ReleaseTests(unittest.TestCase):
 
 
 class PackageContractTests(unittest.TestCase):
+    def test_nuget_readme_links_are_absolute_and_follow_the_release(self):
+        readme = (contract["ROOT"] / "NUGET_README.md").read_text(encoding="utf-8")
+        version = contract["package_versions"]()["NextUnit"]
+        links = re.findall(r"\]\(([^)]*)\)", readme)
+        self.assertIn(f"https://github.com/crane-valley/NextUnit/blob/v{version}/docs/GETTING_STARTED.md", links)
+        for link in links:
+            with self.subTest(link=link):
+                self.assertTrue(link.startswith("https://"))
+                target = re.match(r"https://github\.com/crane-valley/NextUnit/(?:blob|tree)/([^/#?]+)", link)
+                if target:
+                    self.assertEqual(target.group(1), f"v{version}")
+
     def test_archive_rejects_unexpected_payloads_dependencies_and_missing_files(self):
         versions = contract["package_versions"]()
         package = "NextUnit.Core"
@@ -72,20 +85,26 @@ class PackageContractTests(unittest.TestCase):
             "lib/net10.0/NextUnit.Core.dll", "lib/net10.0/NextUnit.Core.xml",
         ]
 
-        def check(files, dependency=""):
+        canonical = (contract["ROOT"] / "NUGET_README.md").read_bytes()
+
+        def check(files, dependency="", readme="README.md", content=canonical):
             spec = (
                 '<package xmlns="urn:test"><metadata><id>NextUnit.Core</id>'
-                f'<version>{versions[package]}</version>'
+                f'<version>{versions[package]}</version><readme>{readme}</readme>'
                 f'<dependencies><group targetFramework="net10.0">{dependency}</group></dependencies></metadata></package>'
             )
             data = BytesIO()
             with zipfile.ZipFile(data, "w") as archive:
                 archive.writestr("NextUnit.Core.nuspec", spec)
                 for name in files:
-                    archive.writestr(name, b"fixture")
+                    archive.writestr(name, content if name == "README.md" else b"fixture")
             contract["verify_archive"](data, package, versions)
 
         check(contents)
+        with self.assertRaisesRegex(ValueError, "NUGET_README.md"):
+            check(contents, content=b"[Guide](docs/GETTING_STARTED.md)")
+        with self.assertRaisesRegex(ValueError, "readme"):
+            check(contents, readme="OTHER.md")
         for extra in ("analyzers/dotnet/cs/Extra.dll", "buildTransitive/Extra.targets", "lib/net10.0/Extra.dll"):
             with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "unexpected"):
                 check(contents + [extra])

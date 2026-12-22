@@ -186,6 +186,9 @@ to promote, and neither listed a `*REMOVED*` entry.
 2. **NUGET_README.md**
    - Location: `/NUGET_README.md`
    - Update: `<PackageReference Include="NextUnit" Version="X.Y.Z" />` in the Quick Start section
+   - Update GitHub links under `/blob/vX.Y.Z/` and `/tree/vX.Y.Z` to the same release tag. All
+     seven packages include this file as `README.md`. Keep repository links in the root
+     `README.md` relative so they follow the checked-out revision.
 
 3. **CHANGELOG.md**
    - Location: `/CHANGELOG.md`

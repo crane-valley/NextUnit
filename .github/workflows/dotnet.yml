@@ -453,6 +453,20 @@ jobs:
           exit 1
         fi
 
+    - name: Rerun the documented template example by UID
+      shell: pwsh
+      run: |
+        Set-Location (Join-Path $env:TEMPLATE_OUTPUT_DIR "TemplateSmoke")
+        $run = @('run', '-c', 'Release', '--no-build', '--', '--progress', 'off', '--no-ansi')
+        $listing = dotnet @run --list-tests json
+        if ($LASTEXITCODE) { throw "Discovery failed" }
+        $cases = @(($listing | ConvertFrom-Json).tests | Where-Object displayName -ceq 'AddsTwoNumbers')
+        if ($cases.Count -ne 1 -or [string]::IsNullOrWhiteSpace($cases[0].uid)) {
+            throw "Expected one AddsTwoNumbers case with a valid UID"
+        }
+        dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
+        if ($LASTEXITCODE) { throw "Rerun failed" }
+
     - name: Verify the template warns about collection reference comparisons
       shell: bash
       run: |

@@ -43,9 +43,12 @@ it stood for an earlier release, check out that release's git tag.
 ```bash
 dotnet new install NextUnit.Templates
 dotnet new nextunit -n MyProject.Tests
+dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
 ```
 
-The generated project references only the `NextUnit` package and contains one passing example test.
+The generated project references only `NextUnit`. Its single example test, `AddsTwoNumbers`, should pass.
+To [rerun just that case](docs/GETTING_STARTED.md#discover-tests-and-rerun-a-single-case),
+open the project directory and use its test ID.
 
 ### Existing Project
 

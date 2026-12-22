@@ -37,7 +37,7 @@
     <Content Include="templates/NextUnit-CSharp/.template.config/template.json" />
     <Content Include="templates/NextUnit-CSharp/.template.config/dotnetcli.host.json" />
     <Compile Remove="**\*" />
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\NUGET_README.md" Pack="true" PackagePath="\README.md" />
   </ItemGroup>
 
 </Project>

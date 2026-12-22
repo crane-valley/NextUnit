@@ -117,6 +117,9 @@ public sealed class Calc
     )
     if failed.returncode != 2:
         raise RuntimeError(f"Expected one failing row: {failed.returncode} {failed.stdout}")
+    output = failed.stdout + failed.stderr
+    if not all(detail in output for detail in ("Expected: 2", "Actual: 3", "Calc.cs:")):
+        raise RuntimeError(f"Expected the failing assertion values and source location: {output}")
     report = ET.parse(results / "selection.trx")
     definitions = report.findall(".//{*}UnitTest")
     if len(definitions) != len(expected) or any(

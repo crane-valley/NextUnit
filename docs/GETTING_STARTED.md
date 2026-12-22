@@ -20,10 +20,14 @@ NextUnit is a modern, high-performance test framework for .NET that combines:
 
 ### Prerequisites
 
-- .NET 10 or later
-- Visual Studio 2026 or VS Code with C# Dev Kit
+Install the .NET 10 SDK or later. You can run these steps from a terminal.
+If you prefer an IDE, you can use Visual Studio 2026 or VS Code with C# Dev Kit.
 
 ### Create a New Test Project
+
+If you use Central Package Management, add a `PackageVersion` for `NextUnit` to
+`Directory.Packages.props` before creating the project. The template uses that version when
+`ManagePackageVersionsCentrally` is enabled. Otherwise it pins the package version in the project.
 
 ```bash
 # Install the template package once per machine
@@ -32,11 +36,13 @@ dotnet new install NextUnit.Templates
 # Create a test project with one passing example test
 dotnet new nextunit -n MyProject.Tests
 cd MyProject.Tests
+dotnet run -- --minimum-expected-tests 1
 ```
 
-If you use Central Package Management, add a `PackageVersion` for `NextUnit` to
-`Directory.Packages.props` before creating the project. The template uses that version when
-`ManagePackageVersionsCentrally` is enabled. Otherwise it pins the package version in the project.
+Expect one passing test. The minimum count prevents a run with no tests from looking successful.
+To try the failure output, change the expected value in `UnitTest1.cs` from `4` to `5` and run the
+last command again. The message should identify the expected value (5), the actual value (4),
+and the failing line. Restore `4` and [rerun the case](#discover-tests-and-rerun-a-single-case).
 
 `dotnet new nextunit` produces the project described below, so you can skip straight to
 [Writing Your First Test](#writing-your-first-test). The remaining steps in this section cover the
@@ -451,18 +457,23 @@ Then run `dotnet test`, or `dotnet test --project MyProject.Tests.csproj` for on
 
 ### Discover tests and rerun a single case
 
-Build once, then use the same executable for discovery and execution. This PowerShell example
-selects a case by its display name. It stops if the name matches zero or multiple cases.
+Run this PowerShell example from the generated project directory. It selects `AddsTwoNumbers`
+from the template. If you followed the [manual example](#writing-your-first-test), set
+`$name` to `'Add_TwoNumbers_ReturnsSum'` instead. The lookup is case-sensitive and requires
+one match. Build again before listing tests if you change the code.
 
 ```powershell
+$name = 'AddsTwoNumbers'
 dotnet build
 if ($LASTEXITCODE) { throw "Build failed" }
-$json = dotnet run --no-build -- --list-tests json --progress off --no-ansi
+$run = @('run', '--no-build', '--', '--progress', 'off', '--no-ansi')
+$listing = dotnet @run --list-tests json
 if ($LASTEXITCODE) { throw "Discovery failed" }
-$tests = ($json | ConvertFrom-Json).tests
-$cases = @($tests | Where-Object displayName -eq 'Add_TwoNumbers_ReturnsSum')
-if ($cases.Count -ne 1) { throw "Select exactly one case" }
-dotnet run --no-build -- --filter-uid $cases[0].uid --minimum-expected-tests 1
+$cases = @(($listing | ConvertFrom-Json).tests | Where-Object displayName -ceq $name)
+if ($cases.Count -ne 1 -or [string]::IsNullOrWhiteSpace($cases[0].uid)) {
+    throw "Select exactly one case with a valid UID"
+}
+dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
 if ($LASTEXITCODE) { throw "Rerun failed" }
 ```
 
