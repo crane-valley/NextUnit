@@ -15,8 +15,8 @@ public static partial class Assert
 
         if (actual is null || !actual.StartsWith(expectedStart, StringComparison.Ordinal))
         {
-            throw new AssertionFailedException(
-                message ?? $"String does not start with expected value.\nExpected start: \"{expectedStart}\"\nActual: \"{actual}\"");
+            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
+                "String does not start with expected value.", "Expected start", expectedStart, actual));
         }
     }
 
@@ -33,8 +33,8 @@ public static partial class Assert
 
         if (actual is null || !actual.EndsWith(expectedEnd, StringComparison.Ordinal))
         {
-            throw new AssertionFailedException(
-                message ?? $"String does not end with expected value.\nExpected end: \"{expectedEnd}\"\nActual: \"{actual}\"");
+            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
+                "String does not end with expected value.", "Expected end", expectedEnd, actual));
         }
     }
 
@@ -51,8 +51,33 @@ public static partial class Assert
 
         if (actual is null || !actual.Contains(expectedSubstring, StringComparison.Ordinal))
         {
+            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
+                "String does not contain expected substring.", "Expected substring", expectedSubstring, actual));
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a non-null string does not contain a substring using ordinal comparison.
+    /// </summary>
+    /// <param name="unexpectedSubstring">The substring that must be absent. An empty substring matches every string.</param>
+    /// <param name="actual">The string to search.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="unexpectedSubstring"/> is null.</exception>
+    /// <exception cref="AssertionFailedException">Thrown when the actual string is null or contains the substring.</exception>
+    public static void DoesNotContainSubstring(string unexpectedSubstring, string? actual, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(unexpectedSubstring);
+        if (actual is null)
+        {
+            throw new AssertionFailedException(message ?? "Expected a non-null string.\nActual: <null>");
+        }
+
+        int index = actual.IndexOf(unexpectedSubstring, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            // A check for forbidden text can itself contain sensitive data.
             throw new AssertionFailedException(
-                message ?? $"String does not contain expected substring.\nExpected substring: \"{expectedSubstring}\"\nActual: \"{actual}\"");
+                message ?? $"String contains the unexpected substring at index {index} (UTF-16).");
         }
     }
 }

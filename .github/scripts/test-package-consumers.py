@@ -159,6 +159,9 @@ public sealed class ComparisonTests
     {
         int[] left = { 1, 2 };
         int[] right = { 1, 2 };
+        Assert.DoesNotContainSubstring("internal:", "INTERNAL: status");
+        Assert.ThrowsExactly<AssertionFailedException>(() => Assert.DoesNotContainSubstring("x", "xyz"));
+        Assert.DoesNotContain(default, "text");
         Assert.NotEqual(left, right);
         Assert.ThrowsExactly<AssertionFailedException>(() => Assert.NotSequenceEqual(left, right));
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(

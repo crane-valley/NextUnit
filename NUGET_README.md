@@ -99,6 +99,16 @@ public class CalculatorTests
 }
 ```
 
+### Checking text
+
+`Assert.Contains("Order", summary)` checks for a substring.
+`Assert.DoesNotContainSubstring("internal:", preview)` checks that it is absent. Both checks
+are ordinal and case-sensitive. A null actual string fails either check.
+`Assert.DoesNotContain` checks collection elements.
+
+NextUnit 4.1.0 has no `DoesNotContainSubstring` method. For a non-null string in that version,
+use `Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
+
 ### Run Tests
 
 From the parent directory of `MyProject.Tests`, run the project.

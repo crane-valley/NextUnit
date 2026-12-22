@@ -446,6 +446,13 @@ public static class AssertionsThatCompileUnchanged
 }
 ```
 
+### Checking that a substring is absent
+
+`Assert.DoesNotContain(item, collection)` checks collection elements in NextUnit. For two strings,
+use `Assert.DoesNotContainSubstring(unexpectedSubstring, actual)` on the development branch.
+It uses ordinal comparison and fails when `actual` is null. In 4.1.0, use
+`Assert.False(actual.Contains(unexpectedSubstring, StringComparison.Ordinal))` with non-null strings.
+
 ### Where the Behavior Differs
 
 These familiar call shapes survive the migration and change their rule, so the compiler cannot warn
