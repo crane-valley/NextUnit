@@ -20,6 +20,17 @@ public sealed class ExpansionAllocationTests
     }
 
     [Test]
+    public void Template_PreservesInvalidIndicesAndHandlesMultiDigitArguments()
+    {
+        var values = Enumerable.Range(0, 11).Cast<object?>().ToArray();
+        const string template = "{10}/{1}/{0}/{01}/{11}/{2147483648}/{}/{-1}/{ 1}/{0";
+        var name = DisplayNameBuilder.FormatWithPlaceholders(template, values);
+        Assert.Equal("10/1/0/{01}/{11}/{2147483648}/{}/{-1}/{ 1}/{0", name);
+        const string unchanged = "plain text {001} and {99}";
+        Assert.Same(unchanged, DisplayNameBuilder.FormatWithPlaceholders(unchanged, values));
+    }
+
+    [Test]
     public void CombinedRows_KeepIndependentArgumentsInProductOrder()
     {
         var descriptor = new CombinedDataSourceDescriptor

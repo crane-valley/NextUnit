@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Text;
+using NextUnit.Shared;
 
 namespace NextUnit.Internal;
 
@@ -98,47 +98,8 @@ internal static class DisplayNameBuilder
     /// <param name="template">The template string with placeholders.</param>
     /// <param name="arguments">The arguments to substitute.</param>
     /// <returns>The formatted display name.</returns>
-    public static string FormatWithPlaceholders(string template, object?[] arguments)
-    {
-        StringBuilder? result = null;
-        Dictionary<int, string>? formatted = null;
-        var start = 0;
-        for (var pos = 0; pos < template.Length; pos++)
-        {
-            if (template[pos] != '{')
-            {
-                continue;
-            }
-            var end = pos + 1;
-            while (end < template.Length && char.IsAsciiDigit(template[end]))
-            {
-                end++;
-            }
-            var digits = template.AsSpan(pos + 1, end - pos - 1);
-            if (end == template.Length || template[end] != '}' ||
-                (digits.Length > 1 && digits[0] == '0') ||
-                !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
-                index >= arguments.Length)
-            {
-                continue;
-            }
-
-            result ??= new StringBuilder(template.Length);
-            result.Append(template, start, pos - start);
-            if (formatted is null || !formatted.TryGetValue(index, out var value))
-            {
-                value = FormatArgument(arguments[index]);
-                if (template.AsSpan(end + 1).Contains('{'))
-                {
-                    (formatted ??= [])[index] = value;
-                }
-            }
-            result.Append(value);
-            pos = end;
-            start = end + 1;
-        }
-        return result is null ? template : result.Append(template, start, template.Length - start).ToString();
-    }
+    public static string FormatWithPlaceholders(string template, object?[] arguments) =>
+        DisplayNameTemplate.Format(template, arguments, arguments.Length, static (args, index) => FormatArgument(args[index]));
 
     /// <summary>
     /// Formats a single argument value for display.
