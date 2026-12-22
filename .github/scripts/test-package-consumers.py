@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -151,7 +152,70 @@ public sealed class ComparisonTests
     dotnet(directory, "build", "--no-restore", "--no-incremental", failure="NU0025")
 
 
+def check_executable(root):
+    source = """using System;
+using System.IO;
+using NextUnit;
+public class Calc
+{
+    [Test]
+    public void RecordRun() => File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "runs.txt"), "1");
+}
+"""
+    directory = project(
+        root, "Standalone", "NextUnit.Platform", source=source, props="<OutputType>Exe</OutputType>",
+        items=f'<PackageReference Include="NextUnit.Generator" Version="{VERSION}" PrivateAssets="all" />',
+    )
+    build(directory)
+    assets = json.loads((directory / "obj/project.assets.json").read_text(encoding="utf-8-sig"))
+    names = {key.split("/")[0] for key in assets["libraries"]}
+    if names != {
+        "NextUnit.Core", "NextUnit.Generator", "NextUnit.Platform",
+        "Microsoft.Testing.Platform", "Microsoft.Testing.Extensions.TrxReport.Abstractions",
+    }:
+        raise RuntimeError(f"Unexpected standalone dependencies: {names}")
+
+    # Verify the test body ran, even if the CLI exits successfully without dispatching tests.
+    marker = directory / "bin/Debug/net10.0/runs.txt"
+
+    def recorded():
+        return marker.read_text() if marker.is_file() else ""
+
+    dotnet(directory, "run", "--no-build", "--", "--minimum-expected-tests", "1")
+    if recorded() != "1":
+        raise RuntimeError("Direct execution must run the standalone test exactly once.")
+
+    # Exercise the SDK's default VSTest path even on runners configured for MTP.
+    sdk = {"version": dotnet(directory, "--version").strip(), "rollForward": "disable"}
+    (directory / "global.json").write_text(json.dumps({"sdk": sdk}))
+    env = os.environ.copy()
+    env.pop("DOTNET_TEST_RUNNER", None)
+    legacy = subprocess.run(
+        ["dotnet", "test", "--no-build"], cwd=directory, env=env,
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if (legacy.returncode == 0 or "standalone NextUnit executable requires" not in legacy.stdout
+            or recorded() != "1"):
+        raise RuntimeError(f"Expected VSTest to reject the standalone executable: {legacy.stdout}")
+    excluded = subprocess.run(
+        ["dotnet", "test", "--no-build", "-p:IsTestProject=false"], cwd=directory, env=env,
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if excluded.returncode or recorded() != "1":
+        raise RuntimeError(f"Explicit VSTest opt-out must be respected: {excluded.stdout}")
+    (directory / "global.json").write_text(json.dumps({
+        "sdk": sdk, "test": {"runner": "Microsoft.Testing.Platform"},
+    }))
+    run = subprocess.run(
+        ["dotnet", "test", "--project", "Standalone.csproj", "--no-build", "--minimum-expected-tests", "1"],
+        cwd=directory, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if run.returncode or recorded() != "11":
+        raise RuntimeError(f"The MTP runner did not execute the standalone test: {run.stdout}")
+
+
 def check(root):
+    check_executable(root)
     check_discovery(root)
     check_assertions(root)
 

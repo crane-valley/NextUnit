@@ -130,6 +130,10 @@ the validation analyzers. It also includes the generator, so remove a separate g
 when migrating. A project referencing a NextUnit test project stays a regular project by default.
 To run tests there, reference `NextUnit` directly or set `NextUnitEnableTestProject` to `true`.
 
+For a smaller [standalone test executable](docs/GETTING_STARTED.md#optional-standalone-executable),
+reference `NextUnit.Platform` and `NextUnit.Generator` directly. Run it with `dotnet run` or select
+the Microsoft.Testing.Platform runner for `dotnet test`. This setup omits the analyzers and TRX reporter.
+
 ## Assertions
 
 | Category | Methods |

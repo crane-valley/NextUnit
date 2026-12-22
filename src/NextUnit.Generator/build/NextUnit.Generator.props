@@ -3,4 +3,17 @@
     <CompilerVisibleProperty Remove="NextUnitMaxTestCasesPerMethod" />
     <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
   </ItemGroup>
+
+  <!-- Hook only the SDK's missing-IsTestProject path. A bridge can replace VSTest with its
+       own dispatcher, and an adapter can set IsTestProject even through an indirect reference. -->
+  <Target Name="ValidateNextUnitStandaloneRunner"
+          BeforeTargets="ShowInfoMessageIfProjectHasNoIsTestProjectProperty"
+          Condition="'$(IsTestProject)' == '' and '$(IsTestingPlatformApplication)' == 'true'
+                     and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">
+    <ItemGroup>
+      <_NextUnitDirectPlatform Include="@(PackageReference)" Condition="'%(PackageReference.Identity)' == 'NextUnit.Platform'" />
+    </ItemGroup>
+    <Error Condition="'@(_NextUnitDirectPlatform)' != ''"
+           Text="The standalone NextUnit executable requires the Microsoft.Testing.Platform runner. Set test.runner to Microsoft.Testing.Platform in global.json or use dotnet run -- --minimum-expected-tests 1. If you run this project separately, set IsTestProject=false in its project file to exclude it from VSTest." />
+  </Target>
 </Project>
