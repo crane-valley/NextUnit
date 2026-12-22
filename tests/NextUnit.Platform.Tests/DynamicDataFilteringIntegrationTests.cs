@@ -10,6 +10,55 @@ namespace NextUnit.Platform.Tests;
 public sealed class DynamicDataFilteringIntegrationTests
 {
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task FailedRows_ExposeTheSelectableUidAsync(bool deferred)
+    {
+        var original = GeneratedTestRegistryStore.Current!;
+        var descriptor = new TestDataDescriptor
+        {
+            BaseId = "Probe.Rows",
+            DisplayName = "Rows",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Source",
+            ParameterTypes = [typeof(int)],
+            DeferredEnumeration = deferred,
+            RepeatCount = 2,
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethodWithArguments = static (_, _, _) => throw new AssertionFailedException("unexpected row"),
+            DataSourceProvider = static () => new[] { new TestDataRow<int>(1) }
+        };
+
+        try
+        {
+            GeneratedTestRegistryStore.Register(new ProbeRegistry(descriptor));
+            using var framework = FilterEnvironmentConstraint.CreateFramework();
+            var session = new SessionUid("row-ids");
+            var discovery = new RecordingMessageBus();
+            await framework.DiscoverAsync(session, discovery, CancellationToken.None);
+            var ids = discovery.TestNodeUpdates.Select(node => node.TestNode.Uid).ToArray();
+            Assert.Equal(deferred ? 1 : 2, ids.Length);
+
+            var bus = new RecordingMessageBus();
+            await framework.RunAsync(session, bus, CancellationToken.None, new TestNodeUidListFilter(ids));
+            Assert.Equal(2, bus.TestNodeUpdates.Count);
+            foreach (var update in bus.TestNodeUpdates)
+            {
+                var node = update.TestNode;
+                var failure = Assert.Single(node.Properties.OfType<FailedTestNodeStateProperty>());
+                var hint = deferred ? $"Deferred group UID (all rows): {ids[0].Value}" : $"Test UID: {node.Uid.Value}";
+                Assert.Equal($"unexpected row{Environment.NewLine}{hint}", failure.Explanation);
+                Assert.Equal(!deferred, ids.Contains(node.Uid));
+            }
+        }
+        finally
+        {
+            GeneratedTestRegistryStore.Register(original);
+        }
+    }
+
+    [Test]
     public async Task UidRun_HandlesMissingPrerequisitesAndDeferredSelectionsAsync()
     {
         var original = GeneratedTestRegistryStore.Current!;

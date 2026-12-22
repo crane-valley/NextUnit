@@ -724,11 +724,32 @@ internal sealed class NextUnitFramework :
         public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, details);
 
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
-            PublishStateAsync(test, new FailedTestNodeStateProperty(Diagnostics.ForReporting(ex), ex.Message), details);
+        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default)
+        {
+            var error = Diagnostics.ForReporting(ex);
+            return PublishStateAsync(test, new FailedTestNodeStateProperty(error, FailureDescription(test, error)), details);
+        }
 
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) =>
-            PublishStateAsync(test, new ErrorTestNodeStateProperty(Diagnostics.ForReporting(ex)), details);
+        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
+        {
+            var error = Diagnostics.ForReporting(ex);
+            return PublishStateAsync(test, new ErrorTestNodeStateProperty(error, FailureDescription(test, error)), details);
+        }
+
+        private static string FailureDescription(TestCaseDescriptor test, Exception error)
+        {
+            var message = Diagnostics.Message(error);
+            var uid = test.DeferredGroupUid ?? test.Id.Value;
+            // Synthetic class and assembly failures have no corresponding discovery entry.
+            if ((test.DeferredGroupUid is null && test.TestMethod is null && test.TestMethodWithArguments is null)
+                || string.IsNullOrWhiteSpace(uid) || uid.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+            {
+                return message;
+            }
+
+            var label = test.DeferredGroupUid is null ? "Test UID" : "Deferred group UID (all rows)";
+            return $"{message}{Environment.NewLine}{label}: {uid}";
+        }
 
         public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             PublishStateAsync(

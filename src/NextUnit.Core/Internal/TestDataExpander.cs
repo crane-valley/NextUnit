@@ -330,9 +330,12 @@ internal static class TestDataExpander
         public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken)
         {
             _cancellationToken = cancellationToken;
-            _seed = new TestCaseSeed(descriptor);
-            _testMethod = _seed.ResolveTestInvoker();
             _idPrefix = BuildRowIdPrefix(descriptor);
+            _seed = new TestCaseSeed(descriptor)
+            {
+                DeferredGroupUid = descriptor.DeferredEnumeration ? _idPrefix : null
+            };
+            _testMethod = _seed.ResolveTestInvoker();
             _repeatCount = descriptor.RepeatCount;
         }
 

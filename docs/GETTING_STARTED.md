@@ -457,6 +457,19 @@ Then run `dotnet test`, or `dotnet test --project MyProject.Tests.csproj` for on
 
 ### Discover tests and rerun a single case
 
+On the development branch, a console failure includes a `Test UID` when its test can be
+selected individually. This works even if multiple rows share a display name. For example,
+if a failure shows `Test UID: Shop.Tests.CheckoutTests.Discount[1]`, run the following
+from the same project directory using the same build:
+
+```shell
+dotnet run --no-build -- --filter-uid 'Shop.Tests.CheckoutTests.Discount[1]' --minimum-expected-tests 1
+```
+
+Copy just the UID as one argument. A `Deferred group UID (all rows)` selects the whole data
+source, including repeats. Its individual results are not selectable. In 4.1.0, or to choose
+a test before it fails, use the JSON test list below.
+
 Run this PowerShell example from the generated project directory. It selects `AddsTwoNumbers`
 from the template. If you followed the [manual example](#writing-your-first-test), set
 `$name` to `'Add_TwoNumbers_ReturnsSum'` instead. The lookup is case-sensitive and requires

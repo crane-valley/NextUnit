@@ -13,6 +13,8 @@ namespace NextUnit.Internal;
 /// </remarks>
 internal sealed class TestCaseSeed
 {
+    internal string? DeferredGroupUid { get; init; }
+
     public TestCaseSeed(TestDataDescriptor descriptor)
     {
         TestClass = descriptor.TestClass;
@@ -216,6 +218,7 @@ internal sealed class TestCaseSeed
         return new TestCaseDescriptor
         {
             Id = new TestCaseId(testId),
+            DeferredGroupUid = DeferredGroupUid,
             DisplayName = displayName,
             TestClass = TestClass,
             MethodName = MethodName,
@@ -285,6 +288,7 @@ internal sealed class TestCaseSeed
             CustomDisplayNameTemplate = CustomDisplayNameTemplate,
             DisplayNameFormatterType = DisplayNameFormatterType,
             Priority = Priority,
+            DeferredGroupUid = testId,
             DeferredDataSource = source
         };
     }
