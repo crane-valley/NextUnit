@@ -110,9 +110,14 @@ public static partial class Assert
             }
 
             throw new AssertionFailedException(
-                message ?? $"Expected: {DescribeValue(expected)}; Actual: {DescribeValue(actual)}");
+                message ?? $"Expected: {DescribeEqualityValue(expected)}; Actual: {DescribeEqualityValue(actual)}");
         }
     }
+
+    // The default and comparer overloads both use <null> as a sentinel. Keep the existing blank
+    // field for an empty string, but quote non-empty strings so literal "<null>" is unambiguous.
+    private static string DescribeEqualityValue<T>(T value) =>
+        value is string { Length: > 0 } text ? Internal.AssertionMessageFormatter.QuoteString(text) : DescribeValue(value);
 
     // Restrict the span fast path to arrays whose element equality agrees with object.Equals.
     // The CLR can cast between signed and unsigned arrays, so require identical runtime types.
@@ -146,7 +151,7 @@ public static partial class Assert
         if (!comparer.Equals(expected, actual))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {DescribeValue(expected)}; Actual: {DescribeValue(actual)}");
+                message ?? $"Expected: {DescribeEqualityValue(expected)}; Actual: {DescribeEqualityValue(actual)}");
         }
     }
 
