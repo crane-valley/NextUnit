@@ -33,6 +33,7 @@
          submission is exactly such a sweep. -->
     <Content Include="templates/NextUnit-CSharp/Company.TestProject1.csproj.template" />
     <Content Include="templates/NextUnit-CSharp/UnitTest1.cs" />
+    <Content Include="templates/NextUnit-CSharp/NextUnit.globalconfig" />
     <Content Include="templates/NextUnit-CSharp/.template.config/template.json" />
     <Content Include="templates/NextUnit-CSharp/.template.config/dotnetcli.host.json" />
     <Compile Remove="**\*" />

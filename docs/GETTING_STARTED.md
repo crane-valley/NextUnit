@@ -450,7 +450,8 @@ locations. IDE sessions and execution reports do not use them. Linked files outs
 
 ## Common Assertions
 
-NextUnit provides xUnit-compatible assertion methods:
+NextUnit uses familiar assertion names. If you are moving from xUnit, check the
+[comparison and exception rules](MIGRATION_FROM_XUNIT.md) before copying assertions.
 
 ### Basic Assertions
 
@@ -475,6 +476,30 @@ Assert.Empty(collection);                   // Collection is empty
 Assert.NotEmpty(collection);                // Collection has elements
 Assert.Single(collection);                  // Exactly one element
 Assert.All(collection, item => { ... });    // All items satisfy condition
+```
+
+For arrays and `List<T>`, `Assert.Equal` compares elements in order. `Assert.NotEqual` uses the
+default comparer, so two distinct arrays with identical elements pass. Choose the assertion
+that matches the question you want the test to answer.
+
+| Question | Assertion |
+| --- | --- |
+| Are these different objects? | `Assert.NotSame(before, after)` |
+| Did their ordered elements change? | `Assert.NotSequenceEqual(before, after)` on the development branch |
+| Did their ordered elements change in 4.1.0? | `Assert.False(before.SequenceEqual(after))` for non-null sequences |
+
+`NotSequenceEqual` uses the default element comparer. It treats two nulls as equal and a single
+null as different. Compare nested sequences explicitly when the elements themselves are arrays.
+
+The development analyzer reports `NU0025` for `NotEqual` on one-dimensional arrays and `List<T>`.
+It also reports shallow `NotSequenceEqual` comparisons when the elements are arrays or lists.
+It skips null literals and cannot see through `object`, arbitrary collections or open type parameters.
+The default is Info. Projects created with the updated template use a warning. To opt in from an
+existing project, add this to its `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.NU0025.severity = warning
 ```
 
 ### String Assertions
@@ -517,6 +542,11 @@ its message. Always await `ThrowsAsync` so its failure reaches the test runner.
 Use `DoesNotThrowAsync` for asynchronous operations. The analyzer warns with `NU0024`
 when an assertion delegate discards a task or returns a nested task. Await both layers
 inside the delegate, or call `Unwrap()` on a `Task<Task>` before returning it.
+
+`Throws<T>` and `ThrowsAsync<T>` accept subclasses. For example, an `ArgumentNullException`
+satisfies `Throws<ArgumentException>`. The development branch adds `ThrowsExactly<T>` and
+`ThrowsExactlyAsync<T>` to reject subclasses. On 4.1.0, check `error.GetType()` on the returned
+exception. Always await either asynchronous assertion.
 
 ### Approximate Equality Assertions (New in v1.6)
 

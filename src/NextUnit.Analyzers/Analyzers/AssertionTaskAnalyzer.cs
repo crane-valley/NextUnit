@@ -29,7 +29,8 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
             {
                 var call = (IInvocationOperation)ctx.Operation;
                 var method = call.TargetMethod;
-                if (method.Name is not ("Throws" or "DoesNotThrow" or "ThrowsAsync" or "DoesNotThrowAsync") ||
+                if (method.Name is not ("Throws" or "ThrowsExactly" or "DoesNotThrow"
+                    or "ThrowsAsync" or "ThrowsExactlyAsync" or "DoesNotThrowAsync") ||
                     !SymbolEqualityComparer.Default.Equals(method.ContainingType, assertion))
                 {
                     return;
@@ -41,7 +42,7 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
                     return;
                 }
 
-                var synchronous = method.Name is "Throws" or "DoesNotThrow";
+                var synchronous = method.Name is "Throws" or "ThrowsExactly" or "DoesNotThrow";
                 var discarded = creation.Target switch
                 {
                     IAnonymousFunctionOperation lambda => (synchronous && lambda.Symbol.IsAsync) ||

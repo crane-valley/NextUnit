@@ -124,8 +124,36 @@ public sealed class Calc
         raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
 
 
+def check_assertions(root):
+    source = """using System;
+using System.Threading.Tasks;
+using NextUnit;
+namespace Smoke;
+public sealed class ComparisonTests
+{
+    [Test]
+    public async Task CheckAsync()
+    {
+        int[] left = { 1, 2 };
+        int[] right = { 1, 2 };
+        Assert.NotEqual(left, right);
+        Assert.ThrowsExactly<AssertionFailedException>(() => Assert.NotSequenceEqual(left, right));
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(
+            () => Task.FromException(new ArgumentNullException("value")));
+    }
+}
+"""
+    directory = project(root, "Comparisons", "NextUnit", source=source, props="""
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>""")
+    build(directory)
+    dotnet(directory, "run", "--no-build", "--", "--minimum-expected-tests", "1")
+    (directory / ".editorconfig").write_text("root = true\n[*.cs]\ndotnet_diagnostic.NU0025.severity = error\n")
+    dotnet(directory, "build", "--no-restore", "--no-incremental", failure="NU0025")
+
+
 def check(root):
     check_discovery(root)
+    check_assertions(root)
 
     baseline = project(root, "Baseline", "NextUnit")
     (baseline / "global.json").write_text(json.dumps({

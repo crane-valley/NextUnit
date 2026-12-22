@@ -461,22 +461,26 @@ you and a green suite is not proof the migration was faithful.
 | `Assert.Equal` on a nested sequence | Recurses into the inner sequences | Compares an inner array or `List<T>` by reference, so the assertion fails |
 | `Assert.Equal` on a `HashSet<T>` or `Dictionary<TKey, TValue>` | Compares members and key-value pairs, ignoring order | Compares in enumeration order, so the assertion can fail when the two enumerate differently |
 
-The exception rule is the one that turns a red test green: `Assert.Throws<ArgumentException>` accepts
-an `ArgumentNullException` here, where xUnit would have rejected it. Where the exact type is the point
-of the test, assert it on the returned exception.
+An `ArgumentNullException` satisfies `Assert.Throws<ArgumentException>` here. To preserve xUnit's
+exact type requirement on 4.1.0, compare the returned exception's type as shown below. On the
+development branch, use `Assert.ThrowsExactly<ArgumentException>(action)` or
+`await Assert.ThrowsExactlyAsync<ArgumentException>(asyncAction)`.
 
 The string rule moves in the other direction and only bites on culture-sensitive text, where an
 ordinal comparison is stricter than a culture-aware one. Where the culture-aware behavior was the
 point, assert the comparison yourself with
 `Assert.True(text.StartsWith(prefix, StringComparison.CurrentCulture))`.
 
-The collection rules are the ones worth grepping for, because `Assert.Equal` and `Assert.NotEqual`
-disagree with each other here. `Assert.Equal` compares a sequence element by element and in order, so
-a flat `int[]` or `List<T>` carries over from xUnit unchanged. `Assert.NotEqual` does not: it compares
-with `EqualityComparer<T>.Default`, and neither arrays nor `List<T>` override equality, so two
-sequences holding the same values are "not equal" to it. `Assert.NotEqual(new[] { 1, 2 }, new[] { 1,
-2 })` fails in xUnit and passes here, which turns a red test green without a word from the compiler.
-Assert the comparison yourself when that is the point of the test:
+Two distinct arrays containing `[1, 2]` pass both `Assert.Equal` and `Assert.NotEqual` here.
+The first compares elements in order. The second uses the default comparer for the array itself.
+Use `Assert.NotSame` for reference identity. To check for different ordered elements on 4.1.0,
+use `SequenceEqual` as shown below. The development branch provides
+`Assert.NotSequenceEqual(before, after)` and diagnostic `NU0025` for common migration mistakes.
+
+In an existing project, `NU0025` defaults to Info and can be invisible in normal build output.
+[Enable the warning in .editorconfig](GETTING_STARTED.md#collection-assertions) during migration.
+Check `Assert.NotEqual` calls manually too. The rule covers one-dimensional arrays and `List<T>`
+at the call site. Interfaces, custom collections and values typed as `object` can hide the comparison.
 
 ```csharp
 using NextUnit;

@@ -1,1 +1,5 @@
 #nullable enable
+NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer
+NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.CollectionNotEqualAnalyzer() -> void
+override NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>

@@ -3,7 +3,8 @@ namespace NextUnit;
 public static partial class Assert
 {
     /// <summary>
-    /// Verifies that an action throws a specific type of exception.
+    /// Verifies that an action throws <typeparamref name="TException"/> or a derived type.
+    /// Use <see cref="ThrowsExactly{TException}"/> to require an exact match.
     /// </summary>
     /// <typeparam name="TException">The expected exception type.</typeparam>
     /// <param name="action">The action to execute.</param>
@@ -36,7 +37,8 @@ public static partial class Assert
     }
 
     /// <summary>
-    /// Verifies that an asynchronous action throws a specific type of exception.
+    /// Verifies that an asynchronous action throws <typeparamref name="TException"/> or a derived type.
+    /// Use <see cref="ThrowsExactlyAsync{TException}"/> to require an exact match.
     /// </summary>
     /// <typeparam name="TException">The expected exception type.</typeparam>
     /// <param name="action">The asynchronous action to execute.</param>
@@ -83,6 +85,46 @@ public static partial class Assert
 
         throw new AssertionFailedException(
             message ?? $"Expected {typeof(TException).Name} but no exception was thrown.");
+    }
+
+    /// <summary>
+    /// Verifies that an action throws exactly <typeparamref name="TException"/>. A derived type fails.
+    /// </summary>
+    /// <typeparam name="TException">The required exception type.</typeparam>
+    /// <param name="action">The action to execute.</param>
+    /// <param name="message">Optional failure message.</param>
+    /// <returns>The original exception.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when the action is null.</exception>
+    /// <exception cref="AssertionFailedException">Thrown when no exception or a different type is thrown.</exception>
+    public static TException ThrowsExactly<TException>(Action action, string? message = null)
+        where TException : Exception =>
+        RequireExactException(Throws<TException>(action, message), message);
+
+    /// <summary>
+    /// Verifies that an asynchronous action throws exactly <typeparamref name="TException"/>. A derived type fails.
+    /// </summary>
+    /// <typeparam name="TException">The required exception type.</typeparam>
+    /// <param name="action">The asynchronous action to execute.</param>
+    /// <param name="message">Optional failure message.</param>
+    /// <returns>A task whose result is the original exception.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when the action is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when the action returns a null task.</exception>
+    /// <exception cref="AssertionFailedException">Thrown when no exception or a different type is thrown.</exception>
+    public static async Task<TException> ThrowsExactlyAsync<TException>(Func<Task> action, string? message = null)
+        where TException : Exception =>
+        RequireExactException(await ThrowsAsync<TException>(action, message).ConfigureAwait(false), message);
+
+    private static TException RequireExactException<TException>(TException exception, string? message)
+        where TException : Exception
+    {
+        if (exception.GetType() != typeof(TException))
+        {
+            throw new AssertionFailedException(
+                message ?? $"Expected exactly {typeof(TException).FullName} but got {exception.GetType().FullName}.",
+                exception);
+        }
+
+        return exception;
     }
 
     /// <summary>
