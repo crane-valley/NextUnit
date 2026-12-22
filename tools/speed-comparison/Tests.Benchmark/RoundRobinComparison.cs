@@ -11,6 +11,7 @@ namespace Tests.Benchmark;
 internal static class RoundRobinComparison
 {
     private const int ExpectedTestCount = 127;
+    private const string UnknownGitValue = "unknown";
 
     public static async Task RunAsync(int rounds)
     {
@@ -70,7 +71,7 @@ internal static class RoundRobinComparison
             DotNetSdkVersion = await CaptureProcessOutputAsync(repositoryRoot, "dotnet", "--version"),
             Processor = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? RuntimeInformation.ProcessArchitecture.ToString(),
             ProcessorCount = Environment.ProcessorCount,
-            Commit = EnvironmentValue("GITHUB_SHA") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "HEAD"),
+            Commit = await CurrentCommitAsync(repositoryRoot),
             Reference = EnvironmentValue("GITHUB_REF") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "--abbrev-ref", "HEAD"),
             // The identifier has to stay unique off CI too: a run is excluded from its own baseline by
             // identifier, so a fixed local value would make every locally recorded run exclude all the others.
@@ -78,7 +79,7 @@ internal static class RoundRobinComparison
             Trigger = EnvironmentValue("GITHUB_EVENT_NAME") ?? "local",
             Rounds = rounds,
             ExpectedTestCount = ExpectedTestCount,
-            Methodology = "Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; --no-progress --no-ansi; telemetry disabled; TUnit HTML report disabled.",
+            Methodology = $"Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; {TestRunSummary.TestArguments}; telemetry disabled; TUnit HTML report disabled.",
             Summaries = summaries,
             Measurements = measurements
         };
@@ -194,8 +195,8 @@ internal static class RoundRobinComparison
 
     private static async Task RunTestProcessAsync(string executablePath)
     {
-        var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath, "--no-progress", "--no-ansi");
-        TestRunSummary.Configure(startInfo);
+        var startInfo = CreateProcessStartInfo(Path.GetDirectoryName(executablePath)!, executablePath);
+        TestRunSummary.Configure(startInfo, isTest: true);
         TestRunSummary.Verify(await RunProcessAsync(startInfo, BenchmarkProcess.RunTimeout), ExpectedTestCount);
     }
 
@@ -203,6 +204,19 @@ internal static class RoundRobinComparison
     {
         return (await RunProcessAsync(CreateProcessStartInfo(workingDirectory, fileName, arguments), BenchmarkProcess.RunTimeout)).Trim();
     }
+
+    internal static async Task<bool> MatchesCurrentRunAsync(ComparisonResult result)
+    {
+        var runId = EnvironmentValue("GITHUB_RUN_ID");
+        var matchesRun = runId is null
+            ? result.RunId?.StartsWith("local-", StringComparison.Ordinal) == true
+            : result.RunId == runId;
+        return matchesRun && !string.IsNullOrWhiteSpace(result.Commit) && result.Commit != UnknownGitValue
+            && result.Commit == await CurrentCommitAsync(FindRepositoryRoot());
+    }
+
+    private static async Task<string> CurrentCommitAsync(string repositoryRoot)
+        => EnvironmentValue("GITHUB_SHA") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "HEAD");
 
     private static string? EnvironmentValue(string name)
         => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
@@ -220,7 +234,7 @@ internal static class RoundRobinComparison
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return "unknown";
+            return UnknownGitValue;
         }
     }
 
@@ -307,7 +321,7 @@ internal static class RoundRobinComparison
         builder.AppendLine("- Cyclic round-robin across five framework-dependent and two Native AOT executables, with one untimed warm-up per participant.");
         builder.AppendLine("- Runtime samples exclude build and Native AOT publish time; both AOT executables target the host RID.");
         builder.AppendLine("- Standalone MTP executables with stdout and stderr redirected.");
-        builder.AppendLine("- Common `--no-progress --no-ansi` arguments and telemetry disabled.");
+        builder.AppendLine($"- Common `{TestRunSummary.TestArguments}` arguments and telemetry disabled.");
         builder.AppendLine("- TUnit HTML report generation disabled.");
         return builder.ToString();
     }

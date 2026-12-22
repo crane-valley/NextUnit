@@ -222,9 +222,7 @@ public class RuntimeBenchmarks : BenchmarkBase
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add("--no-progress");
-        startInfo.ArgumentList.Add("--no-ansi");
-        TestRunSummary.Configure(startInfo);
+        TestRunSummary.Configure(startInfo, isTest: true);
 
         var (exitCode, output, error, _) = await BenchmarkProcess.RunAsync(startInfo, BenchmarkProcess.RunTimeout);
         if (exitCode != 0)

@@ -100,7 +100,7 @@ scheduler. Those differences are part of the measured default integration.
 - All participants target .NET 10 and run as standalone Microsoft.Testing.Platform executables.
 - NextUnit and TUnit are measured as both framework-dependent and same-RID Native AOT executables.
 - xUnit uses `xunit.v3.mtp-v2`; no compared framework uses the VSTest runner.
-- Every measured process receives `--no-progress --no-ansi` with stdout and stderr redirected.
+- Every measured process receives `--progress off --no-ansi` with stdout and stderr redirected.
 - Telemetry is disabled for all processes.
 - TUnit HTML report generation is disabled so TUnit alone does not perform extra artifact I/O.
 

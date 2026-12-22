@@ -3,7 +3,11 @@
 The comparison suite covers NextUnit, TUnit, MSTest, xUnit, and NUnit with shared test bodies and
 framework-native integration metadata.
 
-## Reproduce the published result
+## Run the comparison
+
+The command uses the checkout you run it from. The recorded snapshot used
+[the source measured for PR #335](https://github.com/crane-valley/NextUnit/tree/a7aaeab31a6a2087415c2c9a4888870fa8dba8c7).
+Runner and SDK details are in [the measurement notes](../../docs/PERFORMANCE.md#cross-framework-comparison).
 
 ```bash
 cd tools/speed-comparison
@@ -42,7 +46,7 @@ printed during measurement.
 - Native Microsoft.Testing.Platform executables for every framework
 - One excluded warm-up process per participant
 - Cyclic run order across NextUnit, TUnit, NUnit, MSTest, xUnit, NextUnit (AOT), and TUnit (AOT)
-- `--no-progress --no-ansi` for every executable
+- `--progress off --no-ansi` for every executable
 - `TESTINGPLATFORM_TELEMETRY_OPTOUT=1`
 - `TUNIT_DISABLE_HTML_REPORTER=true`
 

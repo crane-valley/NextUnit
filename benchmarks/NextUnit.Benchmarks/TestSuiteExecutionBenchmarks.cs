@@ -44,7 +44,7 @@ public class TestSuiteExecutionBenchmarks
 
     [Benchmark(Description = "NextUnit sample suite process execution")]
     public Task NextUnitSampleTestsAsync() =>
-        RunProcessAsync(SampleExecutable(false), ["--no-ansi", "--no-progress"]);
+        RunProcessAsync(SampleExecutable(false), []);
 
     private static string SampleExecutable(bool nativeAot)
     {
@@ -64,7 +64,7 @@ public class TestSuiteExecutionBenchmarks
         var executable = SampleExecutable(args[1] == "aot");
         if (args is [_, "memory", var report])
         {
-            await RunProcessAsync("/usr/bin/time", ["-v", "-o", report, executable, "--no-ansi", "--no-progress"], logSummary: true);
+            await RunProcessAsync("/usr/bin/time", ["-v", "-o", report, executable], logSummary: true);
             var lines = await File.ReadAllLinesAsync(report);
             var peak = lines.Single(line => line.Contains("Maximum resident set size (kbytes):", StringComparison.Ordinal));
             if (!long.TryParse(peak.Split(':')[1], out var kb) || kb <= 0)
@@ -79,7 +79,7 @@ public class TestSuiteExecutionBenchmarks
         double totalMs = 0;
         for (var i = 1; i <= runs; i++)
         {
-            var elapsed = await RunProcessAsync(executable, ["--no-ansi", "--no-progress"], logSummary: true);
+            var elapsed = await RunProcessAsync(executable, [], logSummary: true);
             totalMs += elapsed.TotalMilliseconds;
             Console.WriteLine($"Run {i}/{runs} took {elapsed.TotalMilliseconds:F1} ms.");
         }
@@ -102,7 +102,7 @@ public class TestSuiteExecutionBenchmarks
             psi.ArgumentList.Add(argument);
         }
 
-        TestRunSummary.Configure(psi);
+        TestRunSummary.Configure(psi, isTest: verifySuite);
         psi.Environment["LC_ALL"] = "C";
         var (exitCode, output, error, elapsed) = await BenchmarkProcess.RunAsync(
             psi, verifySuite ? BenchmarkProcess.RunTimeout : BenchmarkProcess.BuildTimeout);

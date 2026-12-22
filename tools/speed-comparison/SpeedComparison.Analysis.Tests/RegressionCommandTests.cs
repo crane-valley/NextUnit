@@ -32,6 +32,45 @@ public class RegressionCommandTests
     }
 
     [Test]
+    [Arguments("123", "", true, false)]
+    [Arguments("123", "456", true, false)]
+    [Arguments("123", "123", false, false)]
+    [Arguments("123", "123", true, true)]
+    [Arguments("local-123", "", false, false)]
+    [Arguments("local-123", "", true, true)]
+    [Arguments("local-123", "", null, false)]
+    public async Task ImplicitResultsMustMatchTheRunAndCommitAsync(
+        string recordedId, string activeId, bool? sameCommit, bool allowed, CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        File.WriteAllText(directory.Resolve("NextUnit.slnx"), string.Empty);
+        var output = directory.Resolve(Path.Join("tools", "speed-comparison", "results"));
+        Directory.CreateDirectory(output);
+        var result = SyntheticRuns.Result(SyntheticRuns.Samples(1)) with { RunId = recordedId };
+        if (sameCommit is null)
+        {
+            result = result with { Commit = "unknown" };
+        }
+
+        File.WriteAllText(Path.Join(output, "runtime-comparison.json"), JsonSerializer.Serialize(result));
+
+        await RunAsync(directory, ["--analyze-regression", "--series", "pull-request"],
+            allowed ? "" : "does not match", cancellationToken, start =>
+            {
+                start.Environment["GITHUB_RUN_ID"] = activeId;
+                start.Environment["GIT_DIR"] = directory.Resolve("missing.git");
+                start.Environment["GITHUB_SHA"] = sameCommit switch
+                {
+                    true => result.Commit,
+                    false => new string('f', 40),
+                    null => ""
+                };
+            });
+        Assert.Equal(allowed, File.Exists(Path.Join(output, "REGRESSION_REPORT.md")));
+        Assert.Equal(allowed, File.Exists(Path.Join(output, "history-record.json")));
+    }
+
+    [Test]
     [Arguments("--report", "./result.json")]
     [Arguments("--record", "history.jsonl")]
     [Arguments("--record", "report.md")]
@@ -129,7 +168,8 @@ public class RegressionCommandTests
         Assert.Equal(record, File.ReadAllText(directory.Resolve("record.json")));
     }
 
-    private static async Task RunAsync(TemporaryDirectory directory, IEnumerable<string> arguments, string expectedError, CancellationToken cancellationToken)
+    private static async Task RunAsync(TemporaryDirectory directory, IEnumerable<string> arguments, string expectedError,
+        CancellationToken cancellationToken, Action<ProcessStartInfo>? configure = null)
     {
         var command = File.ReadAllText(Path.Join(AppContext.BaseDirectory, "benchmark-command.txt")).Trim();
         Assert.True(File.Exists(command), $"Missing benchmark command at '{command}'.");
@@ -141,6 +181,7 @@ public class RegressionCommandTests
             RedirectStandardError = true,
             ArgumentList = { command }
         };
+        configure?.Invoke(startInfo);
         foreach (var option in arguments)
         {
             startInfo.ArgumentList.Add(option);

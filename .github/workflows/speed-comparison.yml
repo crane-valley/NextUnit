@@ -414,12 +414,16 @@ jobs:
                                    f"{deviation:.2f} ms | {row['MinimumMilliseconds']:.2f} ms | {row['MaximumMilliseconds']:.2f} ms |")
 
               utc = timestamp(run)
+              revision = count(run["MetricRevision"], 1)
+              # Keep flags independent of free-form text in the uploaded artifact.
+              flags = {3: "--no-progress --no-ansi", 4: "--progress off --no-ansi"}.get(revision)
+              arguments = f" with `{flags}`" if flags else ""
               environment = [
                   f"- Measured {utc:%Y-%m-%d %H:%M:%S} UTC on {label(run['OperatingSystem'])} ({label(run['Architecture'])}).",
                   f"- SDK {label(run['DotNetSdkVersion'])} · Runtime {label(run['Runtime'])} · CPU {label(run['Processor'])}.",
-                  f"- Runner {label(run['RunnerImage'])} · Metric revision {count(run['MetricRevision'], 1)}.",
+                  f"- Runner {label(run['RunnerImage'])} · Metric revision {revision}.",
                   "- Each executable runs once to warm up. The order rotates each round. Build and publish time are excluded.",
-                  "- MTP runs with `--no-progress --no-ansi` and redirected output. Telemetry and TUnit HTML reports are off.",
+                  f"- MTP runs{arguments}. Output is redirected. Telemetry and TUnit HTML reports are off.",
                   "- JIT ratios divide the framework median by the NextUnit JIT median. Lower is faster."
               ]
               return ("\n".join(lines), details("Timing statistics and versions", "\n".join(stats)),

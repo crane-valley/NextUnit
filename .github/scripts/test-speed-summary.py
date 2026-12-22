@@ -42,7 +42,7 @@ class SummaryTests(unittest.TestCase):
 
         names = ("NextUnit (AOT)", "TUnit (AOT)", "NextUnit", "TUnit", "NUnit", "MSTest", "xUnit")
         self.run_data = dict(
-            BenchmarkId="round-robin-runtime", MetricRevision=3, RunnerImage="ubuntu26",
+            BenchmarkId="round-robin-runtime", MetricRevision=4, RunnerImage="ubuntu26",
             RunId="123", Commit="a" * 40, Rounds=21, ExpectedTestCount=127,
             GeneratedAtUtc="2026-08-01T12:00:00+00:00", OperatingSystem="Ubuntu", Architecture="X64",
             DotNetSdkVersion="10.0.100", Runtime=".NET 10.0.1", Processor="X64",
@@ -88,8 +88,28 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("### Native AOT", body)
         self.assertIn("### JIT", body)
         self.assertIn("<summary>Regression analysis</summary>", body)
+        self.assertEqual(self.run_data["MetricRevision"], 4)
+        self.assertIn("--progress off --no-ansi", self.run_data["Methodology"])
+        self.assertIn("--progress off --no-ansi", body)
         for row in self.run_data["Summaries"]:
             self.assertIn(f"{row['MedianMilliseconds']:.2f} ms", body)
+
+    def test_runner_arguments_match_the_metric_revision(self):
+        self.run_data["Methodology"] = "untrusted-method-text"
+        body = self.render()
+        self.assertIn("--progress off --no-ansi", body)
+        self.assertNotIn("untrusted-method-text", body)
+        self.assertNotIn("--no-progress", body)
+
+    def test_previous_revision_uses_the_legacy_flag(self):
+        self.run_data["MetricRevision"] = 3
+        self.assertIn("--no-progress --no-ansi", self.render())
+
+    def test_unknown_revision_does_not_guess_the_progress_flag(self):
+        self.run_data["MetricRevision"] = 5
+        body = self.render()
+        self.assertNotIn("--progress", body)
+        self.assertNotIn("--no-progress", body)
 
     def test_two_mode_tables_and_collapsed_details(self):
         self.run_data["Summaries"].reverse()
