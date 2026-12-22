@@ -172,6 +172,11 @@ For `[Arguments]` and `[Matrix]` tests, leave a trailing `CancellationToken` out
 NextUnit supplies it when the test runs. To pass one null argument, use
 `[Arguments((object?)null)]`. A null `params` array supplies no values.
 
+Use `[DisplayName("Item {0}")]` to include the first argument in the test name.
+On the development branch, braces in an argument stay literal for `[Arguments]` and
+`[Matrix]`, matching runtime data rows. For example, the value `"row {1}"` produces
+`Item "row {1}"`. Use a fixed display name to leave arguments out of the name.
+
 Each overload needs distinct case IDs. Two `[Arguments]` overloads that both produce
 `Method[0]` trigger `NEXTUNIT018`. Rename one method or consolidate the rows on a single test.
 Use a positive count for `[Repeat]`. The analyzer reports `NU0023` for zero or negative counts.

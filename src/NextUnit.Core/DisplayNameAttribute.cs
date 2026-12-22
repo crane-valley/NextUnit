@@ -6,6 +6,7 @@ namespace NextUnit;
 /// <remarks>
 /// The display name appears in Test Explorer and test reports instead of the method name.
 /// For parameterized tests, use placeholders <c>{0}</c>, <c>{1}</c>, etc. to include argument values.
+/// Only placeholders in the template are expanded. Braces inside an argument remain literal.
 /// </remarks>
 /// <example>
 /// <code>

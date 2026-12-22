@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep argument text literal in generated test names for `[Arguments]` and `[Matrix]`.
+  Only placeholders in the `[DisplayName]` template select values, matching runtime data rows.
 - Distinguish null, empty and literal values in `StartsWith`, `EndsWith` and string `Contains`
   failures. Escape line breaks, invisible characters and literal escape sequences.
 - Highlight string differences at index zero, distinguish invisible characters and keep surrogate

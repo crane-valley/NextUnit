@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using NextUnit.Generator.Models;
+using NextUnit.Shared;
 
 namespace NextUnit.Generator.Formatters;
 
@@ -75,19 +76,8 @@ internal static class DisplayNameFormatter
     /// <summary>
     /// Formats a display name template with placeholder values.
     /// </summary>
-    public static string FormatDisplayNameWithPlaceholders(string template, EquatableArray<ConstantValue> arguments)
-    {
-        var result = template;
-        for (var i = 0; i < arguments.Length; i++)
-        {
-            var placeholder = $"{{{i}}}";
-            if (result.Contains(placeholder))
-            {
-                result = result.Replace(placeholder, arguments[i].DisplayLiteral);
-            }
-        }
-        return result;
-    }
+    public static string FormatDisplayNameWithPlaceholders(string template, EquatableArray<ConstantValue> arguments) =>
+        DisplayNameTemplate.Format(template, arguments, arguments.Length, static (args, index) => args[index].DisplayLiteral);
 
     /// <summary>
     /// Formats an argument for display in test names.

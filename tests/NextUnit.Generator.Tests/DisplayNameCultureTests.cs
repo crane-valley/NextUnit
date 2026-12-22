@@ -36,6 +36,36 @@ public sealed class DisplayNameCultureTests
         """;
 
     [Fact]
+    public async Task DisplayName_OnlyExpandsPlaceholdersInTheTemplateAsync()
+    {
+        using var ambient = AmbientCulture.Set("sv-SE");
+        var registry = await GenerateRegistryAsync("""
+            using NextUnit;
+
+            public class Labels
+            {
+                [Test]
+                [DisplayName("Row {0}/{0}/{01}/{9}/{2147483648}/{}")]
+                [Arguments("part {1}", "second")]
+                public void Inline(string first, string second) { }
+
+                [Test]
+                [DisplayName("Matrix {0} = {1}")]
+                public void MatrixRow([Matrix("part {1}")] string first, [Matrix(3)] int second) { }
+            }
+            """);
+
+        Xunit.Assert.Contains(
+            """DisplayName = "Row \"part {1}\"/\"part {1}\"/{01}/{9}/{2147483648}/{}",""",
+            registry,
+            StringComparison.Ordinal);
+        Xunit.Assert.Contains(
+            """DisplayName = "Matrix \"part {1}\" = 3",""",
+            registry,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task NegativeArguments_AreDisplayedWithTheInvariantCultureAsync()
     {
         using var ambient = AmbientCulture.Set("sv-SE");
