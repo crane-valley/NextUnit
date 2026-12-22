@@ -613,6 +613,13 @@ These checks use ordinal, case-sensitive matching. The string overloads report a
 `<null>`, an empty value as `""` and a literal null marker as `"<null>"` on the development branch.
 Invisible characters and line breaks are escaped.
 
+On the development branch, quoted strings longer than 100 UTF-16 code units show up to
+50 units from each end and an omitted count. A surrogate pair stays together.
+String equality without a custom comparer still highlights the first difference.
+Previews can include sensitive text. To keep values out of the assertion message, pass a
+fixed message such as `Assert.Contains("ready", response, "Readiness check failed.")`.
+The runner can also report test names, arguments and anything the test logs.
+
 To check that text is absent, use `Assert.DoesNotContainSubstring("internal:", preview)` on
 the development branch. A null `preview` fails. An empty substring matches every string, so
 it also fails. The default message reports the first match as a zero-based UTF-16 index

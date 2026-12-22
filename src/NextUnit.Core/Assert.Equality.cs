@@ -117,7 +117,7 @@ public static partial class Assert
     // The default and comparer overloads both use <null> as a sentinel. Keep the existing blank
     // field for an empty string, but quote non-empty strings so literal "<null>" is unambiguous.
     private static string DescribeEqualityValue<T>(T value) =>
-        value is string { Length: > 0 } text ? Internal.AssertionMessageFormatter.QuoteString(text) : DescribeValue(value);
+        value is string { Length: 0 } ? string.Empty : DescribeValue(value);
 
     /// <summary>
     /// Verifies that two values are equal using a custom comparer.
@@ -135,7 +135,8 @@ public static partial class Assert
         if (!comparer.Equals(expected, actual))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {DescribeEqualityValue(expected)}; Actual: {DescribeEqualityValue(actual)}");
+                message ?? $"Expected: {DescribeEqualityValue(expected)}; Actual: {DescribeEqualityValue(actual)}" +
+                    Internal.AssertionMessageFormatter.OrdinalDifferenceHint(expected, actual, comparer));
         }
     }
 

@@ -1,3 +1,5 @@
+using NextUnit.Internal;
+
 namespace NextUnit;
 
 public static partial class Assert
@@ -15,8 +17,8 @@ public static partial class Assert
 
         if (actual is null || !actual.StartsWith(expectedStart, StringComparison.Ordinal))
         {
-            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
-                "String does not start with expected value.", "Expected start", expectedStart, actual));
+            throw new AssertionFailedException(message ?? AssertionMessageFormatter.FormatStringCheck(
+                AssertionMessageFormatter.StringCheck.Prefix, expectedStart, actual));
         }
     }
 
@@ -33,8 +35,8 @@ public static partial class Assert
 
         if (actual is null || !actual.EndsWith(expectedEnd, StringComparison.Ordinal))
         {
-            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
-                "String does not end with expected value.", "Expected end", expectedEnd, actual));
+            throw new AssertionFailedException(message ?? AssertionMessageFormatter.FormatStringCheck(
+                AssertionMessageFormatter.StringCheck.Suffix, expectedEnd, actual));
         }
     }
 
@@ -51,8 +53,8 @@ public static partial class Assert
 
         if (actual is null || !actual.Contains(expectedSubstring, StringComparison.Ordinal))
         {
-            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.FormatStringCheck(
-                "String does not contain expected substring.", "Expected substring", expectedSubstring, actual));
+            throw new AssertionFailedException(message ?? AssertionMessageFormatter.FormatStringCheck(
+                AssertionMessageFormatter.StringCheck.Substring, expectedSubstring, actual));
         }
     }
 

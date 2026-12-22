@@ -195,7 +195,7 @@ internal static class AssertionMessageFormatter
             }
             else
             {
-                details.AppendLine($"  [{index}]: Expected {FormatItem(x)}, Actual {FormatItem(y)}");
+                details.AppendLine($"  [{index}]: Expected {FormatItem(x)}, Actual {FormatItem(y)}{OrdinalDifferenceHint(x, y)}");
             }
         }
 
@@ -277,22 +277,8 @@ internal static class AssertionMessageFormatter
 
     private static int FindFirstDifference(string s1, string s2)
     {
-        int minLength = Math.Min(s1.Length, s2.Length);
-        for (int i = 0; i < minLength; i++)
-        {
-            if (s1[i] != s2[i])
-            {
-                return i;
-            }
-        }
-
-        // If one string is a prefix of the other
-        if (s1.Length != s2.Length)
-        {
-            return minLength;
-        }
-
-        return -1; // Strings are equal
+        int prefix = s1.AsSpan().CommonPrefixLength(s2.AsSpan());
+        return prefix == s1.Length && prefix == s2.Length ? -1 : prefix;
     }
 
     private static void AppendStringWithHighlight(StringBuilder sb, string text, int index, bool full)
@@ -387,8 +373,85 @@ internal static class AssertionMessageFormatter
                 or >= 0xE0100 and <= 0xE01EF;
     }
 
-    internal static string FormatStringCheck(string failure, string label, string expected, string? actual) =>
-        $"{failure}\n{label}: {QuoteString(expected)}\nActual: {QuoteString(actual)}";
+    internal enum StringCheck
+    {
+        Prefix,
+        Suffix,
+        Substring
+    }
+
+    internal static string FormatStringCheck(StringCheck check, string expected, string? actual)
+    {
+        var (failure, label, hint) = check switch
+        {
+            StringCheck.Prefix => ("String does not start with expected value.", "Expected start",
+                OrdinalDifferenceHint(expected, actual)),
+            StringCheck.Suffix => ("String does not end with expected value.", "Expected end",
+                SuffixDifferenceHint(expected, actual)),
+            StringCheck.Substring => ("String does not contain expected substring.", "Expected substring",
+                expected.Length == actual?.Length ? OrdinalDifferenceHint(expected, actual) : string.Empty),
+            _ => throw new ArgumentOutOfRangeException(nameof(check))
+        };
+        return $"{failure}\n{label}: {QuoteString(expected)}\nActual: {QuoteString(actual)}{hint}";
+    }
+
+    internal static string OrdinalDifferenceHint(object? expected, object? actual, object? comparer = null)
+    {
+        if (expected is not string left || actual is not string right ||
+            (left.Length <= MaxShortStringLength && right.Length <= MaxShortStringLength))
+        {
+            return string.Empty;
+        }
+
+        bool ignoreCase = ReferenceEquals(comparer, StringComparer.OrdinalIgnoreCase);
+        int index = ignoreCase ? FindOrdinalIgnoreCaseDifference(left, right) : FindFirstDifference(left, right);
+        if (index < 0)
+        {
+            return string.Empty;
+        }
+
+        string qualifier = comparer is not null && !ignoreCase && !ReferenceEquals(comparer, StringComparer.Ordinal)
+            && !ReferenceEquals(comparer, EqualityComparer<string>.Default)
+            ? ", which the custom comparer may ignore. The deciding difference may be omitted" : string.Empty;
+        string difference = index == right.Length ? "actual ended" :
+            index == left.Length ? "expected ended" :
+            ignoreCase ? "first case-insensitive ordinal difference" : "first ordinal difference";
+        return $" [{difference} at index {index} (UTF-16){qualifier}]";
+    }
+
+    private static int FindOrdinalIgnoreCaseDifference(string left, string right)
+    {
+        int index = 0;
+        while (index < left.Length && index < right.Length)
+        {
+            // Case pairs can be supplementary scalars. Comparing the two UTF-16 units
+            // separately would reject their low surrogates even when the scalars match.
+            int width = char.IsSurrogatePair(left, index) && char.IsSurrogatePair(right, index) ? 2 : 1;
+            if (!left.AsSpan(index, width).Equals(right.AsSpan(index, width), StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+            index += width;
+        }
+        return left.Length == right.Length ? -1 : index;
+    }
+
+    private static string SuffixDifferenceHint(string expected, string? actual)
+    {
+        if (actual is null || (expected.Length <= MaxShortStringLength && actual.Length <= MaxShortStringLength))
+        {
+            return string.Empty;
+        }
+
+        int matched = 0;
+        while (matched < expected.Length && matched < actual.Length && expected[^(matched + 1)] == actual[^(matched + 1)])
+        {
+            matched++;
+        }
+        return matched == actual.Length
+            ? " [actual is shorter than the expected suffix]"
+            : $" [suffix differs at actual index {actual.Length - matched - 1} (UTF-16)]";
+    }
 
     internal static string QuoteString(string? text)
     {
@@ -397,8 +460,31 @@ internal static class AssertionMessageFormatter
             return "<null>";
         }
 
-        var sb = new StringBuilder("\"");
-        AppendEscaped(sb, text, 0, text.Length);
+        var sb = new StringBuilder(Math.Min(text.Length, MaxShortStringLength) + 2);
+        sb.Append('"');
+        if (text.Length <= MaxShortStringLength)
+        {
+            AppendEscaped(sb, text, 0, text.Length);
+        }
+        else
+        {
+            int end = MaxShortStringLength / 2;
+            int start = text.Length - end;
+            if (char.IsSurrogatePair(text, end - 1))
+            {
+                end--;
+            }
+            if (char.IsSurrogatePair(text, start - 1))
+            {
+                start++;
+            }
+
+            AppendEscaped(sb, text, 0, end);
+            int omitted = start - end;
+            string unit = omitted == 1 ? "unit" : "units";
+            sb.Append($"\" ... ({omitted} UTF-16 code {unit} omitted) ... \"");
+            AppendEscaped(sb, text, start, text.Length);
+        }
         return sb.Append('"').ToString();
     }
 
@@ -438,7 +524,11 @@ internal static class AssertionMessageFormatter
         var type = obj.GetType();
 
         // Handle common types with better formatting
-        if (type.IsPrimitive || type == typeof(string) || type == typeof(decimal))
+        if (obj is string text)
+        {
+            return QuoteString(text);
+        }
+        if (type.IsPrimitive || type == typeof(decimal))
         {
             return obj.ToString() ?? "<null>";
         }

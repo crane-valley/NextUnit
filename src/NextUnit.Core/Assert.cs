@@ -118,6 +118,11 @@ public static partial class Assert
             return "<null>";
         }
 
+        if (value is string text)
+        {
+            return Internal.AssertionMessageFormatter.QuoteString(text);
+        }
+
         try
         {
             return $"{value}";
