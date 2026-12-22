@@ -119,6 +119,75 @@ public class AssertEqualityTests
         Assert.Equal<object>(new[] { 1, 2 }, new List<int> { 1, 2 });
     }
 
+    [Test]
+    public void Equal_LargePrimitiveSequencesDoNotBoxTheMatchingPrefix()
+    {
+        var values = Enumerable.Range(0, 10_000).ToArray();
+        var left = values.ToList();
+        var right = values.ToList();
+        Assert.Equal(left, right);
+        Assert.Equal<IEnumerable<int>>(values, right);
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(left, right);
+        Assert.Equal<IEnumerable<int>>(values, right);
+        right[^1] = -1;
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(left, right));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.Contains("[9999]: Expected 9999, Actual -1", error.Message);
+        Assert.Contains("Expected count: 10000", error.Message);
+        Assert.DoesNotContainSubstring("stopped early", error.Message);
+        // Leave room for exception and formatter costs, well below even one box per item.
+        Assert.True(allocated < 100_000, $"Allocated {allocated} bytes for matching prefixes.");
+    }
+
+    [Test]
+    public void Equal_PrimitiveSequencesKeepTheOriginalIndicesAndCounts()
+    {
+        var values = Enumerable.Range(0, 2_000).ToArray();
+        var changed = values.ToArray();
+        changed[1022] = -1;
+        changed[1023] = -2;
+        changed[1024] = -3;
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(values, changed));
+        Assert.Contains("[1022]: Expected 1022, Actual -1", error.Message);
+        Assert.Contains("[1023]: Expected 1023, Actual -2", error.Message);
+        Assert.DoesNotContainSubstring("[1024]", error.Message);
+        Assert.Contains("Comparison stopped early", error.Message);
+
+        var list = values[..^1].ToList();
+        error = Assert.Throws<AssertionFailedException>(() => Assert.Equal<IEnumerable<int>>(list, values));
+        Assert.Contains("[1999]: MISSING (actual has extra item: 1999)", error.Message);
+        Assert.Contains("Expected count: 1999", error.Message);
+        Assert.Contains("Actual count:   2000", error.Message);
+        error = Assert.Throws<AssertionFailedException>(() => Assert.Equal<IEnumerable<int>>(values, list));
+        Assert.Contains("[1999]: 1999 (missing in actual)", error.Message);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Equal(values, changed, "custom")).Message);
+    }
+
+    [Test]
+    public void Equal_OnlyUsesBuiltInElementAndEnumerationSemanticsForExactTypes()
+    {
+        Assert.Equal<object>(new List<double> { double.NaN, -0d }, new[] { double.NaN, 0d });
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal<object>(new List<int> { -1 }, new[] { uint.MaxValue }));
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal<object>(new[] { uint.MaxValue }, new List<int> { -1 }));
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { new TypedOnly(1) }, new[] { new TypedOnly(2) }));
+        var derived = new DifferentEnumeration { 1 };
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal<object>(derived, new List<int> { 1 }));
+        Assert.Equal<object>(new[] { 2 }, derived);
+    }
+
+    private readonly struct TypedOnly(int value) : IEquatable<TypedOnly>
+    {
+        public int Value { get; } = value;
+        public bool Equals(TypedOnly other) => true;
+    }
+
+    private sealed class DifferentEnumeration : List<int>, System.Collections.IEnumerable
+    {
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => new[] { 2 }.GetEnumerator();
+    }
+
     private sealed class Probe(Action read)
     {
         public int Value

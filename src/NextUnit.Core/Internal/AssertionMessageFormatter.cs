@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NextUnit.Internal;
@@ -50,10 +51,73 @@ internal static class AssertionMessageFormatter
     /// </summary>
     public static string? CompareCollections(IEnumerable expected, IEnumerable actual, string? message)
     {
-        using var left = expected.Cast<object?>().GetEnumerator();
-        using var right = actual.Cast<object?>().GetEnumerator();
-        var expectedCount = 0;
-        var actualCount = 0;
+        if (expected is IList left && actual is IList right && PrimitivePrefixLength(left, right) is int prefix)
+        {
+            if (prefix == left.Count && prefix == right.Count)
+            {
+                return null;
+            }
+            if (message is not null)
+            {
+                return message;
+            }
+            // Short diagnostics include both entire sequences. Otherwise we can skip
+            // the matching prefix without boxing each value again for display.
+            if (prefix >= MaxDisplayedCollectionItems)
+            {
+                return CompareFrom(expected, actual, null, prefix);
+            }
+        }
+        return CompareFrom(expected, actual, message, 0);
+    }
+
+    private static int? PrimitivePrefixLength(IList left, IList right)
+    {
+        // Only built-in types whose typed equality matches object.Equals qualify.
+        // Exact types exclude custom enumeration and CLR signed/unsigned array casts.
+        return left.GetType() switch
+        {
+            var type when IsExact<int>(type) => Prefix<int>(left, right),
+            var type when IsExact<byte>(type) => Prefix<byte>(left, right),
+            var type when IsExact<long>(type) => Prefix<long>(left, right),
+            var type when IsExact<short>(type) => Prefix<short>(left, right),
+            var type when IsExact<char>(type) => Prefix<char>(left, right),
+            var type when IsExact<bool>(type) => Prefix<bool>(left, right),
+            var type when IsExact<float>(type) => Prefix<float>(left, right),
+            var type when IsExact<double>(type) => Prefix<double>(left, right),
+            var type when IsExact<uint>(type) => Prefix<uint>(left, right),
+            var type when IsExact<ulong>(type) => Prefix<ulong>(left, right),
+            var type when IsExact<ushort>(type) => Prefix<ushort>(left, right),
+            var type when IsExact<sbyte>(type) => Prefix<sbyte>(left, right),
+            _ => null
+        };
+
+        static bool IsExact<T>(Type type) => type == typeof(T[]) || type == typeof(List<T>);
+
+        static int? Prefix<T>(IList a, IList b) where T : IEquatable<T> =>
+            IsExact<T>(b.GetType()) ? Items<T>(a).CommonPrefixLength(Items<T>(b)) : null;
+
+        static ReadOnlySpan<T> Items<T>(IList items) =>
+            items is T[] array ? array : CollectionsMarshal.AsSpan((List<T>)items);
+    }
+
+    private static IEnumerator<object?> EnumerateFrom(IEnumerable sequence, int start) =>
+        start == 0 ? sequence.Cast<object?>().GetEnumerator() : Tail((IList)sequence, start);
+
+    private static IEnumerator<object?> Tail(IList items, int start)
+    {
+        for (int index = start; index < items.Count; index++)
+        {
+            yield return items[index];
+        }
+    }
+
+    private static string? CompareFrom(IEnumerable expected, IEnumerable actual, string? message, int start)
+    {
+        using var left = EnumerateFrom(expected, start);
+        using var right = EnumerateFrom(actual, start);
+        var expectedCount = start;
+        var actualCount = start;
         var differenceCount = 0;
         var expectedItems = new List<object?>();
         var actualItems = new List<object?>();
@@ -64,7 +128,7 @@ internal static class AssertionMessageFormatter
         var partial = false;
         var hasLeft = true;
         var hasRight = true;
-        for (var index = 0; ; index++)
+        for (var index = start; ; index++)
         {
             if (details is not null && (!scanArrays || index >= 1024))
             {
