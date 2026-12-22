@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It also flags shallow comparisons of nested arrays and lists. The diagnostic defaults to Info.
   New projects from the updated template opt into a warning.
 
+### Changed
+
+- Reduce allocations when `Assert.Equal` compares primitive arrays and lists, including
+  comparisons where only the last element differs.
+
 ### Fixed
 
 - Distinguish null, empty and literal values in `StartsWith`, `EndsWith` and string `Contains`

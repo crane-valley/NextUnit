@@ -85,7 +85,7 @@ public static partial class Assert
         if (expected is IEnumerable expectedEnum && actual is IEnumerable actualEnum
             && expected is not string && actual is not string)
         {
-            if (ReferenceEquals(expectedEnum, actualEnum) || EqualPrimitiveArrays(expectedEnum, actualEnum))
+            if (ReferenceEquals(expectedEnum, actualEnum))
             {
                 return;
             }
@@ -118,22 +118,6 @@ public static partial class Assert
     // field for an empty string, but quote non-empty strings so literal "<null>" is unambiguous.
     private static string DescribeEqualityValue<T>(T value) =>
         value is string { Length: > 0 } text ? Internal.AssertionMessageFormatter.QuoteString(text) : DescribeValue(value);
-
-    // Restrict the span fast path to arrays whose element equality agrees with object.Equals.
-    // The CLR can cast between signed and unsigned arrays, so require identical runtime types.
-    private static bool EqualPrimitiveArrays(IEnumerable expected, IEnumerable actual) =>
-        expected.GetType() == actual.GetType() && (expected, actual) switch
-        {
-            (byte[] left, byte[] right) => left.AsSpan().SequenceEqual(right),
-            (short[] left, short[] right) => left.AsSpan().SequenceEqual(right),
-            (int[] left, int[] right) => left.AsSpan().SequenceEqual(right),
-            (long[] left, long[] right) => left.AsSpan().SequenceEqual(right),
-            (char[] left, char[] right) => left.AsSpan().SequenceEqual(right),
-            (bool[] left, bool[] right) => left.AsSpan().SequenceEqual(right),
-            (float[] left, float[] right) => left.AsSpan().SequenceEqual(right),
-            (double[] left, double[] right) => left.AsSpan().SequenceEqual(right),
-            _ => false
-        };
 
     /// <summary>
     /// Verifies that two values are equal using a custom comparer.
