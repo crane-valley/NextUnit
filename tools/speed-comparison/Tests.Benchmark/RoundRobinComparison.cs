@@ -11,6 +11,7 @@ namespace Tests.Benchmark;
 internal static class RoundRobinComparison
 {
     private const int ExpectedTestCount = 127;
+    private const string UnknownGitValue = "unknown";
 
     public static async Task RunAsync(int rounds)
     {
@@ -70,7 +71,7 @@ internal static class RoundRobinComparison
             DotNetSdkVersion = await CaptureProcessOutputAsync(repositoryRoot, "dotnet", "--version"),
             Processor = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? RuntimeInformation.ProcessArchitecture.ToString(),
             ProcessorCount = Environment.ProcessorCount,
-            Commit = EnvironmentValue("GITHUB_SHA") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "HEAD"),
+            Commit = await CurrentCommitAsync(repositoryRoot),
             Reference = EnvironmentValue("GITHUB_REF") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "--abbrev-ref", "HEAD"),
             // The identifier has to stay unique off CI too: a run is excluded from its own baseline by
             // identifier, so a fixed local value would make every locally recorded run exclude all the others.
@@ -204,6 +205,19 @@ internal static class RoundRobinComparison
         return (await RunProcessAsync(CreateProcessStartInfo(workingDirectory, fileName, arguments), BenchmarkProcess.RunTimeout)).Trim();
     }
 
+    internal static async Task<bool> MatchesCurrentRunAsync(ComparisonResult result)
+    {
+        var runId = EnvironmentValue("GITHUB_RUN_ID");
+        var matchesRun = runId is null
+            ? result.RunId?.StartsWith("local-", StringComparison.Ordinal) == true
+            : result.RunId == runId;
+        return matchesRun && !string.IsNullOrWhiteSpace(result.Commit) && result.Commit != UnknownGitValue
+            && result.Commit == await CurrentCommitAsync(FindRepositoryRoot());
+    }
+
+    private static async Task<string> CurrentCommitAsync(string repositoryRoot)
+        => EnvironmentValue("GITHUB_SHA") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "HEAD");
+
     private static string? EnvironmentValue(string name)
         => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
@@ -220,7 +234,7 @@ internal static class RoundRobinComparison
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return "unknown";
+            return UnknownGitValue;
         }
     }
 

@@ -10,36 +10,44 @@ to builds and test runs.
 
 ## Cross-framework comparison
 
-The table below is a historical snapshot of PR #160. See the
-[comparison workflow](https://github.com/crane-valley/NextUnit/actions/workflows/speed-comparison.yml)
-for runs that use the current benchmark dependencies.
+The [PR #335 run](https://github.com/crane-valley/NextUnit/actions/runs/50954937627) measured
+the [benchmark source](https://github.com/crane-valley/NextUnit/tree/a7aaeab31a6a2087415c2c9a4888870fa8dba8c7)
+on December 22, 2026. GitHub Actions tested merge commit `18df4c6`, whose tree matched PR head
+`a7aaeab`. NextUnit was built from this checkout. Its assembly version was 4.1.0, and the checkout
+included changes made after the 4.1.0 release.
 
-The checked-in unified suite compiles shared test bodies into 127 tests for NextUnit, TUnit, MSTest,
-xUnit, and NUnit. NextUnit and TUnit are measured both as framework-dependent executables and as
-self-contained Native AOT executables. Every executable must report all 127 tests as passed before a
-measurement is accepted.
+The Ubuntu 26.04.1 LTS x64 runner used .NET SDK 11.0.101 and runtime 10.0.16. Each executable
+passed all 127 tests in the shared suite on every run. One warm-up per participant was excluded
+before measuring 21 rounds. The NUnit integration used NUnit3TestAdapter 6.4.0.
 
-On the Ubuntu 24.04 GitHub Actions runner, with .NET SDK 10.0.302 / runtime 10.0.10, 21 measured
-runs per participant produced:
+### Framework-dependent executables
 
 | Framework | Version | Runs | Mean | Median | StdDev | Median / NextUnit |
 | --------- | ------- | ---: | ---: | -----: | -----: | ----------------: |
-| NextUnit (AOT) | PR #160 checkout (1.15.1 assembly) | 21 | 21.89ms | 21.51ms | 0.77ms | 0.07x |
-| TUnit (AOT) | 1.61.15 | 21 | 27.54ms | 27.45ms | 0.81ms | 0.09x |
-| NextUnit | PR #160 checkout (1.15.1 assembly) | 21 | 310.43ms | 311.43ms | 4.19ms | 1.00x |
-| MSTest | 4.3.2 | 21 | 439.89ms | 438.73ms | 8.34ms | 1.41x |
-| NUnit | 4.6.1 | 21 | 513.87ms | 512.90ms | 4.74ms | 1.65x |
-| xUnit | 3.2.2 | 21 | 550.79ms | 551.40ms | 8.22ms | 1.77x |
-| TUnit | 1.61.15 | 21 | 555.09ms | 555.00ms | 3.41ms | 1.78x |
+| NextUnit | PR #335 checkout (4.1.0 assembly) | 21 | 391.65 ms | 390.84 ms | 6.04 ms | 1.00× |
+| MSTest | 4.5.3 | 21 | 466.11 ms | 464.70 ms | 5.27 ms | 1.19× |
+| TUnit | 1.95.9 | 21 | 484.04 ms | 480.28 ms | 11.78 ms | 1.23× |
+| NUnit | 5.0.0 | 21 | 591.95 ms | 589.56 ms | 9.29 ms | 1.51× |
+| xUnit | 4.0.4 | 21 | 666.68 ms | 666.32 ms | 4.72 ms | 1.70× |
 
-Lower is better. The relative column divides each median by the framework-dependent NextUnit median;
-it is not an AOT-only ratio. In this run, NextUnit had a 43.9% lower framework-dependent median than
-TUnit, while NextUnit (AOT) had a 21.6% lower median than TUnit (AOT). These are results for this
-runner and workload, not universal speed-up claims.
+Lower is faster. A ratio of 1.19× means a median elapsed time 19% longer than the
+framework-dependent NextUnit median in this run.
 
-This snapshot came from the
-[PR #160 speed-comparison run](https://github.com/crane-valley/NextUnit/actions/runs/30007960214)
-at commit `7d251a3`. The checked-in generated summary and raw measurements come from the same run.
+### Native AOT executables
+
+| Framework | Version | Runs | Mean | Median | StdDev |
+| --------- | ------- | ---: | ---: | -----: | -----: |
+| NextUnit | PR #335 checkout (4.1.0 assembly) | 21 | 15.37 ms | 15.32 ms | 0.62 ms |
+| TUnit | 1.95.9 | 21 | 20.67 ms | 20.67 ms | 0.70 ms |
+
+The harness includes two Native AOT builds. Its scope does not indicate which other frameworks
+support AOT. Compare these rows within the same deployment mode. The ratio column in the raw
+generated summary uses the framework-dependent NextUnit median for every row.
+
+This was the first successful run of [metric revision 4](../tools/speed-comparison/REGRESSION_GATE.md#metric-revision-4-and-cross-mode-context)
+on the pull request. The gate had no comparable history yet. See the
+[ongoing comparisons](https://github.com/crane-valley/NextUnit/actions/workflows/speed-comparison.yml)
+for subsequent measurements.
 
 ## PR #160 within-framework comparison
 
@@ -100,8 +108,7 @@ so it projects each row into a test case as it arrives instead of materializing 
 
 - All seven participants target .NET 10 and run as native Microsoft.Testing.Platform executables.
   Five use Release framework-dependent builds; NextUnit (AOT) and TUnit (AOT) use Release Native AOT
-  publishes for the same host runtime identifier. xUnit uses its v3 MTP v2 package rather than the
-  older VSTest runner.
+  publishes for the same host runtime identifier. xUnit uses `xunit.v3.mtp-v2` 4.0.4.
 - Test bodies are shared. Attributes, data sources, and lifecycle hooks use each framework's native
   equivalent, so their integration overhead remains part of the result.
 - One warm-up per participant is excluded. The 21 measured rounds use a cyclic order, making every
@@ -125,7 +132,7 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
   not a forced common concurrency algorithm or isolated execution-engine primitive.
 - Framework-dependent and Native AOT rows answer different deployment questions. Their difference
   includes runtime startup and packaging mode, so it must not be attributed only to framework code.
-- NextUnit is the current checkout while competitors are pinned stable packages.
+- Each run builds NextUnit from its checkout and uses pinned packages for the other frameworks.
 - Results are specific to one machine and one operating-system state. Treat the ratios as evidence for
   this workload, not a universal performance guarantee.
 - Performance does not measure feature breadth, IDE behavior, ecosystem maturity, or migration cost.
@@ -135,7 +142,7 @@ See the [generated summary](../tools/speed-comparison/results/RUNTIME_COMPARISON
 Start each Bash block at the repository root. Metric revision 4 uses `--progress off --no-ansi`
 with Microsoft.Testing.Platform 2.5.3 across all seven executables. Revision 3 introduced checks
 on shared computation results so optimized builds retain the workload. The historical PR #160
-tables predate those changes.
+within-framework comparison predates those changes.
 The sample-suite measurement now runs the built executable directly and validates all 410 tests
 including platform-specific skips. The engine microbenchmark also counts each reported outcome.
 Keep earlier `dotnet run` timings and engine timings without outcome tracking separate.

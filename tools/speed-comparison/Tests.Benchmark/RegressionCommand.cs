@@ -55,11 +55,18 @@ internal static class RegressionCommand
         }
         catch (JsonException exception)
         {
-            // The checked-in result predates the environment metadata the gate keys on, so a stale file
-            // has to say so rather than surface as a bare deserialisation failure.
+            // Older snapshots can predate the environment metadata required by the gate.
             Console.Error.WriteLine(
                 $"{resultPath} is missing fields the regression gate requires. "
                 + $"Re-run --round-robin to produce a current result. ({exception.Message})");
+            return 1;
+        }
+
+        if (!options.ContainsKey(ResultOption) && !await RoundRobinComparison.MatchesCurrentRunAsync(result))
+        {
+            Console.Error.WriteLine(
+                $"The default measurement in {resultPath} does not match the current run or the commit could not be verified. "
+                + "Run --round-robin first or pass --result explicitly to analyze a saved measurement.");
             return 1;
         }
 

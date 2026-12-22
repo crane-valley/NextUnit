@@ -265,24 +265,23 @@ A test project built by an earlier NextUnit carries no cap in its registry, and 
 
 ## Performance
 
-The checked-in comparison suite runs 127 tests with shared bodies through native MTP executables.
-A 21-round cyclic comparison balances execution order across five major frameworks and Native AOT
-variants of NextUnit and TUnit. The current snapshot is from the PR #160 GitHub Actions run on
-Ubuntu 24.04:
+The [PR #335 run](https://github.com/crane-valley/NextUnit/actions/runs/50954937627) on
+December 22, 2026 measured 127 shared tests on Ubuntu 26.04.1 x64. Each median covers 21 processes
+from startup through exit, including discovery and reporting. NextUnit was built from the PR
+checkout. The assembly version identifies the build and does not imply a NuGet package measurement.
 
-| Framework | Version | Median | Median / NextUnit |
-| --------- | ------- | -----: | ----------------: |
-| NextUnit (AOT) | PR #160 checkout (1.15.1 assembly) | 21.51ms | 0.07x |
-| TUnit (AOT) | 1.61.15 | 27.45ms | 0.09x |
-| NextUnit | PR #160 checkout (1.15.1 assembly) | 311.43ms | 1.00x |
-| MSTest | 4.3.2 | 438.73ms | 1.41x |
-| NUnit | 4.6.1 | 512.90ms | 1.65x |
-| xUnit | 3.2.2 | 551.40ms | 1.77x |
-| TUnit | 1.61.15 | 555.00ms | 1.78x |
+| Framework | Version | Framework-dependent median | Native AOT median |
+| --------- | ------- | -------------------------: | ----------------: |
+| NextUnit | PR #335 checkout (4.1.0 assembly) | 390.84 ms | 15.32 ms |
+| MSTest | 4.5.3 | 464.70 ms | — |
+| TUnit | 1.95.9 | 480.28 ms | 20.67 ms |
+| NUnit | 5.0.0 | 589.56 ms | — |
+| xUnit | 4.0.4 | 666.32 ms | — |
 
-The workload is startup-heavy and machine-specific, so these ratios are not universal performance
-claims. See the [methodology and limitations](docs/PERFORMANCE.md), [generated results](tools/speed-comparison/results/RUNTIME_COMPARISON.md),
-and [raw timings](tools/speed-comparison/results/runtime-comparison.json).
+A dash means the harness did not measure that configuration. This small suite is sensitive to startup
+and runner load. See the [methodology and limitations](docs/PERFORMANCE.md),
+[raw timings](tools/speed-comparison/results/runtime-comparison.json), and
+[more recent runs](https://github.com/crane-valley/NextUnit/actions/workflows/speed-comparison.yml).
 
 ## Documentation
 

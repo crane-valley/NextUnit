@@ -1,90 +1,99 @@
 {
-  "GeneratedAtUtc": "2026-07-23T12:43:45.0187665+00:00",
-  "OperatingSystem": "Ubuntu 24.04.4 LTS",
+  "GeneratedAtUtc": "2026-12-22T02:35:47.7090916+00:00",
+  "BenchmarkId": "round-robin-runtime",
+  "MetricRevision": 4,
+  "RunnerImage": "ubuntu26",
+  "RunnerImageVersion": "20261214.36.1",
+  "OperatingSystem": "Ubuntu 26.04.1 LTS",
   "Architecture": "X64",
-  "Runtime": ".NET 10.0.10",
-  "DotNetSdkVersion": "10.0.302",
+  "Runtime": ".NET 10.0.16",
+  "DotNetSdkVersion": "11.0.101",
   "Processor": "X64",
+  "ProcessorCount": 4,
+  "Commit": "18df4c638050ae11389207e273008ee73c3d3f9d",
+  "Reference": "refs/pull/335/merge",
+  "RunId": "50954937627",
+  "Trigger": "pull_request",
   "Rounds": 21,
   "ExpectedTestCount": 127,
-  "Methodology": "Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; --no-progress --no-ansi; telemetry disabled; TUnit HTML report disabled.",
+  "Methodology": "Cyclic round-robin across five framework-dependent and two Native AOT executables; publish/build time excluded; one untimed warm-up per participant; stdout/stderr redirected; --progress off --no-ansi; telemetry disabled; TUnit HTML report disabled.",
   "Summaries": [
     {
       "Framework": "NextUnit (AOT)",
-      "Version": "1.15.1",
+      "Version": "4.1.0",
       "Runs": 21,
-      "MeanMilliseconds": 21.885919047619048,
-      "MedianMilliseconds": 21.5122,
-      "StandardDeviationMilliseconds": 0.771420105791292,
-      "MinimumMilliseconds": 21.083,
-      "MaximumMilliseconds": 24.1883,
-      "RelativeToNextUnit": 0.0690766415423805
+      "MeanMilliseconds": 15.374761904761906,
+      "MedianMilliseconds": 15.3155,
+      "StandardDeviationMilliseconds": 0.6227344975799805,
+      "MinimumMilliseconds": 13.9948,
+      "MaximumMilliseconds": 17.1901,
+      "RelativeToNextUnit": 0.03918603175512894
     },
     {
       "Framework": "TUnit (AOT)",
-      "Version": "1.61.15",
+      "Version": "1.95.9",
       "Runs": 21,
-      "MeanMilliseconds": 27.539971428571427,
-      "MedianMilliseconds": 27.4504,
-      "StandardDeviationMilliseconds": 0.8090390176887988,
-      "MinimumMilliseconds": 26.2086,
-      "MaximumMilliseconds": 29.1696,
-      "RelativeToNextUnit": 0.08814446876632616
+      "MeanMilliseconds": 20.66892380952381,
+      "MedianMilliseconds": 20.6651,
+      "StandardDeviationMilliseconds": 0.7021650802373767,
+      "MinimumMilliseconds": 19.7599,
+      "MaximumMilliseconds": 22.7733,
+      "RelativeToNextUnit": 0.052873446170410045
     },
     {
       "Framework": "NextUnit",
-      "Version": "1.15.1",
+      "Version": "4.1.0",
       "Runs": 21,
-      "MeanMilliseconds": 310.4347761904762,
-      "MedianMilliseconds": 311.4251,
-      "StandardDeviationMilliseconds": 4.187951530510441,
-      "MinimumMilliseconds": 299.0491,
-      "MaximumMilliseconds": 317.0125,
+      "MeanMilliseconds": 391.6450428571428,
+      "MedianMilliseconds": 390.8408,
+      "StandardDeviationMilliseconds": 6.037659385686761,
+      "MinimumMilliseconds": 384.6407,
+      "MaximumMilliseconds": 413.8881,
       "RelativeToNextUnit": 1
     },
     {
       "Framework": "MSTest",
-      "Version": "4.3.2",
+      "Version": "4.5.3",
       "Runs": 21,
-      "MeanMilliseconds": 439.88592380952383,
-      "MedianMilliseconds": 438.7304,
-      "StandardDeviationMilliseconds": 8.337747199268206,
-      "MinimumMilliseconds": 428.0304,
-      "MaximumMilliseconds": 468.4079,
-      "RelativeToNextUnit": 1.4087830428568537
-    },
-    {
-      "Framework": "NUnit",
-      "Version": "4.6.1",
-      "Runs": 21,
-      "MeanMilliseconds": 513.8658666666666,
-      "MedianMilliseconds": 512.9022,
-      "StandardDeviationMilliseconds": 4.739506932828917,
-      "MinimumMilliseconds": 506.1989,
-      "MaximumMilliseconds": 522.7572,
-      "RelativeToNextUnit": 1.6469520279515042
-    },
-    {
-      "Framework": "xUnit",
-      "Version": "3.2.2",
-      "Runs": 21,
-      "MeanMilliseconds": 550.7947142857142,
-      "MedianMilliseconds": 551.4004,
-      "StandardDeviationMilliseconds": 8.217170713651123,
-      "MinimumMilliseconds": 536.3586,
-      "MaximumMilliseconds": 565.3525,
-      "RelativeToNextUnit": 1.770571479305939
+      "MeanMilliseconds": 466.10780952380946,
+      "MedianMilliseconds": 464.7004,
+      "StandardDeviationMilliseconds": 5.271873080310714,
+      "MinimumMilliseconds": 459.5601,
+      "MaximumMilliseconds": 482.0471,
+      "RelativeToNextUnit": 1.1889761764892508
     },
     {
       "Framework": "TUnit",
-      "Version": "1.61.15",
+      "Version": "1.95.9",
       "Runs": 21,
-      "MeanMilliseconds": 555.0873333333334,
-      "MedianMilliseconds": 554.9974,
-      "StandardDeviationMilliseconds": 3.41042140187004,
-      "MinimumMilliseconds": 548.3274,
-      "MaximumMilliseconds": 561.2819,
-      "RelativeToNextUnit": 1.782121608052787
+      "MeanMilliseconds": 484.0387142857142,
+      "MedianMilliseconds": 480.2804,
+      "StandardDeviationMilliseconds": 11.782683721389013,
+      "MinimumMilliseconds": 473.59,
+      "MaximumMilliseconds": 529.4113,
+      "RelativeToNextUnit": 1.2288389543773321
+    },
+    {
+      "Framework": "NUnit",
+      "Version": "5.0.0",
+      "Runs": 21,
+      "MeanMilliseconds": 591.953576190476,
+      "MedianMilliseconds": 589.5618,
+      "StandardDeviationMilliseconds": 9.29107337092464,
+      "MinimumMilliseconds": 580.1886,
+      "MaximumMilliseconds": 626.0371,
+      "RelativeToNextUnit": 1.5084448706481
+    },
+    {
+      "Framework": "xUnit",
+      "Version": "4.0.4",
+      "Runs": 21,
+      "MeanMilliseconds": 666.6785666666666,
+      "MedianMilliseconds": 666.3233,
+      "StandardDeviationMilliseconds": 4.719164540608149,
+      "MinimumMilliseconds": 659.2631,
+      "MaximumMilliseconds": 674.3116,
+      "RelativeToNextUnit": 1.7048458093423204
     }
   ],
   "Measurements": [
@@ -92,883 +101,883 @@
       "Round": 1,
       "Position": 1,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 299.0491
+      "ElapsedMilliseconds": 389.8925
     },
     {
       "Round": 1,
       "Position": 2,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 551.4077
+      "ElapsedMilliseconds": 481.8213
     },
     {
       "Round": 1,
       "Position": 3,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 511.5018
+      "ElapsedMilliseconds": 592.8877
     },
     {
       "Round": 1,
       "Position": 4,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 434.4159
+      "ElapsedMilliseconds": 465.863
     },
     {
       "Round": 1,
       "Position": 5,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 551.447
+      "ElapsedMilliseconds": 662.6102
     },
     {
       "Round": 1,
       "Position": 6,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.5735
+      "ElapsedMilliseconds": 15.1134
     },
     {
       "Round": 1,
       "Position": 7,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 29.1696
+      "ElapsedMilliseconds": 19.7599
     },
     {
       "Round": 2,
       "Position": 1,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 552.3428
+      "ElapsedMilliseconds": 484.001
     },
     {
       "Round": 2,
       "Position": 2,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 508.3573
+      "ElapsedMilliseconds": 588.4195
     },
     {
       "Round": 2,
       "Position": 3,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 435.1432
+      "ElapsedMilliseconds": 463.1967
     },
     {
       "Round": 2,
       "Position": 4,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 541.0664
+      "ElapsedMilliseconds": 661.3403
     },
     {
       "Round": 2,
       "Position": 5,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.3182
+      "ElapsedMilliseconds": 14.8666
     },
     {
       "Round": 2,
       "Position": 6,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 28.2795
+      "ElapsedMilliseconds": 20.3823
     },
     {
       "Round": 2,
       "Position": 7,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 311.5252
+      "ElapsedMilliseconds": 391.8775
     },
     {
       "Round": 3,
       "Position": 1,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 522.7572
+      "ElapsedMilliseconds": 593.5446
     },
     {
       "Round": 3,
       "Position": 2,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 437.7949
+      "ElapsedMilliseconds": 470.8924
     },
     {
       "Round": 3,
       "Position": 3,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 551.4004
+      "ElapsedMilliseconds": 661.5262
     },
     {
       "Round": 3,
       "Position": 4,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 24.1883
+      "ElapsedMilliseconds": 16.4578
     },
     {
       "Round": 3,
       "Position": 5,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.7417
+      "ElapsedMilliseconds": 21.9991
     },
     {
       "Round": 3,
       "Position": 6,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 312.9323
+      "ElapsedMilliseconds": 394.0201
     },
     {
       "Round": 3,
       "Position": 7,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 554.9974
+      "ElapsedMilliseconds": 492.9436
     },
     {
       "Round": 4,
       "Position": 1,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 439.5755
+      "ElapsedMilliseconds": 462.9937
     },
     {
       "Round": 4,
       "Position": 2,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 548.2516
+      "ElapsedMilliseconds": 660.9179
     },
     {
       "Round": 4,
       "Position": 3,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.2562
+      "ElapsedMilliseconds": 15.6474
     },
     {
       "Round": 4,
       "Position": 4,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.2615
+      "ElapsedMilliseconds": 22.7733
     },
     {
       "Round": 4,
       "Position": 5,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 306.3477
+      "ElapsedMilliseconds": 393.7038
     },
     {
       "Round": 4,
       "Position": 6,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 548.3274
+      "ElapsedMilliseconds": 480.0719
     },
     {
       "Round": 4,
       "Position": 7,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 507.0554
+      "ElapsedMilliseconds": 587.9351
     },
     {
       "Round": 5,
       "Position": 1,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 537.4971
+      "ElapsedMilliseconds": 672.8841
     },
     {
       "Round": 5,
       "Position": 2,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.2322
+      "ElapsedMilliseconds": 15.0621
     },
     {
       "Round": 5,
       "Position": 3,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.9407
+      "ElapsedMilliseconds": 19.8587
     },
     {
       "Round": 5,
       "Position": 4,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 311.4251
+      "ElapsedMilliseconds": 394.1383
     },
     {
       "Round": 5,
       "Position": 5,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 553.3348
+      "ElapsedMilliseconds": 488.5794
     },
     {
       "Round": 5,
       "Position": 6,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 513.0765
+      "ElapsedMilliseconds": 589.7535
     },
     {
       "Round": 5,
       "Position": 7,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 435.2655
+      "ElapsedMilliseconds": 464.7004
     },
     {
       "Round": 6,
       "Position": 1,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.1534
+      "ElapsedMilliseconds": 15.1365
     },
     {
       "Round": 6,
       "Position": 2,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.1608
+      "ElapsedMilliseconds": 20.1202
     },
     {
       "Round": 6,
       "Position": 3,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 308.465
+      "ElapsedMilliseconds": 397.3924
     },
     {
       "Round": 6,
       "Position": 4,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 552.5372
+      "ElapsedMilliseconds": 480.2804
     },
     {
       "Round": 6,
       "Position": 5,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 506.1989
+      "ElapsedMilliseconds": 588.073
     },
     {
       "Round": 6,
       "Position": 6,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 438.3639
+      "ElapsedMilliseconds": 463.4914
     },
     {
       "Round": 6,
       "Position": 7,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 563.5786
+      "ElapsedMilliseconds": 667.5726
     },
     {
       "Round": 7,
       "Position": 1,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 26.4185
+      "ElapsedMilliseconds": 20.9718
     },
     {
       "Round": 7,
       "Position": 2,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 310.5366
+      "ElapsedMilliseconds": 384.6407
     },
     {
       "Round": 7,
       "Position": 3,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 553.1372
+      "ElapsedMilliseconds": 477.2321
     },
     {
       "Round": 7,
       "Position": 4,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 509.9005
+      "ElapsedMilliseconds": 590.1093
     },
     {
       "Round": 7,
       "Position": 5,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 438.3073
+      "ElapsedMilliseconds": 466.178
     },
     {
       "Round": 7,
       "Position": 6,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 552.2967
+      "ElapsedMilliseconds": 671.7227
     },
     {
       "Round": 7,
       "Position": 7,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.5122
+      "ElapsedMilliseconds": 17.1901
     },
     {
       "Round": 8,
       "Position": 1,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 311.8682
+      "ElapsedMilliseconds": 390.2477
     },
     {
       "Round": 8,
       "Position": 2,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 558.4474
+      "ElapsedMilliseconds": 475.4233
     },
     {
       "Round": 8,
       "Position": 3,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 512.7887
+      "ElapsedMilliseconds": 607.0587
     },
     {
       "Round": 8,
       "Position": 4,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 436.0236
+      "ElapsedMilliseconds": 466.6965
     },
     {
       "Round": 8,
       "Position": 5,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 548.8299
+      "ElapsedMilliseconds": 666.3233
     },
     {
       "Round": 8,
       "Position": 6,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.7973
+      "ElapsedMilliseconds": 15.714
     },
     {
       "Round": 8,
       "Position": 7,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.6915
+      "ElapsedMilliseconds": 21.026
     },
     {
       "Round": 9,
       "Position": 1,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 550.7765
+      "ElapsedMilliseconds": 492.7773
     },
     {
       "Round": 9,
       "Position": 2,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 509.5147
+      "ElapsedMilliseconds": 593.3076
     },
     {
       "Round": 9,
       "Position": 3,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 428.0304
+      "ElapsedMilliseconds": 466.816
     },
     {
       "Round": 9,
       "Position": 4,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 536.3586
+      "ElapsedMilliseconds": 661.8726
     },
     {
       "Round": 9,
       "Position": 5,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.1541
+      "ElapsedMilliseconds": 15.184
     },
     {
       "Round": 9,
       "Position": 6,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 28.1238
+      "ElapsedMilliseconds": 20.246
     },
     {
       "Round": 9,
       "Position": 7,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 301.4997
+      "ElapsedMilliseconds": 393.1638
     },
     {
       "Round": 10,
       "Position": 1,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 511.2809
+      "ElapsedMilliseconds": 589.5618
     },
     {
       "Round": 10,
       "Position": 2,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 431.531
+      "ElapsedMilliseconds": 470.4299
     },
     {
       "Round": 10,
       "Position": 3,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 540.6609
+      "ElapsedMilliseconds": 667.2755
     },
     {
       "Round": 10,
       "Position": 4,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.1687
+      "ElapsedMilliseconds": 15.272
     },
     {
       "Round": 10,
       "Position": 5,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.0907
+      "ElapsedMilliseconds": 20.5182
     },
     {
       "Round": 10,
       "Position": 6,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 310.1516
+      "ElapsedMilliseconds": 391.5084
     },
     {
       "Round": 10,
       "Position": 7,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 553.3464
+      "ElapsedMilliseconds": 482.5613
     },
     {
       "Round": 11,
       "Position": 1,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 428.4473
+      "ElapsedMilliseconds": 482.0471
     },
     {
       "Round": 11,
       "Position": 2,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 540.8715
+      "ElapsedMilliseconds": 669.4067
     },
     {
       "Round": 11,
       "Position": 3,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.1742
+      "ElapsedMilliseconds": 15.5909
     },
     {
       "Round": 11,
       "Position": 4,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.4504
+      "ElapsedMilliseconds": 20.8637
     },
     {
       "Round": 11,
       "Position": 5,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 313.6867
+      "ElapsedMilliseconds": 413.8881
     },
     {
       "Round": 11,
       "Position": 6,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 554.4855
+      "ElapsedMilliseconds": 529.4113
     },
     {
       "Round": 11,
       "Position": 7,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 514.6675
+      "ElapsedMilliseconds": 626.0371
     },
     {
       "Round": 12,
       "Position": 1,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 549.4975
+      "ElapsedMilliseconds": 674.3116
     },
     {
       "Round": 12,
       "Position": 2,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.1494
+      "ElapsedMilliseconds": 15.3155
     },
     {
       "Round": 12,
       "Position": 3,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 26.2086
+      "ElapsedMilliseconds": 20.7868
     },
     {
       "Round": 12,
       "Position": 4,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 308.4744
+      "ElapsedMilliseconds": 390.0248
     },
     {
       "Round": 12,
       "Position": 5,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 551.7055
+      "ElapsedMilliseconds": 479.3118
     },
     {
       "Round": 12,
       "Position": 6,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 515.1603
+      "ElapsedMilliseconds": 589.168
     },
     {
       "Round": 12,
       "Position": 7,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 438.7304
+      "ElapsedMilliseconds": 461.4704
     },
     {
       "Round": 13,
       "Position": 1,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.083
+      "ElapsedMilliseconds": 15.7684
     },
     {
       "Round": 13,
       "Position": 2,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.0097
+      "ElapsedMilliseconds": 20.8175
     },
     {
       "Round": 13,
       "Position": 3,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 309.7474
+      "ElapsedMilliseconds": 391.2928
     },
     {
       "Round": 13,
       "Position": 4,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 556.6649
+      "ElapsedMilliseconds": 478.6774
     },
     {
       "Round": 13,
       "Position": 5,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 516.5178
+      "ElapsedMilliseconds": 589.2509
     },
     {
       "Round": 13,
       "Position": 6,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 445.4275
+      "ElapsedMilliseconds": 463.1677
     },
     {
       "Round": 13,
       "Position": 7,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 551.5994
+      "ElapsedMilliseconds": 664.6081
     },
     {
       "Round": 14,
       "Position": 1,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 28.8064
+      "ElapsedMilliseconds": 20.82
     },
     {
       "Round": 14,
       "Position": 2,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 309.7018
+      "ElapsedMilliseconds": 387.7022
     },
     {
       "Round": 14,
       "Position": 3,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 556.3212
+      "ElapsedMilliseconds": 484.4847
     },
     {
       "Round": 14,
       "Position": 4,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 518.3522
+      "ElapsedMilliseconds": 592.4035
     },
     {
       "Round": 14,
       "Position": 5,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 440.2732
+      "ElapsedMilliseconds": 459.5976
     },
     {
       "Round": 14,
       "Position": 6,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 551.0188
+      "ElapsedMilliseconds": 665.1718
     },
     {
       "Round": 14,
       "Position": 7,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.278
+      "ElapsedMilliseconds": 15.0996
     },
     {
       "Round": 15,
       "Position": 1,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 317.0125
+      "ElapsedMilliseconds": 385.4979
     },
     {
       "Round": 15,
       "Position": 2,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 560.1963
+      "ElapsedMilliseconds": 475.7275
     },
     {
       "Round": 15,
       "Position": 3,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 512.9022
+      "ElapsedMilliseconds": 587.6675
     },
     {
       "Round": 15,
       "Position": 4,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 468.4079
+      "ElapsedMilliseconds": 461.8837
     },
     {
       "Round": 15,
       "Position": 5,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 551.3596
+      "ElapsedMilliseconds": 659.2631
     },
     {
       "Round": 15,
       "Position": 6,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.4047
+      "ElapsedMilliseconds": 15.3429
     },
     {
       "Round": 15,
       "Position": 7,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 28.9532
+      "ElapsedMilliseconds": 20.9773
     },
     {
       "Round": 16,
       "Position": 1,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 557.3728
+      "ElapsedMilliseconds": 476.3075
     },
     {
       "Round": 16,
       "Position": 2,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 512.1643
+      "ElapsedMilliseconds": 594.7482
     },
     {
       "Round": 16,
       "Position": 3,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 441.0131
+      "ElapsedMilliseconds": 474.6166
     },
     {
       "Round": 16,
       "Position": 4,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 554.4301
+      "ElapsedMilliseconds": 669.3453
     },
     {
       "Round": 16,
       "Position": 5,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.4741
+      "ElapsedMilliseconds": 14.844
     },
     {
       "Round": 16,
       "Position": 6,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.6995
+      "ElapsedMilliseconds": 19.7817
     },
     {
       "Round": 16,
       "Position": 7,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 309.4726
+      "ElapsedMilliseconds": 390.8408
     },
     {
       "Round": 17,
       "Position": 1,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 519.1637
+      "ElapsedMilliseconds": 587.3329
     },
     {
       "Round": 17,
       "Position": 2,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 442.8218
+      "ElapsedMilliseconds": 464.2164
     },
     {
       "Round": 17,
       "Position": 3,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 554.6315
+      "ElapsedMilliseconds": 673.1326
     },
     {
       "Round": 17,
       "Position": 4,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.3854
+      "ElapsedMilliseconds": 15.383
     },
     {
       "Round": 17,
       "Position": 5,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 26.7276
+      "ElapsedMilliseconds": 20.6651
     },
     {
       "Round": 17,
       "Position": 6,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 312.4494
+      "ElapsedMilliseconds": 393.685
     },
     {
       "Round": 17,
       "Position": 7,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 555.5931
+      "ElapsedMilliseconds": 480.1356
     },
     {
       "Round": 18,
       "Position": 1,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 442.3636
+      "ElapsedMilliseconds": 469.9235
     },
     {
       "Round": 18,
       "Position": 2,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 555.9228
+      "ElapsedMilliseconds": 672.8041
     },
     {
       "Round": 18,
       "Position": 3,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.3509
+      "ElapsedMilliseconds": 13.9948
     },
     {
       "Round": 18,
       "Position": 4,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 26.6353
+      "ElapsedMilliseconds": 20.3045
     },
     {
       "Round": 18,
       "Position": 5,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 313.8256
+      "ElapsedMilliseconds": 390.0983
     },
     {
       "Round": 18,
       "Position": 6,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 558.0758
+      "ElapsedMilliseconds": 481.916
     },
     {
       "Round": 18,
       "Position": 7,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 510.5961
+      "ElapsedMilliseconds": 587.7336
     },
     {
       "Round": 19,
       "Position": 1,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 564.9293
+      "ElapsedMilliseconds": 666.3209
     },
     {
       "Round": 19,
       "Position": 2,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.3949
+      "ElapsedMilliseconds": 15.3491
     },
     {
       "Round": 19,
       "Position": 3,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 26.8834
+      "ElapsedMilliseconds": 20.6809
     },
     {
       "Round": 19,
       "Position": 4,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 315.1308
+      "ElapsedMilliseconds": 386.7773
     },
     {
       "Round": 19,
       "Position": 5,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 556.6641
+      "ElapsedMilliseconds": 473.59
     },
     {
       "Round": 19,
       "Position": 6,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 521.9745
+      "ElapsedMilliseconds": 580.1886
     },
     {
       "Round": 19,
       "Position": 7,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 443.705
+      "ElapsedMilliseconds": 463.3786
     },
     {
       "Round": 20,
       "Position": 1,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 21.2064
+      "ElapsedMilliseconds": 15.4678
     },
     {
       "Round": 20,
       "Position": 2,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.3942
+      "ElapsedMilliseconds": 20.1782
     },
     {
       "Round": 20,
       "Position": 3,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 312.3453
+      "ElapsedMilliseconds": 387.0305
     },
     {
       "Round": 20,
       "Position": 4,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 561.2819
+      "ElapsedMilliseconds": 478.6963
     },
     {
       "Round": 20,
       "Position": 5,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 519.8196
+      "ElapsedMilliseconds": 591.2541
     },
     {
       "Round": 20,
       "Position": 6,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 445.446
+      "ElapsedMilliseconds": 459.5601
     },
     {
       "Round": 20,
       "Position": 7,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 565.3525
+      "ElapsedMilliseconds": 670.2491
     },
     {
       "Round": 21,
       "Position": 1,
       "Framework": "TUnit (AOT)",
-      "ElapsedMilliseconds": 27.6928
+      "ElapsedMilliseconds": 20.5162
     },
     {
       "Round": 21,
       "Position": 2,
       "Framework": "NextUnit",
-      "ElapsedMilliseconds": 313.4833
+      "ElapsedMilliseconds": 387.123
     },
     {
       "Round": 21,
       "Position": 3,
       "Framework": "TUnit",
-      "ElapsedMilliseconds": 559.8181
+      "ElapsedMilliseconds": 490.8633
     },
     {
       "Round": 21,
       "Position": 4,
       "Framework": "NUnit",
-      "ElapsedMilliseconds": 517.4331
+      "ElapsedMilliseconds": 584.5899
     },
     {
       "Round": 21,
       "Position": 5,
       "Framework": "MSTest",
-      "ElapsedMilliseconds": 446.5174
+      "ElapsedMilliseconds": 467.1443
     },
     {
       "Round": 21,
       "Position": 6,
       "Framework": "xUnit",
-      "ElapsedMilliseconds": 555.6888
+      "ElapsedMilliseconds": 661.5912
     },
     {
       "Round": 21,
       "Position": 7,
       "Framework": "NextUnit (AOT)",
-      "ElapsedMilliseconds": 22.3492
+      "ElapsedMilliseconds": 15.0701
     }
   ]
 }

@@ -11,7 +11,10 @@ See:
 - [Raw per-round measurements](runtime-comparison.json)
 - [Methodology, controls, and limitations](../../../docs/PERFORMANCE.md)
 
-Reproduce the recorded comparison with:
+The checked-in snapshot came from [PR #335](https://github.com/crane-valley/NextUnit/actions/runs/50954937627).
+Use the [measured source](https://github.com/crane-valley/NextUnit/tree/a7aaeab31a6a2087415c2c9a4888870fa8dba8c7)
+for the same benchmark inputs. The command below always measures your checkout and overwrites the
+two result files with local data.
 
 ```bash
 cd tools/speed-comparison

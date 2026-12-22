@@ -203,7 +203,13 @@ other branch reports without appending, exactly like a pull request.
 
 ## Running it locally
 
-The gate consumes the result file the round-robin has just written, so run them in order:
+The gate reads the result the round-robin has just written. The default input must match the
+GitHub Actions run ID and commit in CI. Locally it must be a local measurement from the same
+commit. A commit check cannot detect uncommitted edits, so measure again after changing the code.
+To inspect a saved snapshot or run outside a Git checkout where the commit cannot be verified,
+name the file explicitly with `--result path/to/runtime-comparison.json`.
+
+Run the commands in order for a new measurement.
 
 ```bash
 dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --round-robin 21
