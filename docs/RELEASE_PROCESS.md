@@ -7,7 +7,7 @@ This guide is designed to be read by both humans and Copilot agents to ensure co
 
 NextUnit consists of seven NuGet packages:
 
-- **NextUnit** (meta-package) - Aggregates all components
+- **NextUnit** (meta-package) - Core, Platform, generator, analyzers, and test project build assets
 - **NextUnit.Core** - Core attributes, assertions, execution engine
 - **NextUnit.Generator** - Source generator for test discovery
 - **NextUnit.TestAdapter** - VSTest adapter for Visual Studio Test Explorer
@@ -16,6 +16,22 @@ NextUnit consists of seven NuGet packages:
 - **NextUnit.Templates** - `dotnet new nextunit` project template
 
 All packages share the same version number and are released together.
+
+## Package files and dependencies
+
+CI and the release workflow run `.github/scripts/verify-package-contract.py` on local packages.
+The default `net10.0` template resolves seven packages. Three come from this repository
+(`NextUnit`, `NextUnit.Core`, `NextUnit.Platform`). The other four are `Microsoft.Testing.Platform`,
+its `MSBuild` package, `Microsoft.Testing.Extensions.TrxReport` and its `Abstractions` package.
+The generated project must restore the same local package bytes that the build produced.
+
+When adding a dependency or shipping a new file, review the affected package and update
+`DEPENDENCIES`, `DEFAULT_PACKAGES` or `payload` in the script as appropriate. Explain the
+consumer impact in the PR. Version-only updates use `Directory.Packages.props`.
+Run `python3 .github/scripts/test-release-gates.py` to check the failure cases.
+The contract covers the seven unsigned local `.nupkg` files and the ordinary template restore.
+It checks dependency target frameworks, asset inclusion and exclusion, and shared framework references.
+The existing vulnerability, symbol package and published signature checks run separately.
 
 ## Pre-Release Checklist
 

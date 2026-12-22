@@ -259,6 +259,9 @@ jobs:
         dotnet pack src/NextUnit.Generator/NextUnit.Generator.csproj --configuration Release --output artifacts/packages
         dotnet pack src/NextUnit.TestAdapter/NextUnit.TestAdapter.csproj --configuration Release --output artifacts/packages
 
+    - name: Check package payloads and direct dependencies
+      run: python3 .github/scripts/verify-package-contract.py --libraries
+
     - name: Verify standalone and combined package consumers
       run: python3 .github/scripts/test-package-consumers.py
 
@@ -379,6 +382,9 @@ jobs:
         dotnet pack src/NextUnit/NextUnit.csproj --configuration Release --output artifacts/packages
         dotnet pack src/NextUnit.Templates/NextUnit.Templates.csproj --configuration Release --output artifacts/packages
 
+    - name: Check the template package payload
+      run: python3 .github/scripts/verify-package-contract.py --template
+
     - name: Install the template
       run: dotnet new install "${{ github.workspace }}/artifacts/packages/NextUnit.Templates.$PACKAGE_VERSION.nupkg"
 
@@ -412,6 +418,7 @@ jobs:
       run: |
         project="$TEMPLATE_OUTPUT_DIR/TemplateSmoke/TemplateSmoke.csproj"
         dotnet restore "$project"
+        python3 .github/scripts/verify-package-contract.py --assets "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/obj/project.assets.json"
         # Proves the source mapping actually held. Without this the job would still pass against a
         # NextUnit downloaded from nuget.org, which is the one thing it exists to rule out.
         metadata="$NUGET_PACKAGES/nextunit/$PACKAGE_VERSION/.nupkg.metadata"
