@@ -235,13 +235,16 @@ public class AssertStringTests
     public void StringChecks_DistinguishNullFromEmptyAndLiteralMarkers()
     {
         string? missing = null;
-        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("item", missing));
-        var suffix = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("item", missing));
+        var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("注文", missing));
+        var suffix = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("item\n", missing));
+        var clipped = Assert.Throws<AssertionFailedException>(() => Assert.Contains(new string('x', 101), missing));
         var absent = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", missing));
         var empty = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", string.Empty));
         var literal = Assert.Throws<AssertionFailedException>(() => Assert.Contains("item", "<null>"));
-        Assert.EndsWith("Actual: <null>", prefix.Message);
-        Assert.EndsWith("Actual: <null>", suffix.Message);
+        Assert.Equal("String does not start with expected value.\nExpected start: \"注文\"\nActual: <null>", prefix.Message);
+        Assert.EndsWith("Expected end: \"item\\n\"\nActual: <null>", suffix.Message);
+        Assert.Contains("1 UTF-16 code unit omitted", clipped.Message);
+        Assert.EndsWith("Actual: <null>", clipped.Message);
         Assert.EndsWith("Actual: <null>", absent.Message);
         Assert.EndsWith("Actual: \"\"", empty.Message);
         Assert.EndsWith("Actual: \"<null>\"", literal.Message);

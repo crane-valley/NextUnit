@@ -404,10 +404,17 @@ internal static class AssertionMessageFormatter
             StringCheck.Substring => "String does not contain expected substring.\nExpected substring: ",
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
-        if (expected.Length <= MaxShortStringLength && actual is { Length: <= MaxShortStringLength }
-            && CanAppendDirectly(expected) && CanAppendDirectly(actual))
+        if (expected.Length <= MaxShortStringLength && (actual is null || actual.Length <= MaxShortStringLength)
+            && CanAppendDirectly(expected))
         {
-            return $"{heading}\"{expected}\"\nActual: \"{actual}\"";
+            if (actual is null)
+            {
+                return $"{heading}\"{expected}\"\nActual: <null>";
+            }
+            if (CanAppendDirectly(actual))
+            {
+                return $"{heading}\"{expected}\"\nActual: \"{actual}\"";
+            }
         }
 
         var sb = new StringBuilder(heading.Length + 24 +
