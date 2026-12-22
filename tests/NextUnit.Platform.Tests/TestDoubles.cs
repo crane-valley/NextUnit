@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Messages;
 using NextUnit.Internal;
@@ -103,20 +104,19 @@ internal sealed class NullServiceProvider : IServiceProvider
 /// Captures every message the framework publishes, standing in for the platform's message bus.
 /// </summary>
 /// <remarks>
-/// No synchronization: the framework publishes from one sequential loop per request, and a double
-/// that locked would hide a future change that stopped doing so.
+/// Discovery publishes sequentially, but parallel test workers can report results concurrently.
 /// </remarks>
 internal sealed class RecordingMessageBus : IMessageBus
 {
-    private readonly List<TestNodeUpdateMessage> _testNodeUpdates = [];
+    private readonly ConcurrentQueue<TestNodeUpdateMessage> _testNodeUpdates = new();
 
-    public IReadOnlyList<TestNodeUpdateMessage> TestNodeUpdates => _testNodeUpdates;
+    public IReadOnlyList<TestNodeUpdateMessage> TestNodeUpdates => _testNodeUpdates.ToArray();
 
     public Task PublishAsync(IDataProducer dataProducer, IData data)
     {
         if (data is TestNodeUpdateMessage update)
         {
-            _testNodeUpdates.Add(update);
+            _testNodeUpdates.Enqueue(update);
         }
 
         return Task.CompletedTask;

@@ -15,6 +15,7 @@ public sealed class DynamicDataFilteringIntegrationTests
     public async Task FailedRows_ExposeTheSelectableUidAsync(bool deferred)
     {
         var original = GeneratedTestRegistryStore.Current!;
+        var executions = 0;
         var descriptor = new TestDataDescriptor
         {
             BaseId = "Probe.Rows",
@@ -26,7 +27,11 @@ public sealed class DynamicDataFilteringIntegrationTests
             DeferredEnumeration = deferred,
             RepeatCount = 2,
             TestClassFactory = static (_, _) => new ProbeTarget(),
-            TestMethodWithArguments = static (_, _, _) => throw new AssertionFailedException("unexpected row"),
+            TestMethodWithArguments = (_, _, _) =>
+            {
+                Interlocked.Increment(ref executions);
+                throw new AssertionFailedException("unexpected row");
+            },
             DataSourceProvider = static () => new[] { new TestDataRow<int>(1) }
         };
 
@@ -42,8 +47,11 @@ public sealed class DynamicDataFilteringIntegrationTests
 
             var bus = new RecordingMessageBus();
             await framework.RunAsync(session, bus, CancellationToken.None, new TestNodeUidListFilter(ids));
-            Assert.Equal(2, bus.TestNodeUpdates.Count);
-            foreach (var update in bus.TestNodeUpdates)
+            Assert.Equal(2, executions);
+            var updates = bus.TestNodeUpdates;
+            Assert.Equal(2, updates.Count);
+            Assert.NotEqual(updates[0].TestNode.Uid.Value, updates[1].TestNode.Uid.Value);
+            foreach (var update in updates)
             {
                 var node = update.TestNode;
                 var failure = Assert.Single(node.Properties.OfType<FailedTestNodeStateProperty>());
