@@ -323,8 +323,16 @@ internal static class AssertionMessageFormatter
                 or >= 0xE0100 and <= 0xE01EF;
     }
 
-    internal static string QuoteString(string text)
+    internal static string FormatStringCheck(string failure, string label, string expected, string? actual) =>
+        $"{failure}\n{label}: {QuoteString(expected)}\nActual: {QuoteString(actual)}";
+
+    internal static string QuoteString(string? text)
     {
+        if (text is null)
+        {
+            return "<null>";
+        }
+
         var sb = new StringBuilder("\"");
         AppendEscaped(sb, text, 0, text.Length);
         return sb.Append('"').ToString();

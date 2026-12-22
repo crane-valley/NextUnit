@@ -547,6 +547,11 @@ Assert.NotNull(value);                // Verify not null
 Default equality failure messages use `<null>` to distinguish a null value from
 an empty string. A custom failure message is displayed as supplied.
 
+A bare `Assert.True` failure reports the two Boolean values. To explain the rule, supply a
+short message such as `Assert.True(subtotal >= minimum, "The order must meet the coupon minimum.")`.
+Leave sensitive values out of custom messages. Prefer `Assert.Contains("Order", summary)`
+for a positive substring check when it is safe to show the text in a failure.
+
 On the development branch, the default `Assert.Equal` string diff highlights the first mismatch
 and gives the zero-based UTF-16 index. For example, an ordinary space and a non-breaking space
 can look identical on screen. The message shows their Unicode values.
@@ -603,6 +608,18 @@ Assert.StartsWith("Hello", text);      // Text starts with prefix
 Assert.EndsWith("World", text);        // Text ends with suffix
 Assert.Contains("substring", text);    // Text contains substring
 ```
+
+These checks use ordinal, case-sensitive matching. The string overloads report a null value as
+`<null>`, an empty value as `""` and a literal null marker as `"<null>"` on the development branch.
+Invisible characters and line breaks are escaped.
+
+To check that text is absent, use `Assert.DoesNotContainSubstring("internal:", preview)` on
+the development branch. A null `preview` fails. An empty substring matches every string, so
+it also fails. The default message reports the first match as a zero-based UTF-16 index
+without printing the values. Use `Assert.DoesNotContain` for individual collection elements.
+
+With 4.1.0 and a non-null string, use
+`Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
 
 ### Numeric Assertions
 

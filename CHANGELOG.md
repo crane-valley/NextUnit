@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `Assert.DoesNotContainSubstring` for ordinal substring exclusion. The default failure
+  reports the first match index without printing the input or the forbidden text.
 - Print the first test command and expected result after creating a project with
   `dotnet new nextunit`. The template leaves the repository's test runner and SDK settings intact.
 - Show the selectable UID in Microsoft.Testing.Platform console failures so rows with identical
@@ -24,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Distinguish null, empty and literal values in `StartsWith`, `EndsWith` and string `Contains`
+  failures. Escape line breaks, invisible characters and literal escape sequences.
 - Highlight string differences at index zero, distinguish invisible characters and keep surrogate
   pairs intact in the default string equality diagnostic. String values in collection and object
   comparisons also escape backslashes, controls, non-standard spaces and variation selectors.
