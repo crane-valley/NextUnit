@@ -6,6 +6,122 @@ namespace NextUnit.Core.Tests;
 public class AssertStringTests
 {
     [Test]
+    public void StringChecks_LimitBothValuesAndKeepTheEnds()
+    {
+        string longText = "start" + new string('a', 49_995) + "middle" + new string('z', 49_997) + "end";
+        var errors = new[]
+        {
+            Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(longText, "different")),
+            Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("different", longText)),
+            Assert.Throws<AssertionFailedException>(() => Assert.Contains("different", longText)),
+            Assert.Throws<AssertionFailedException>(() => Assert.Contains(longText, "different")),
+            Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(longText, longText)),
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal<string?>(longText, null)),
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { longText }, new[] { "different" })),
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal<object>(longText, new object()))
+        };
+
+        foreach (var error in errors)
+        {
+            Assert.True(error.Message.Length < 1_000);
+            Assert.Contains("\"start", error.Message);
+            Assert.Contains("end\"", error.Message);
+            Assert.Contains("99906 UTF-16 code units omitted", error.Message);
+            Assert.DoesNotContainSubstring("middle", error.Message);
+        }
+    }
+
+    [Test]
+    public void StringChecks_KeepUnicodeScalarsIntactAtBothCutPoints()
+    {
+        string longText = new string('a', 49) + "\U0001F69Ahidden\U0001F69A" + new string('b', 49);
+        var message = Assert.Throws<AssertionFailedException>(() => Assert.Contains("xyz", longText)).Message;
+        Assert.Contains("10 UTF-16 code units omitted", message);
+        Assert.DoesNotContainSubstring("hidden", message);
+        Assert.DoesNotContainSubstring(@"\uD", message);
+        Assert.False(message.Any(char.IsSurrogate));
+
+        var firstOmission = Assert.Throws<AssertionFailedException>(() => Assert.Contains("abc", new string('x', 101)));
+        Assert.Contains("1 UTF-16 code unit omitted", firstOmission.Message);
+        string limit = new string('x', 98) + "\U0001F69A";
+        Assert.EndsWith($"Actual: \"{limit}\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("different", limit)).Message);
+    }
+
+    [Test]
+    public void StringChecks_BoundEscapedPreviewsAndPreserveCustomMessages()
+    {
+        var text = new string('\u001B', 50_000) + new string('\u202E', 50_000);
+        var message = Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(text, text)).Message;
+        Assert.True(message.Length < 700);
+        Assert.Contains(@"\u001B", message);
+        Assert.Contains(@"\u202E", message);
+        Assert.DoesNotContainSubstring("\u001B", message);
+        Assert.DoesNotContainSubstring("\u202E", message);
+        var custom = new string('x', 200) + "\ncustom";
+        Assert.Equal(custom, Assert.Throws<AssertionFailedException>(() => Assert.Contains("abc", text, custom)).Message);
+    }
+
+    [Test]
+    public void StringChecks_DistinguishLongValuesWithMatchingPreviews()
+    {
+        var prefix = new string('a', 100);
+        var suffix = new string('z', 100);
+        var left = prefix + "first" + suffix;
+        var right = prefix + "other" + suffix;
+        var errors = new[]
+        {
+            Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(left, right)),
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { left }, new[] { right })),
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal(left, right, StringComparer.Ordinal))
+        };
+        foreach (var error in errors)
+        {
+            Assert.Contains("ordinal difference at index 100 (UTF-16)", error.Message);
+            Assert.DoesNotContainSubstring("other", error.Message);
+        }
+    }
+
+    [Test]
+    public void StringChecks_LocateDifferencesInUnequalLengthPreviews()
+    {
+        var run = new string('x', 60);
+        var expected = run + "A" + run;
+        var changed = run + "B" + run;
+        var longer = changed + "more";
+        Assert.Contains("ordinal difference at index 60 (UTF-16)",
+            Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(expected, longer)).Message);
+        Assert.Contains("actual index 64 (UTF-16)",
+            Assert.Throws<AssertionFailedException>(() => Assert.EndsWith(expected, "more" + changed)).Message);
+        Assert.Contains("actual ended at index 60",
+            Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(expected, run)).Message);
+        Assert.Contains("actual is shorter",
+            Assert.Throws<AssertionFailedException>(() => Assert.EndsWith(expected, run)).Message);
+        Assert.Contains("ordinal difference at index 60 (UTF-16)",
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { expected }, new[] { longer })).Message);
+        Assert.DoesNotContainSubstring("ordinal difference",
+            Assert.Throws<AssertionFailedException>(() => Assert.Contains(expected, longer)).Message);
+    }
+
+    [Test]
+    public void StringChecks_IdentifyCustomComparisonAndQuoteStringValuesOnce()
+    {
+        var run = new string('x', 120);
+        var left = "A" + run + "1" + run;
+        var right = "a" + run + "2" + run;
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(left, right, StringComparer.OrdinalIgnoreCase));
+        Assert.Contains("case-insensitive ordinal difference at index 121 (UTF-16)", error.Message);
+        var supplementary = Assert.Throws<AssertionFailedException>(() =>
+            Assert.Equal("\U00010400" + run + "1", "\U00010428" + run + "2", StringComparer.OrdinalIgnoreCase));
+        Assert.Contains("difference at index 122 (UTF-16)", supplementary.Message);
+        var custom = Assert.Throws<AssertionFailedException>(() => Assert.Equal(left, right, StringComparer.InvariantCultureIgnoreCase));
+        Assert.Contains("custom comparer may ignore", custom.Message);
+        Assert.Equal("Did not expect: \"\"", Assert.Throws<AssertionFailedException>(() => Assert.NotEqual("", "")).Message);
+        Assert.Equal("Subset contains element \"a\\nb\" not found in superset.",
+            Assert.Throws<AssertionFailedException>(() => Assert.Subset(new[] { "a\nb" }, Array.Empty<string>())).Message);
+    }
+
+    [Test]
     public void StartsWith_MatchingPrefix_DoesNotThrow()
     {
         Assert.StartsWith("Hello", "Hello world");

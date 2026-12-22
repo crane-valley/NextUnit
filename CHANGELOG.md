@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bound long quoted assertion values to a preview of both ends, including the omitted length.
+  Other assertions such as `NotEqual` now quote strings, escape control characters and show
+  empty strings as `""`. Top-level `Equal` fields retain their existing empty-string format.
+  Custom messages still pass through unchanged.
 - Reduce allocations when `Assert.Equal` compares primitive arrays and lists, including
   comparisons where only the last element differs.
 

@@ -336,8 +336,13 @@ public static partial class Assert
         {
             if (!supersetSet.Contains(item))
             {
-                throw new AssertionFailedException(
-                    message ?? $"Subset contains element '{DescribeValue(item)}' not found in superset.");
+                if (message is null)
+                {
+                    string value = DescribeValue(item);
+                    string display = item is string ? value : $"'{value}'";
+                    message = $"Subset contains element {display} not found in superset.";
+                }
+                throw new AssertionFailedException(message);
             }
         }
     }
