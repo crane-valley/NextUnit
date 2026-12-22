@@ -69,7 +69,7 @@ public sealed class Calc
 {
     [Test]
     public System.Threading.Tasks.Task Zed() => System.Threading.Tasks.Task.CompletedTask;
-    [Test, Arguments(2), Arguments(3)]
+    [Test, Arguments(2), Arguments(3), DisplayName("Same label")]
     public void Add(int value) => Assert.Equal(2, value);
     [Test]
     public void Add() { }
@@ -120,6 +120,25 @@ public sealed class Calc
     output = failed.stdout + failed.stderr
     if not all(detail in output for detail in ("Expected: 2", "Actual: 3", "Calc.cs:")):
         raise RuntimeError(f"Expected the failing assertion values and source location: {output}")
+    hints = [line.strip().removeprefix("Test UID: ") for line in output.splitlines()
+             if line.strip().startswith("Test UID: ")]
+    if hints != ["Smoke.Calc.Add[1]"] or any(
+        by_uid[f"Smoke.Calc.Add[{index}]"]["displayName"] != "Same label" for index in range(2)
+    ):
+        raise RuntimeError(f"Expected a unique selection hint despite duplicate display names: {output}")
+    rerun = subprocess.run(
+        ["dotnet", *run, "--filter-uid", hints[0], "--minimum-expected-tests", "1",
+         "--report-trx", "--report-trx-filename", "rerun.trx", "--results-directory", results],
+        cwd=directory, capture_output=True, text=True,
+    )
+    if rerun.returncode != 2:
+        raise RuntimeError(f"Could not rerun the failing row: {rerun.returncode} {rerun.stdout}")
+    rows = ET.parse(results / "rerun.trx").findall(".//{*}UnitTestResult")
+    if len(rows) != 1 or rows[0].get("outcome") != "Failed" or rows[0].get("testName") != "Same label":
+        raise RuntimeError("The failure hint must rerun only the failing row and preserve its display name.")
+    message = rows[0].findtext(".//{*}ErrorInfo/{*}Message", "")
+    if "Expected: 2" not in message or "Test UID:" in message:
+        raise RuntimeError(f"The TRX exception message must remain unchanged: {message}")
     report = ET.parse(results / "selection.trx")
     definitions = report.findall(".//{*}UnitTest")
     if len(definitions) != len(expected) or any(

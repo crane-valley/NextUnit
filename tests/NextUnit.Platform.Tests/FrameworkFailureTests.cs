@@ -222,7 +222,8 @@ public sealed class FrameworkFailureTests
         Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
         Assert.Equal(2, bus.TestNodeUpdates.Count);
         Assert.Single(bus.TestNodeUpdates[0].TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
-        Assert.Single(bus.TestNodeUpdates[1].TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+        var error = Assert.Single(bus.TestNodeUpdates[1].TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+        Assert.Equal("assembly failed", error.Explanation);
     }
 
     [Test]
@@ -259,6 +260,30 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public async Task ErrorExplanation_IncludesOnlyPrintableSelectionIdsAsync()
+    {
+        var nested = new InvalidOperationException("bad input", new FormatException("invalid date"));
+        var tests = new[]
+        {
+            Case("Printable[2]", () => throw nested),
+            Case("Control\nCharacter", () => throw new InvalidOperationException("bad ID")),
+            Case("Line\u2028Separator", () => throw new InvalidOperationException("bad ID"))
+        };
+        using var scope = new RegistryScope(new Registry { TestCases = tests });
+        using var framework = FilterEnvironmentConstraint.CreateFramework();
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+
+        var errors = bus.TestNodeUpdates.ToDictionary(update => update.TestNode.Uid.Value,
+            update => Assert.Single(update.TestNode.Properties.OfType<ErrorTestNodeStateProperty>()));
+        var error = errors["Printable[2]"];
+        Assert.Equal($"bad input{Environment.NewLine}Test UID: Printable[2]", error.Explanation);
+        Assert.Same(nested, error.Exception);
+        Assert.Equal("bad ID", errors["Control\nCharacter"].Explanation);
+        Assert.Equal("bad ID", errors["Line\u2028Separator"].Explanation);
+    }
+
+    [Test]
     public async Task AssertionFailure_PublishesExceptionOutputAndArtifactAsync()
     {
         var path = typeof(FrameworkFailureTests).Assembly.Location;
@@ -285,6 +310,8 @@ public sealed class FrameworkFailureTests
         var properties = Assert.Single(bus.TestNodeUpdates).TestNode.Properties;
         var failure = Assert.Single(properties.OfType<FailedTestNodeStateProperty>());
         Assert.True(failure.Exception is AssertionFailedException);
+        Assert.Equal($"{failure.Exception!.Message}{Environment.NewLine}Test UID: Failed", failure.Explanation);
+        Assert.False(failure.Exception.Message.Contains("Test UID", StringComparison.Ordinal));
         Assert.Contains(nameof(FrameworkFailureTests), failure.Exception!.StackTrace!);
         Assert.Contains("captured", Assert.Single(properties.OfType<StandardOutputProperty>()).StandardOutput);
         var artifact = Assert.Single(properties.OfType<FileArtifactProperty>());

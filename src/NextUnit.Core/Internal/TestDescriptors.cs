@@ -395,6 +395,7 @@ public sealed class TestCaseDescriptor
         DisplayNameFormatterType = other.DisplayNameFormatterType;
         Priority = other.Priority;
         DeferredDataSource = other.DeferredDataSource;
+        DeferredGroupUid = other.DeferredGroupUid;
     }
 
     /// <summary>
@@ -560,6 +561,9 @@ public sealed class TestCaseDescriptor
     /// before the dependency graph is built, so everything downstream sees ordinary test cases.
     /// </remarks>
     public TestDataDescriptor? DeferredDataSource { get; init; }
+
+    // Only the placeholder is selectable. An expanded row still needs its own result ID.
+    internal string? DeferredGroupUid { get; init; }
 
     /// <summary>
     /// Creates a copy of the current <see cref="TestCaseDescriptor"/> with updated skip-related properties.

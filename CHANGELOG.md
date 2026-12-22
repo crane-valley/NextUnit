@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Show the selectable UID in Microsoft.Testing.Platform console failures so rows with identical
+  display names can be rerun. Deferred data failures identify the whole group as the selection.
 - Include method signatures in Microsoft.Testing.Platform discovery for SDK projects.
   The JSON test list also includes project-relative source locations. TRX row names are preserved.
   Existing UIDs and the selection rules for data rows are unchanged.
