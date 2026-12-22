@@ -1,17 +1,21 @@
 """Exercise the release checks without publishing or contacting NuGet."""
 
+from base64 import b64encode
 from io import BytesIO
+import hashlib
 import json
 from pathlib import Path
 import runpy
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 
 scripts = Path(__file__).parent
 graph_digest = runpy.run_path(str(scripts / "release-restore.py"))["graph_digest"]
 verify = runpy.run_path(str(scripts / "verify-package-metadata.py"))["verify"]
+contract = runpy.run_path(str(scripts / "verify-package-contract.py"))
 
 
 class ReleaseTests(unittest.TestCase):
@@ -56,6 +60,119 @@ class ReleaseTests(unittest.TestCase):
                 check(spec.replace(original, original + "x"))
         with self.assertRaises(ValueError):
             check(spec, extra=True)
+
+
+class PackageContractTests(unittest.TestCase):
+    def test_archive_rejects_unexpected_payloads_dependencies_and_missing_files(self):
+        versions = contract["package_versions"]()
+        package = "NextUnit.Core"
+        contents = [
+            "[Content_Types].xml", "_rels/.rels", "README.md",
+            "package/services/metadata/core-properties/nuget.psmdcp",
+            "lib/net10.0/NextUnit.Core.dll", "lib/net10.0/NextUnit.Core.xml",
+        ]
+
+        def check(files, dependency=""):
+            spec = (
+                '<package xmlns="urn:test"><metadata><id>NextUnit.Core</id>'
+                f'<version>{versions[package]}</version>'
+                f'<dependencies><group>{dependency}</group></dependencies></metadata></package>'
+            )
+            data = BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                archive.writestr("NextUnit.Core.nuspec", spec)
+                for name in files:
+                    archive.writestr(name, b"fixture")
+            contract["verify_archive"](data, package, versions)
+
+        check(contents)
+        for extra in ("analyzers/dotnet/cs/Extra.dll", "buildTransitive/Extra.targets", "lib/net10.0/Extra.dll"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "unexpected"):
+                check(contents + [extra])
+        with self.assertRaisesRegex(ValueError, "missing"):
+            check(contents[:-2])
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            check(contents, '<dependency id="Extra" version="1.0.0"/>')
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            contract["match"]("files", contents, contents + [contents[0]])
+
+    def test_checks_target_framework_shared_frameworks_and_asset_flow(self):
+        versions = contract["package_versions"]()
+        package = "NextUnit.TestAdapter"
+        dependencies = "".join(
+            f'<dependency id="{name}" version="{versions[name]}" exclude="Build,Analyzers"/>'
+            for name in ("NextUnit.Core", "Microsoft.TestPlatform.ObjectModel")
+        )
+        fixture = (
+            f'<metadata><dependencies><group targetFramework="net10.0">{dependencies}</group>'
+            '</dependencies></metadata>'
+        )
+
+        def check(xml):
+            contract["verify_dependencies"](ET.fromstring(xml), package, versions)
+
+        check(fixture)
+        check(fixture.replace("Build,Analyzers", "Analyzers, Build"))
+        for name, source in (
+            ("target", fixture.replace("net10.0", "net9.0")),
+            ("include", fixture.replace('exclude="Build,Analyzers"', 'include="All"')),
+            ("exclude", fixture.replace("Build,Analyzers", "Build")),
+            ("unscoped", f"<metadata><dependencies>{dependencies}</dependencies></metadata>"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "dependencies"):
+                check(source)
+        with self.assertRaisesRegex(ValueError, "frameworkReference.*Microsoft.AspNetCore.App"):
+            check(fixture.replace("</metadata>",
+                                  '<frameworkReferences><group targetFramework="net10.0">'
+                                  '<frameworkReference name="Microsoft.AspNetCore.App"/>'
+                                  '</group></frameworkReferences></metadata>'))
+
+    def test_default_project_rejects_graph_drift_and_a_cached_copy_of_the_same_version(self):
+        versions = contract["package_versions"]()
+        verify_consumer = contract["verify_consumer"]
+        names = {
+            "NextUnit", "NextUnit.Core", "NextUnit.Platform",
+            "Microsoft.Testing.Platform", "Microsoft.Testing.Platform.MSBuild",
+            "Microsoft.Testing.Extensions.TrxReport", "Microsoft.Testing.Extensions.TrxReport.Abstractions",
+        }
+        libraries = {}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for name in names:
+                data = name.encode()
+                (directory / f"{name}.{versions[name]}.nupkg").write_bytes(data)
+                libraries[f"{name}/{versions[name]}"] = {
+                    "type": "package", "sha512": b64encode(hashlib.sha512(data).digest()).decode("ascii"),
+                }
+            assets = {
+                "project": {"frameworks": {"net10.0": {
+                    "dependencies": {"NextUnit": {}}, "frameworkReferences": {"Microsoft.NETCore.App": {}},
+                }}},
+                "libraries": libraries,
+                "targets": {"net10.0": {key: {} for key in libraries}},
+            }
+            verify_consumer(assets, versions, directory)
+            frameworks = assets["project"]["frameworks"]["net10.0"]["frameworkReferences"]
+            frameworks["Microsoft.AspNetCore.App"] = {}
+            with self.assertRaisesRegex(ValueError, "shared frameworks.*unexpected"):
+                verify_consumer(assets, versions, directory)
+            del frameworks["Microsoft.AspNetCore.App"]
+            libraries["Extra/1.0.0"] = {"type": "package"}
+            with self.assertRaisesRegex(ValueError, "restored libraries"):
+                verify_consumer(assets, versions, directory)
+            del libraries["Extra/1.0.0"]
+            target = assets["targets"]["net10.0"]
+            old = "Microsoft.Testing.Platform/" + versions["Microsoft.Testing.Platform"]
+            target["Microsoft.Testing.Platform/0.0.0"] = target.pop(old)
+            with self.assertRaisesRegex(ValueError, "target libraries"):
+                verify_consumer(assets, versions, directory)
+            target[old] = target.pop("Microsoft.Testing.Platform/0.0.0")
+            for name in ("NextUnit", "NextUnit.Core", "NextUnit.Platform"):
+                archive = directory / f"{name}.{versions[name]}.nupkg"
+                archive.write_bytes(b"same version, different contents")
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "local bytes"):
+                    verify_consumer(assets, versions, directory)
+                archive.write_bytes(name.encode())
 
 
 if __name__ == "__main__":

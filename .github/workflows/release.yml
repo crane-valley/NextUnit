@@ -177,6 +177,7 @@ jobs:
             "NextUnit.TestAdapter.$PACKAGE_VERSION.snupkg"
             "NextUnit.AspNetCore.$PACKAGE_VERSION.snupkg"
           )
+          python3 .github/scripts/verify-package-contract.py
           commit=$(git rev-parse HEAD)
           for expected_file in "${expected_files[@]}"; do
             path="./artifacts/packages/$expected_file"
@@ -367,6 +368,7 @@ jobs:
           EOF
           project="$TEMPLATE_OUTPUT_DIR/TemplateSmoke/TemplateSmoke.csproj"
           dotnet restore "$project"
+          python3 .github/scripts/verify-package-contract.py --assets "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/obj/project.assets.json"
           pwsh -NoProfile -File .github/scripts/check-dependency-vulnerabilities.ps1 -RestoredOnly -ExpiredEntryAction fail -Allowlist .github/vulnerability-allowlist.txt \
             -Root "$TEMPLATE_OUTPUT_DIR/TemplateSmoke" -Target TemplateSmoke.csproj
           dotnet build "$project" --configuration Release --no-restore
