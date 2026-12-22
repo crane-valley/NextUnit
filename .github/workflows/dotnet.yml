@@ -446,6 +446,21 @@ jobs:
           exit 1
         fi
 
+    - name: Verify the template warns about collection reference comparisons
+      shell: bash
+      run: |
+        directory="$TEMPLATE_OUTPUT_DIR/TemplateSmoke"
+        test -f "$directory/NextUnit.globalconfig"
+        cat > "$directory/Comparison.cs" <<'EOF'
+        namespace Smoke;
+        public class Comparison
+        {
+            public void Compare(int[] left, int[] right) => global::NextUnit.Assert.NotEqual(left, right);
+        }
+        EOF
+        dotnet build "$directory/TemplateSmoke.csproj" -c Release --no-restore | tee "$directory/diagnostics.log"
+        grep -F 'warning NU0025' "$directory/diagnostics.log"
+
     - name: Test central package management and namespace collisions
       shell: bash
       run: |

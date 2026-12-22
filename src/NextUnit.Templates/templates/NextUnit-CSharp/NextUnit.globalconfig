@@ -1,0 +1,5 @@
+is_global = true
+global_level = -1
+
+# Two distinct arrays can compare unequal even when every element matches.
+dotnet_diagnostic.NU0025.severity = warning

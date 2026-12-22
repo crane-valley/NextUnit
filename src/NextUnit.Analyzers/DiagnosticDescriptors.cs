@@ -9,6 +9,14 @@ internal static class DiagnosticDescriptors
 {
     private const string Category = "NextUnit";
 
+    public static readonly DiagnosticDescriptor CollectionNotEqual = new(
+        id: "NU0025",
+        title: "Check the intended comparison for a collection",
+        messageFormat: "Assert.{0} {1}",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor UnobservedAssertionTask = new(
         id: "NU0024",
         title: "Assertion delegate leaves an asynchronous operation unobserved",

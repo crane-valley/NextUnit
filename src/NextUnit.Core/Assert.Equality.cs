@@ -229,8 +229,12 @@ public static partial class Assert
     }
 
     /// <summary>
-    /// Verifies that two values are not equal.
+    /// Verifies inequality using the default comparer for <typeparamref name="T"/>.
     /// </summary>
+    /// <remarks>
+    /// Arrays and lists normally compare by reference here. To compare their elements in order,
+    /// use <see cref="NotSequenceEqual{T}"/>. To test reference identity, use <see cref="NotSame"/>.
+    /// </remarks>
     /// <typeparam name="T">The type of values to compare.</typeparam>
     /// <param name="notExpected">The value that should not match the actual value.</param>
     /// <param name="actual">The actual value.</param>
@@ -244,6 +248,31 @@ public static partial class Assert
         {
             throw new AssertionFailedException(
                 message ?? $"Did not expect: {DescribeValue(actual)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that two sequences differ in length or in at least one corresponding element.
+    /// </summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="notExpected">The sequence that should differ from the actual sequence.</param>
+    /// <param name="actual">The actual sequence.</param>
+    /// <param name="message">Optional failure message.</param>
+    /// <remarks>
+    /// Elements are compared in order with the default comparer for <typeparamref name="T"/>.
+    /// Nested arrays and lists use their own equality, which normally compares references.
+    /// Compare each inner sequence explicitly when its contents matter.
+    /// Two nulls or two references to the same sequence are equal without enumeration.
+    /// </remarks>
+    /// <exception cref="AssertionFailedException">Thrown when the sequences are equal.</exception>
+    public static void NotSequenceEqual<T>(IEnumerable<T>? notExpected, IEnumerable<T>? actual, string? message = null)
+    {
+        if (ReferenceEquals(notExpected, actual) ||
+            (notExpected is not null && actual is not null && notExpected.SequenceEqual(actual)))
+        {
+            throw new AssertionFailedException(message ?? (actual is null
+                ? "Expected different sequences, but both were null."
+                : "Expected different sequences, but the elements were equal in the same order."));
         }
     }
 

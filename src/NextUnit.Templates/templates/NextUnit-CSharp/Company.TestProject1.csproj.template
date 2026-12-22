@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Using Include="NextUnit" />
+    <GlobalAnalyzerConfigFiles Include="NextUnit.globalconfig" />
   </ItemGroup>
 
 </Project>
