@@ -25,13 +25,42 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
     /// <param name="context">The initialization context for the generator.</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var testMethods = context.SyntaxProvider
+        var declarations = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 NextUnitAttributeNames.Test,
                 predicate: static (node, _) => IsCandidate(node),
                 transform: static (ctx, _) => TransformTestMethod(ctx))
-            .Where(static test => test is not null)
-            .Select(static (test, _) => test!);
+            .Where(static test => test.HasValue)
+            .Select(static (test, _) => test!.Value);
+
+        // A line move should regenerate only the small declaration table. The registry and its
+        // delegates depend on the method descriptors, never on a source position.
+        var projectDirectory = context.AnalyzerConfigOptionsProvider.Select(static (provider, _) =>
+            provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out var path)
+                ? path
+                : string.Empty);
+        var metadataEnabled = context.CompilationProvider.Select(static (compilation, _) =>
+            compilation.GetTypeByMetadataName("NextUnit.Internal.TestMethodMetadata") is not null)
+            .Combine(projectDirectory)
+            .Select(static (options, _) => options.Left && !string.IsNullOrEmpty(options.Right));
+        var testMethods = declarations.Select(static (test, _) => test.Method).Collect()
+            .Combine(metadataEnabled);
+
+        var metadata = declarations.Select(static (test, _) => (test.Method.Id, test.Metadata)).Collect()
+            .Combine(projectDirectory)
+            .Combine(metadataEnabled)
+            .Select(static (input, _) => input.Right ? input.Left : default);
+        context.RegisterSourceOutput(metadata, static (spc, input) =>
+        {
+            var (methods, directory) = input;
+            if (!methods.IsDefaultOrEmpty)
+            {
+                // The ordinal must follow the same stable order as EmitRegistry, including overloads.
+                var ordered = methods.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => m.Metadata);
+                var source = MethodMetadataEmitter.Emit(ordered.ToImmutableArray(), directory);
+                spc.AddSource("GeneratedTestMetadata.g.cs", SourceText.From(source, Encoding.UTF8));
+            }
+        });
 
         var beforeMethods = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -57,15 +86,15 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         // Collect() compares the batched arrays element-wise, and the descriptors are value models,
         // so an edit that leaves the discovered tests unchanged leaves this input cached.
-        var combined = testMethods.Collect()
+        var combined = testMethods
             .Combine(beforeMethods.Collect())
             .Combine(afterMethods.Collect())
             .Combine(maxTestCasesPerMethod);
 
         context.RegisterSourceOutput(combined, static (spc, source) =>
         {
-            var (((tests, beforeLifecycle), afterLifecycle), maxTestCases) = source;
-            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases);
+            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), maxTestCases) = source;
+            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata);
         });
 
         var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
@@ -107,21 +136,27 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         return node is MethodDeclarationSyntax { AttributeLists.Count: > 0 };
     }
 
-    private static TestMethodDescriptor? TransformTestMethod(GeneratorAttributeSyntaxContext context)
+    private static (TestMethodDescriptor Method, MethodDeclaration Metadata)? TransformTestMethod(
+        GeneratorAttributeSyntaxContext context)
     {
         if (context.TargetSymbol is not IMethodSymbol methodSymbol)
         {
             return null;
         }
 
-        return TransformMethod(
+        var method = TransformMethod(
             methodSymbol,
             KnownReturnTypes.Create(context.SemanticModel.Compilation),
             KnownDataSourceTypes.Create(context.SemanticModel),
             context.SemanticModel);
+        var location = ((MethodDeclarationSyntax)context.TargetNode).Identifier.GetLocation().GetLineSpan();
+        return (method, new MethodDeclaration(
+            methodSymbol,
+            location.Path,
+            location.StartLinePosition.Line + 1));
     }
 
-    private static TestMethodDescriptor? TransformMethod(
+    private static TestMethodDescriptor TransformMethod(
         IMethodSymbol methodSymbol,
         KnownReturnTypes knownTypes,
         KnownDataSourceTypes knownDataSourceTypes,
@@ -255,7 +290,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         ImmutableArray<TestMethodDescriptor> tests,
         ImmutableArray<LifecycleMethodDescriptor> beforeLifecycle,
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
-        (int Cap, string? UnusableValue) maxTestCasesPerMethod)
+        (int Cap, string? UnusableValue) maxTestCasesPerMethod,
+        bool emitMetadata)
     {
         if (maxTestCasesPerMethod.UnusableValue is { } unusableValue)
         {
@@ -273,6 +309,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         // which is what lets the snapshot tests compare generated text byte for byte.
         var allTests = tests
             .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal)
+            .Select((method, index) => emitMetadata ? method.WithMetadataIndex(index) : method)
             .ToImmutableArray();
 
         // Runs against every discovered test, before the expansion filter drops any of them, so a

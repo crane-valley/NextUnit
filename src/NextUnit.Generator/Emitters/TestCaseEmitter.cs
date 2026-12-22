@@ -307,6 +307,10 @@ internal static class TestCaseEmitter
     {
         writer.WriteLine($"TestClass = typeof({test.FullyQualifiedTypeName}),");
         writer.WriteLine($"MethodName = {AttributeHelper.ToLiteral(test.MethodName)},");
+        if (test.MetadataIndex is { } index)
+        {
+            writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Method{index},");
+        }
         writer.WriteLine($"TestClassFactory = {BuildTestClassFactory(test, lifecycleMethods)},");
     }
 
