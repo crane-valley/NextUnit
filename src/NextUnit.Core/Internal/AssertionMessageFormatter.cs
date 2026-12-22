@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -324,6 +325,13 @@ internal static class AssertionMessageFormatter
 
     private static int AppendEscaped(StringBuilder sb, string text, int start, int end)
     {
+        var slice = text.AsSpan(start, end - start);
+        if (CanAppendDirectly(slice))
+        {
+            sb.Append(slice);
+            return end;
+        }
+
         int index = start;
         while (index < end)
         {
@@ -348,16 +356,23 @@ internal static class AssertionMessageFormatter
             '\r' => @"\r",
             '\n' => @"\n",
             '\t' => @"\t",
-            _ when NeedsUnicodeEscape(rune) => rune.IsBmp ? $"\\u{rune.Value:X4}" : $"\\U{rune.Value:X8}",
             _ => null
         };
-        if (escape is null)
+        if (escape is not null)
+        {
+            sb.Append(escape);
+        }
+        else if (!NeedsUnicodeEscape(rune))
         {
             sb.Append(text, index, rune.Utf16SequenceLength);
         }
+        else if (rune.IsBmp)
+        {
+            sb.Append($"\\u{rune.Value:X4}");
+        }
         else
         {
-            sb.Append(escape);
+            sb.Append($"\\U{rune.Value:X8}");
         }
         return index + rune.Utf16SequenceLength;
     }
@@ -382,17 +397,36 @@ internal static class AssertionMessageFormatter
 
     internal static string FormatStringCheck(StringCheck check, string expected, string? actual)
     {
-        var (failure, label, hint) = check switch
+        string heading = check switch
         {
-            StringCheck.Prefix => ("String does not start with expected value.", "Expected start",
-                OrdinalDifferenceHint(expected, actual)),
-            StringCheck.Suffix => ("String does not end with expected value.", "Expected end",
-                SuffixDifferenceHint(expected, actual)),
-            StringCheck.Substring => ("String does not contain expected substring.", "Expected substring",
-                expected.Length == actual?.Length ? OrdinalDifferenceHint(expected, actual) : string.Empty),
+            StringCheck.Prefix => "String does not start with expected value.\nExpected start: ",
+            StringCheck.Suffix => "String does not end with expected value.\nExpected end: ",
+            StringCheck.Substring => "String does not contain expected substring.\nExpected substring: ",
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
-        return $"{failure}\n{label}: {QuoteString(expected)}\nActual: {QuoteString(actual)}{hint}";
+        if (expected.Length <= MaxShortStringLength && actual is { Length: <= MaxShortStringLength }
+            && CanAppendDirectly(expected) && CanAppendDirectly(actual))
+        {
+            return $"{heading}\"{expected}\"\nActual: \"{actual}\"";
+        }
+
+        var sb = new StringBuilder(heading.Length + 24 +
+            Math.Min(expected.Length, MaxShortStringLength) + Math.Min(actual?.Length ?? 0, MaxShortStringLength));
+        sb.Append(heading);
+        AppendQuoted(sb, expected);
+        sb.Append("\nActual: ");
+        if (actual is null)
+        {
+            return sb.Append("<null>").ToString();
+        }
+        AppendQuoted(sb, actual);
+        string hint = check switch
+        {
+            StringCheck.Suffix => SuffixDifferenceHint(expected, actual),
+            StringCheck.Substring when expected.Length != actual.Length => string.Empty,
+            _ => OrdinalDifferenceHint(expected, actual)
+        };
+        return sb.Append(hint).ToString();
     }
 
     internal static string OrdinalDifferenceHint(object? expected, object? actual, object? comparer = null)
@@ -453,6 +487,30 @@ internal static class AssertionMessageFormatter
             : $" [suffix differs at actual index {actual.Length - matched - 1} (UTF-16)]";
     }
 
+    private static bool CanAppendDirectly(ReadOnlySpan<char> text)
+    {
+        if (text.ContainsAny('"', '\\'))
+        {
+            return false;
+        }
+        if (!text.ContainsAnyExceptInRange(' ', '~'))
+        {
+            return true;
+        }
+
+        // Preserve malformed UTF-16 for the escape path instead of silently replacing it.
+        while (!text.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(text, out var rune, out int consumed) != OperationStatus.Done ||
+                NeedsUnicodeEscape(rune))
+            {
+                return false;
+            }
+            text = text[consumed..];
+        }
+        return true;
+    }
+
     internal static string QuoteString(string? text)
     {
         if (text is null)
@@ -460,7 +518,18 @@ internal static class AssertionMessageFormatter
             return "<null>";
         }
 
+        if (text.Length <= MaxShortStringLength && CanAppendDirectly(text))
+        {
+            return $"\"{text}\"";
+        }
+
         var sb = new StringBuilder(Math.Min(text.Length, MaxShortStringLength) + 2);
+        AppendQuoted(sb, text);
+        return sb.ToString();
+    }
+
+    private static void AppendQuoted(StringBuilder sb, string text)
+    {
         sb.Append('"');
         if (text.Length <= MaxShortStringLength)
         {
@@ -485,7 +554,7 @@ internal static class AssertionMessageFormatter
             sb.Append($"\" ... ({omitted} UTF-16 code {unit} omitted) ... \"");
             AppendEscaped(sb, text, start, text.Length);
         }
-        return sb.Append('"').ToString();
+        sb.Append('"');
     }
 
     private static string FormatItem<T>(T? item)
