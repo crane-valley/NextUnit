@@ -236,8 +236,10 @@ public static partial class Assert
         // semantics of object.Equals, including NaN being equal to NaN.
         if (EqualityComparer<T>.Default.Equals(notExpected, actual))
         {
-            throw new AssertionFailedException(
-                message ?? $"Did not expect: {DescribeValue(actual)}");
+            const string prefix = "Did not expect: ";
+            throw new AssertionFailedException(message ?? (actual is string text
+                ? Internal.AssertionMessageFormatter.QuoteString(text, prefix)
+                : prefix + DescribeValue(actual)));
         }
     }
 

@@ -1,15 +1,19 @@
 using BenchmarkDotNet.Attributes;
+using NextUnit.Internal;
 
 namespace NextUnit.Benchmarks;
 
 [MemoryDiagnoser]
 public class StringAssertionBenchmarks
 {
-    private string _actual = null!;
+    private string? _actual;
 
     public enum Sample
     {
         Plain,
+        Missing,
+        AtLimit,
+        Controls,
         Escaped,
         Unicode,
         Long,
@@ -25,6 +29,9 @@ public class StringAssertionBenchmarks
         _actual = Input switch
         {
             Sample.Plain => "abcd",
+            Sample.Missing => null,
+            Sample.AtLimit => new string('x', 100),
+            Sample.Controls => "\u001B\t\u202E\0",
             Sample.Escaped => "a\\b\"c",
             Sample.Unicode => "注文\U0001F69A",
             Sample.Long => new string('x', 100_000),
@@ -32,6 +39,10 @@ public class StringAssertionBenchmarks
             _ => throw new ArgumentOutOfRangeException()
         };
     }
+
+    [Benchmark]
+    public string FormatMissingSubstring() =>
+        AssertionMessageFormatter.FormatStringCheck(AssertionMessageFormatter.StringCheck.Substring, "xyz", _actual);
 
     [Benchmark]
     public string MissingSubstring()

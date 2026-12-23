@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -305,7 +306,7 @@ internal static class AssertionMessageFormatter
         }
 
         sb.Append('[');
-        int next = AppendCharacter(sb, text, focus);
+        int next = AppendEscaped(sb, text, focus, focus + 1);
         sb.Append(']');
         int written = AppendEscaped(sb, text, next, end);
         if (written < text.Length)
@@ -332,23 +333,26 @@ internal static class AssertionMessageFormatter
             return end;
         }
 
+        Span<char> buffer = stackalloc char[10];
         int index = start;
         while (index < end)
         {
-            index = AppendCharacter(sb, text, index);
+            int written = WriteCharacter(text, ref index, buffer);
+            sb.Append(buffer[..written]);
         }
         return index;
     }
 
-    private static int AppendCharacter(StringBuilder sb, string text, int index)
+    private static int WriteCharacter(string text, ref int index, Span<char> destination)
     {
-        if (!Rune.TryGetRuneAt(text, index, out var rune))
+        char c = text[index++];
+        if (IsPlainAscii(c))
         {
-            sb.Append($"\\u{(int)text[index]:X4}");
-            return index + 1;
+            destination[0] = c;
+            return 1;
         }
 
-        string? escape = rune.Value switch
+        string? escape = c switch
         {
             '\\' => @"\\",
             '"' => "\\\"",
@@ -360,29 +364,44 @@ internal static class AssertionMessageFormatter
         };
         if (escape is not null)
         {
-            sb.Append(escape);
+            escape.CopyTo(destination);
+            return escape.Length;
         }
-        else if (!NeedsUnicodeEscape(rune))
+
+        int value = c;
+        if (Rune.TryGetRuneAt(text, index - 1, out var rune))
         {
-            sb.Append(text, index, rune.Utf16SequenceLength);
+            index += rune.Utf16SequenceLength - 1;
+            if (!NeedsUnicodeEscape(rune))
+            {
+                return rune.EncodeToUtf16(destination);
+            }
+            value = rune.Value;
         }
-        else if (rune.IsBmp)
+
+        const string hex = "0123456789ABCDEF";
+        int length = value > char.MaxValue ? 10 : 6;
+        destination[0] = '\\';
+        destination[1] = length == 10 ? 'U' : 'u';
+        for (int offset = length - 1; offset >= 2; offset--)
         {
-            sb.Append($"\\u{rune.Value:X4}");
+            destination[offset] = hex[value & 15];
+            value >>= 4;
         }
-        else
-        {
-            sb.Append($"\\U{rune.Value:X8}");
-        }
-        return index + rune.Utf16SequenceLength;
+        return length;
     }
 
     private static bool NeedsUnicodeEscape(Rune rune)
     {
         // Collection items have no separate code point label. Blank fillers and variation
         // selectors can hide differences even though they are neither controls nor whitespace.
-        return Rune.IsControl(rune) || (rune.Value != ' ' && Rune.IsWhiteSpace(rune))
-            || Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format
+        if (rune.IsAscii)
+        {
+            return Rune.IsControl(rune);
+        }
+
+        return Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
             || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or 0x2800 or 0x3164 or 0xFFA0
                 or 0xFFFE or 0xFFFF or >= 0x180B and <= 0x180F or >= 0xFE00 and <= 0xFE0F
                 or >= 0xE0100 and <= 0xE01EF;
@@ -404,17 +423,16 @@ internal static class AssertionMessageFormatter
             StringCheck.Substring => "String does not contain expected substring.\nExpected substring: ",
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
-        if (expected.Length <= MaxShortStringLength && (actual is null || actual.Length <= MaxShortStringLength)
-            && CanAppendDirectly(expected))
+        if (expected.Length <= MaxShortStringLength && (actual is null || actual.Length <= MaxShortStringLength))
         {
-            if (actual is null)
+            if (!CanAppendDirectly(expected) || (actual is not null && !CanAppendDirectly(actual)))
             {
-                return $"{heading}\"{expected}\"\nActual: <null>";
+                return FormatEscapedCheck(heading, expected, actual);
             }
-            if (CanAppendDirectly(actual))
-            {
-                return $"{heading}\"{expected}\"\nActual: \"{actual}\"";
-            }
+
+            return actual is null
+                ? $"{heading}\"{expected}\"\nActual: <null>"
+                : FormatPrintableCheck(heading, expected, actual);
         }
 
         var sb = new StringBuilder(heading.Length + 24 +
@@ -434,6 +452,52 @@ internal static class AssertionMessageFormatter
             _ => OrdinalDifferenceHint(expected, actual)
         };
         return sb.Append(hint).ToString();
+    }
+
+    private static string FormatPrintableCheck(string heading, string expected, string actual)
+    {
+        const string separator = "\"\nActual: \"";
+        int length = heading.Length + expected.Length + actual.Length + separator.Length + 2;
+        return string.Create(length, (heading, expected, actual), static (span, state) =>
+        {
+            state.heading.CopyTo(span);
+            span = span[state.heading.Length..];
+            span[0] = '"';
+            state.expected.CopyTo(span[1..]);
+            span = span[(1 + state.expected.Length)..];
+            separator.CopyTo(span);
+            state.actual.CopyTo(span[separator.Length..]);
+            span[^1] = '"';
+        });
+    }
+
+    private static string FormatEscapedCheck(string heading, string expected, string? actual)
+    {
+        Span<char> left = stackalloc char[QuotedCapacity(expected)];
+        var quotedExpected = QuoteShort(expected, left);
+        if (actual is null)
+        {
+            return string.Concat(heading, quotedExpected, "\nActual: <null>");
+        }
+
+        Span<char> right = stackalloc char[QuotedCapacity(actual)];
+        return string.Concat(heading, quotedExpected, "\nActual: ", QuoteShort(actual, right));
+    }
+
+    // A BMP escape uses six characters. A supplementary escape uses ten for two code units.
+    private static int QuotedCapacity(string text) => text.Length * 6 + 2;
+
+    private static ReadOnlySpan<char> QuoteShort(string text, Span<char> destination)
+    {
+        int written = 0;
+        destination[written++] = '"';
+        int index = 0;
+        while (index < text.Length)
+        {
+            written += WriteCharacter(text, ref index, destination[written..]);
+        }
+        destination[written++] = '"';
+        return destination[..written];
     }
 
     internal static string OrdinalDifferenceHint(object? expected, object? actual, object? comparer = null)
@@ -494,20 +558,29 @@ internal static class AssertionMessageFormatter
             : $" [suffix differs at actual index {actual.Length - matched - 1} (UTF-16)]";
     }
 
+    private static bool IsPlainAscii(char c) => c is >= ' ' and <= '~' and not ('"' or '\\');
+
     private static bool CanAppendDirectly(ReadOnlySpan<char> text)
     {
-        if (text.ContainsAny('"', '\\'))
+        // For short inputs a single pass can check both the range and the delimiters.
+        if (text.Length >= 8 && !text.ContainsAnyExceptInRange(' ', '~'))
         {
-            return false;
-        }
-        if (!text.ContainsAnyExceptInRange(' ', '~'))
-        {
-            return true;
+            return !text.ContainsAny('"', '\\');
         }
 
         // Preserve malformed UTF-16 for the escape path instead of silently replacing it.
         while (!text.IsEmpty)
         {
+            if (char.IsAscii(text[0]))
+            {
+                if (!IsPlainAscii(text[0]))
+                {
+                    return false;
+                }
+                text = text[1..];
+                continue;
+            }
+
             if (Rune.DecodeFromUtf16(text, out var rune, out int consumed) != OperationStatus.Done ||
                 NeedsUnicodeEscape(rune))
             {
@@ -518,19 +591,26 @@ internal static class AssertionMessageFormatter
         return true;
     }
 
-    internal static string QuoteString(string? text)
+    internal static string QuoteString(string? text, string prefix = "")
     {
         if (text is null)
         {
-            return "<null>";
+            return prefix + "<null>";
         }
 
-        if (text.Length <= MaxShortStringLength && CanAppendDirectly(text))
+        if (text.Length <= MaxShortStringLength)
         {
-            return $"\"{text}\"";
+            if (CanAppendDirectly(text))
+            {
+                return $"{prefix}\"{text}\"";
+            }
+
+            Span<char> buffer = stackalloc char[QuotedCapacity(text)];
+            return string.Concat(prefix, QuoteShort(text, buffer));
         }
 
-        var sb = new StringBuilder(Math.Min(text.Length, MaxShortStringLength) + 2);
+        var sb = new StringBuilder(prefix.Length + MaxShortStringLength + 2);
+        sb.Append(prefix);
         AppendQuoted(sb, text);
         return sb.ToString();
     }
