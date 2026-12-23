@@ -122,6 +122,46 @@ public class AssertStringTests
     }
 
     [Test]
+    public void StringChecks_FormatWholeFieldsAtTheShortStringLimit()
+    {
+        string expected = new string('x', 98) + "\U0001F69A";
+        string actual = new string('y', 98) + "\U0001F600";
+        var plain = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith(expected, actual));
+        Assert.Equal($"String does not start with expected value.\nExpected start: \"{expected}\"\nActual: \"{actual}\"", plain.Message);
+
+        const string needle = "\"\t\\\r\n\0";
+        const string text = "a\uD800b\uDC00\U000E0100";
+        var mixed = Assert.Throws<AssertionFailedException>(() => Assert.Contains(needle, text));
+        Assert.Equal("String does not contain expected substring.\nExpected substring: \"\\\"\\t\\\\\\r\\n\\0\"\nActual: \"a\\uD800b\\uDC00\\U000E0100\"", mixed.Message);
+        var absent = Assert.Throws<AssertionFailedException>(() => Assert.EndsWith(needle, null));
+        Assert.Equal("String does not end with expected value.\nExpected end: \"\\\"\\t\\\\\\r\\n\\0\"\nActual: <null>", absent.Message);
+    }
+
+    [Test]
+    public void StringChecks_BoundAllocationsWhenEveryCodeUnitNeedsEscaping()
+    {
+        string expected = new('\u202E', 100);
+        string actual = new('\u001B', 100);
+        string escapedExpected = string.Concat(Enumerable.Repeat(@"\u202E", 100));
+        string escapedActual = string.Concat(Enumerable.Repeat(@"\u001B", 100));
+        Action fail = () => Assert.EndsWith(expected, actual);
+        var error = Assert.Throws<AssertionFailedException>(fail);
+        Assert.Equal($"String does not end with expected value.\nExpected end: \"{escapedExpected}\"\nActual: \"{escapedActual}\"", error.Message);
+        Assert.Equal($"Did not expect: \"{escapedActual}\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(actual, actual)).Message);
+
+        const int runs = 8;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < runs; i++)
+        {
+            Assert.Throws<AssertionFailedException>(fail);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        // Allow room for the exception and its stack, but less than a second copy of each message.
+        Assert.True(allocated < 2L * runs * error.Message.Length * sizeof(char), $"Allocated {allocated} bytes.");
+    }
+
+    [Test]
     public void StringChecks_ShortMessagesKeepTheirExactFieldsAndNamedEscapes()
     {
         var prefix = Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("abc", "abd"));

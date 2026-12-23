@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Avoid temporary formatting buffers for short strings that need no escaping.
+- Reduce the time to format short string assertion failures. Escaped fields in short
+  string checks no longer require a temporary string builder.
 - Bound long quoted assertion values to a preview of both ends, including the omitted length.
   Other assertions such as `NotEqual` now quote strings, escape control characters and show
   empty strings as `""`. Top-level `Equal` fields retain their existing empty-string format.
