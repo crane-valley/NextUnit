@@ -22,8 +22,10 @@ internal static class RegistryEmitter
         IReadOnlyList<EmittableTestMethod> tests,
         ImmutableArray<LifecycleMethodDescriptor> beforeLifecycle,
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
-        int maxTestCasesPerMethod)
+        int maxTestCasesPerMethod,
+        bool generateIndex)
     {
+        var index = generateIndex ? new TestIndexBuilder() : null;
         var lifecycleMethods = beforeLifecycle.Concat(afterLifecycle).ToList();
         var lifecycleByType = lifecycleMethods
             .GroupBy(l => l.FullyQualifiedTypeName)
@@ -38,14 +40,15 @@ internal static class RegistryEmitter
 
         EmitDescriptorArrayProperty(writer, "TestCases", "global::NextUnit.Internal.TestCaseDescriptor", () =>
         {
-            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType);
-            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType);
+            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index);
+            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index);
         });
 
         EmitDescriptorArrayProperty(writer, "TestDataDescriptors", "global::NextUnit.Internal.TestDataDescriptor", () =>
         {
             foreach (var test in partition.TestDataTests)
             {
+                index?.Add('D', test, test.Id);
                 var methods = LifecycleMethodsFor(lifecycleByType, test);
                 foreach (var dataSource in test.TestDataSources)
                 {
@@ -58,6 +61,7 @@ internal static class RegistryEmitter
         {
             foreach (var test in partition.ClassDataSourceTests)
             {
+                index?.Add('C', test, test.Id);
                 TestCaseEmitter.EmitClassDataSourceDescriptor(
                     writer, test, LifecycleMethodsFor(lifecycleByType, test), test.ClassDataSources);
             }
@@ -67,6 +71,7 @@ internal static class RegistryEmitter
         {
             foreach (var test in partition.CombinedDataSourceTests)
             {
+                index?.Add('P', test, test.Id);
                 TestCaseEmitter.EmitCombinedDataSourceDescriptor(
                     writer, test, LifecycleMethodsFor(lifecycleByType, test));
             }
@@ -77,6 +82,12 @@ internal static class RegistryEmitter
         EmitGlobalLifecycleProperty(writer, "GlobalBeforeSessionMethods", globalLifecycle.BeforeSession);
         EmitGlobalLifecycleProperty(writer, "GlobalAfterSessionMethods", globalLifecycle.AfterSession);
         EmitMaxTestCasesPerMethod(writer, maxTestCasesPerMethod);
+
+        if (index is not null)
+        {
+            writer.WriteLine(index.GetDeclaration());
+            writer.WriteLine();
+        }
 
         EmitDynamicDependencies(writer, partition);
         EmitModuleInitializer(writer);
@@ -136,14 +147,15 @@ internal static class RegistryEmitter
     private static void EmitRegularTestCases(
         CodeWriter writer,
         List<TestMethodDescriptor> tests,
-        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType)
+        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
+        TestIndexBuilder? index)
     {
         foreach (var test in tests)
         {
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
             if (test.ArgumentSets.IsDefaultOrEmpty)
             {
-                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, test.Id, test.DisplayName, null);
+                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, test.Id, test.DisplayName, null);
                 continue;
             }
 
@@ -151,7 +163,7 @@ internal static class RegistryEmitter
             {
                 var arguments = test.ArgumentSets[i];
                 var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, arguments);
-                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
+                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
             }
         }
     }
@@ -167,7 +179,8 @@ internal static class RegistryEmitter
     private static void EmitMatrixTestCases(
         CodeWriter writer,
         List<EmittableTestMethod> tests,
-        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType)
+        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
+        TestIndexBuilder? index)
     {
         foreach (var emittable in tests)
         {
@@ -178,7 +191,7 @@ internal static class RegistryEmitter
             {
                 var name = DisplayNameFormatter.BuildMatrixDisplayName(
                     test.MethodName, test.CustomDisplayName, test.MatrixParameters, combinations[i]);
-                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
+                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
             }
         }
     }

@@ -71,4 +71,6 @@
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
+  <Import Project="../NextUnit.TestIndex.targets" />
+
 </Project>

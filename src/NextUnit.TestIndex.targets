@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);CollectTestIndexTool</TargetsForTfmSpecificContentInPackage>
+    <_NextUnitIndexTool>$(MSBuildThisFileDirectory)../tools/NextUnit.TestIndex/NextUnit.TestIndex.csproj</_NextUnitIndexTool>
+  </PropertyGroup>
+
+  <!-- Build the single-target tool under the same global properties as its solution entry.
+       A second project instance would race it for the same output files. -->
+  <ItemGroup>
+    <ProjectReference Include="$(_NextUnitIndexTool)" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
+  </ItemGroup>
+
+  <Target Name="CollectTestIndexTool">
+    <MSBuild Projects="$(_NextUnitIndexTool)" Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_NextUnitIndexAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_NextUnitIndexAssembly)" PackagePath="tools/net10.0" />
+      <TfmSpecificPackageFile Include="@(_NextUnitIndexAssembly->'%(RootDir)%(Directory)%(Filename).deps.json')" PackagePath="tools/net10.0" />
+      <TfmSpecificPackageFile Include="@(_NextUnitIndexAssembly->'%(RootDir)%(Directory)%(Filename).runtimeconfig.json')" PackagePath="tools/net10.0" />
+    </ItemGroup>
+  </Target>
+</Project>

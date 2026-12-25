@@ -18,6 +18,10 @@ internal static class GeneratorOptions
     /// </summary>
     public const string MaxTestCasesPerMethodKey = "build_property.NextUnitMaxTestCasesPerMethod";
 
+    public static bool GenerateTestIndex(AnalyzerConfigOptions options)
+        => options.TryGetValue("build_property.NextUnitGenerateTestIndex", out var raw)
+            && bool.TryParse(raw, out var value) && value;
+
     /// <summary>
     /// Reads the configured cap on emitted test cases per test method.
     /// </summary>

@@ -141,6 +141,9 @@ For a smaller [standalone test executable](docs/GETTING_STARTED.md#optional-stan
 reference `NextUnit.Platform` and `NextUnit.Generator` directly. Run it with `dotnet run` or select
 the Microsoft.Testing.Platform runner for `dotnet test`. This setup omits the analyzers and TRX reporter.
 
+On the development branch, the [optional test index](docs/TEST_INDEX.md) lets a developer or an AI
+check static test UIDs from a trusted build without starting the test application.
+
 ## Assertions
 
 | Category | Methods |

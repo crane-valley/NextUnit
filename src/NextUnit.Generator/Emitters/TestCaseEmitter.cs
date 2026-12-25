@@ -18,12 +18,15 @@ internal static class TestCaseEmitter
 {
     public static void EmitStaticCases(
         CodeWriter writer,
+        TestIndexBuilder? index,
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods,
         string baseId,
         string baseDisplayName,
         EquatableArray<ConstantValue>? arguments)
     {
+        index?.Add('S', test, baseId);
+
         // [Arguments()] has a real, empty row. Only a plain test has null arguments.
         var invocation = arguments.HasValue
             ? CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,

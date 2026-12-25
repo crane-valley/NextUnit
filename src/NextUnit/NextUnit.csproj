@@ -56,4 +56,6 @@
     </ItemGroup>
   </Target>
 
+  <Import Project="../NextUnit.TestIndex.targets" />
+
 </Project>
