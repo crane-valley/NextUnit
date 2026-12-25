@@ -67,6 +67,7 @@ public class GeneratorIntegrationTests
             public class TestClass
             {
                 [Test] public void Plain() { }
+                [Test, Arguments()] public void Empty() { }
                 [Test, Repeat(1)] public void Once() { }
                 [Test, Arguments(3), Arguments(5), Repeat(2), DisplayName("item {0}")]
                 public void Inline(int x) { }
@@ -74,7 +75,7 @@ public class GeneratorIntegrationTests
 
                 public static string[] ReadRows(CancellationToken token) =>
                     NextUnit.Generated.GeneratedTestRegistry.TestCases
-                        .Select(t => $"{t.Id.Value}|{t.DisplayName}|{t.RepeatIndex}|{t.Arguments?[0]}")
+                        .Select(t => $"{t.Id.Value}|{t.DisplayName}|{t.RepeatIndex}|{(t.Arguments is { Length: 0 } ? "empty" : t.Arguments?[0])}")
                         .ToArray();
             }
             """;
@@ -88,6 +89,7 @@ public class GeneratorIntegrationTests
         Xunit.Assert.Equal(
             new[]
             {
+                "TestProject.TestClass.Empty[0]|Empty()||empty",
                 "TestProject.TestClass.Inline[0]#0|item 3 (Repeat #1)|0|3",
                 "TestProject.TestClass.Inline[0]#1|item 3 (Repeat #2)|1|3",
                 "TestProject.TestClass.Inline[1]#0|item 5 (Repeat #1)|0|5",

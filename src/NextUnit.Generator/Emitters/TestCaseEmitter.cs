@@ -24,6 +24,7 @@ internal static class TestCaseEmitter
         string baseDisplayName,
         EquatableArray<ConstantValue>? arguments)
     {
+        // [Arguments()] has a real, empty row. Only a plain test has null arguments.
         var invocation = arguments.HasValue
             ? CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
                 test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)
