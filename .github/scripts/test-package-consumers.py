@@ -62,6 +62,51 @@ def build(directory, failure=None):
     dotnet(directory, "build", "--no-restore", failure=failure)
 
 
+def check_index(root, name, *packages):
+    source = """using NextUnit;
+using System.IO;
+using System.Runtime.CompilerServices;
+public class Calc
+{
+    [ModuleInitializer] public static void Start() => File.AppendAllText("initialized.txt", "1");
+    [Test, Repeat(2), Arguments("private value")] public void Add(string value) { }
+}
+"""
+    directory = project(root, name, *packages, source=source,
+                        props="<NextUnitGenerateTestIndex>true</NextUnitGenerateTestIndex>")
+    build(directory)
+    assets = json.loads((directory / "obj/project.assets.json").read_text())
+    package = packages[-1]
+    folder = Path(assets["project"]["restore"]["packagesPath"]) / assets["libraries"][f"{package}/{VERSION}"]["path"]
+    props = json.loads(dotnet(directory, "msbuild", "-getProperty:NextUnitTestIndexTool,TargetPath"))["Properties"]
+    tool = Path(props["NextUnitTestIndexTool"])
+    if tool.resolve() != (folder / "tools/net10.0/NextUnit.TestIndex.dll").resolve():
+        raise RuntimeError("NextUnitTestIndexTool must point to the DLL from the restored package.")
+    assembly = Path(props["TargetPath"])
+    if list(assembly.parent.glob("NextUnit.TestIndex.*")):
+        raise RuntimeError("Index tooling leaked into the application output.")
+    index = directory / "tests.json"
+    dotnet(directory, tool, "export", assembly, index)
+    listing = json.loads(dotnet(directory, tool, "list", assembly, index))
+    hit = json.loads(dotnet(directory, tool, "find", assembly, index, "Calc.Add[0]#1"))
+    miss = json.loads(dotnet(directory, tool, "find", assembly, index, "Calc.Add[0]#2"))
+    if (listing["known"] != 2 or listing["dynamic"] != 0 or len(listing["entries"]) != 1
+            or hit["resolution"] != "known" or miss["resolution"] != "absent"
+            or "private value" in index.read_text()):
+        raise RuntimeError(f"Incorrect static index in {package}")
+    dotnet(directory, tool, "export", assembly, index, failure="create a new index file")
+    if json.loads(dotnet(directory, tool, "list", assembly, index)) != listing:
+        raise RuntimeError("A failed re-export changed the existing index.")
+    dotnet(directory, tool, "list", tool, index, failure="digest mismatch")
+    marker = directory / "initialized.txt"
+    if marker.exists():
+        raise RuntimeError("The index tool ran a test assembly initializer.")
+    if package == "NextUnit":
+        tests = json.loads(dotnet(directory, assembly, "--list-tests", "json", "--progress", "off", "--no-ansi"))["tests"]
+        if not marker.is_file() or [t["uid"] for t in tests] != ["Calc.Add[0]#0", "Calc.Add[0]#1"]:
+            raise RuntimeError("Runtime discovery did not confirm the sentinel and indexed UIDs.")
+
+
 def check_discovery(root):
     source = """using NextUnit;
 namespace Smoke;
@@ -242,6 +287,8 @@ public class Calc
 def check(root):
     check_executable(root)
     check_discovery(root)
+    check_index(root, "Indexed", "NextUnit")
+    check_index(root, "StandaloneIndex", "NextUnit.Core", "NextUnit.Generator")
     check_assertions(root)
 
     baseline = project(root, "Baseline", "NextUnit")

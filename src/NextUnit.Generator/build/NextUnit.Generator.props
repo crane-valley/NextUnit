@@ -1,7 +1,12 @@
 <Project>
+  <PropertyGroup>
+    <NextUnitTestIndexTool>$(MSBuildThisFileDirectory)../tools/net10.0/NextUnit.TestIndex.dll</NextUnitTestIndexTool>
+  </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Remove="NextUnitMaxTestCasesPerMethod" />
     <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
+    <CompilerVisibleProperty Remove="NextUnitGenerateTestIndex" />
+    <CompilerVisibleProperty Include="NextUnitGenerateTestIndex" />
   </ItemGroup>
 
   <!-- Hook only the SDK's missing-IsTestProject path. A bridge can replace VSTest with its

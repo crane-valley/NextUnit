@@ -81,20 +81,22 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         // Projected to a value model before it enters the pipeline: the options provider itself is a
         // new instance on every compilation, so combining it directly would invalidate the source
         // output on every keystroke, while the resolved value compares equal and keeps it cached.
-        var maxTestCasesPerMethod = context.AnalyzerConfigOptionsProvider
-            .Select(static (provider, _) => GeneratorOptions.ReadMaxTestCasesPerMethod(provider.GlobalOptions));
+        var registryOptions = context.AnalyzerConfigOptionsProvider
+            .Select(static (provider, _) => (
+                GeneratorOptions.ReadMaxTestCasesPerMethod(provider.GlobalOptions),
+                GeneratorOptions.GenerateTestIndex(provider.GlobalOptions)));
 
         // Collect() compares the batched arrays element-wise, and the descriptors are value models,
         // so an edit that leaves the discovered tests unchanged leaves this input cached.
         var combined = testMethods
             .Combine(beforeMethods.Collect())
             .Combine(afterMethods.Collect())
-            .Combine(maxTestCasesPerMethod);
+            .Combine(registryOptions);
 
         context.RegisterSourceOutput(combined, static (spc, source) =>
         {
-            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), maxTestCases) = source;
-            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata);
+            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), (maxTestCases, generateIndex)) = source;
+            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, generateIndex);
         });
 
         var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
@@ -291,7 +293,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         ImmutableArray<LifecycleMethodDescriptor> beforeLifecycle,
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         (int Cap, string? UnusableValue) maxTestCasesPerMethod,
-        bool emitMetadata)
+        bool emitMetadata,
+        bool generateIndex)
     {
         if (maxTestCasesPerMethod.UnusableValue is { } unusableValue)
         {
@@ -325,7 +328,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         // The cap the registry carries is the one this compilation actually enforced, so a build that
         // reported NEXTUNIT014 emits the default it fell back to rather than the value it refused.
         var source = RegistryEmitter.Emit(
-            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap);
+            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, generateIndex);
         context.AddSource("GeneratedTestRegistry.g.cs", SourceText.From(source, Encoding.UTF8));
     }
 

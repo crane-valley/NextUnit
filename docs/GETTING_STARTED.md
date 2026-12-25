@@ -476,6 +476,10 @@ Run `dotnet test` from the solution directory. To check the new project alone, r
 
 ### Discover tests and rerun a single case
 
+For repeated UID lookups on the development branch, a trusted build can export an
+[optional static index](TEST_INDEX.md). It works without starting the test app and marks
+runtime data sources as unresolved. The regular JSON listing below includes the runtime rows.
+
 On the development branch, a console failure includes a `Test UID` when its test can be
 selected individually. This works even if multiple rows share a display name. For example,
 if a failure shows `Test UID: Shop.Tests.CheckoutTests.Discount[1]`, run the following

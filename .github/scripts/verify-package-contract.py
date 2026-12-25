@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ROOT / "artifacts/packages"
 TEMPLATE = "NextUnit.Templates"
 GENERATOR = "analyzers/dotnet/cs/NextUnit.Generator.dll"
+INDEX_TOOL = [f"tools/net10.0/NextUnit.TestIndex.{ext}" for ext in ("dll", "deps.json", "runtimeconfig.json")]
 PLATFORM = "Microsoft.Testing.Platform"
 TRX = "Microsoft.Testing.Extensions.TrxReport"
 
@@ -52,11 +53,11 @@ def package_versions():
 def payload(package):
     if package == "NextUnit":
         return [
-            GENERATOR, "analyzers/dotnet/cs/NextUnit.Analyzers.dll",
+            GENERATOR, *INDEX_TOOL, "analyzers/dotnet/cs/NextUnit.Analyzers.dll",
             "build/NextUnit.props", "buildMultiTargeting/NextUnit.props", "buildTransitive/NextUnit.targets",
         ]
     if package == "NextUnit.Generator":
-        return [GENERATOR, "build/NextUnit.Generator.props"]
+        return [GENERATOR, *INDEX_TOOL, "build/NextUnit.Generator.props"]
     if package == TEMPLATE:
         return ["content/templates/NextUnit-CSharp/" + filename for filename in (
             "Company.TestProject1.csproj.template", "UnitTest1.cs", "NextUnit.globalconfig",
