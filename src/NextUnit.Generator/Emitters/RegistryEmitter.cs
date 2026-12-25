@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using NextUnit.Generator.Builders;
+using NextUnit.Generator.Formatters;
 using NextUnit.Generator.Helpers;
 using NextUnit.Generator.Models;
 
@@ -140,30 +141,17 @@ internal static class RegistryEmitter
         foreach (var test in tests)
         {
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
-            var repeatCount = test.RepeatCount ?? 1;
-            var hasRepeatAttribute = test.RepeatCount.HasValue;
-
             if (test.ArgumentSets.IsDefaultOrEmpty)
             {
-                // No arguments - emit repeatCount test cases
-                for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
-                {
-                    // Emit repeat index if [Repeat] attribute is present (even for Repeat(1))
-                    var repeatIndexToEmit = hasRepeatAttribute ? repeatIndex : (int?)null;
-                    TestCaseEmitter.EmitTestCase(writer, test, lifecycleMethods, null, -1, repeatIndexToEmit);
-                }
-
+                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, test.Id, test.DisplayName, null);
                 continue;
             }
 
-            // With arguments - emit argumentSets.Length * repeatCount test cases
-            for (var argIndex = 0; argIndex < test.ArgumentSets.Length; argIndex++)
+            for (var i = 0; i < test.ArgumentSets.Length; i++)
             {
-                for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
-                {
-                    var repeatIndexToEmit = hasRepeatAttribute ? repeatIndex : (int?)null;
-                    TestCaseEmitter.EmitTestCase(writer, test, lifecycleMethods, test.ArgumentSets[argIndex], argIndex, repeatIndexToEmit);
-                }
+                var arguments = test.ArgumentSets[i];
+                var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, arguments);
+                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
             }
         }
     }
@@ -185,17 +173,12 @@ internal static class RegistryEmitter
         {
             var test = emittable.Test;
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
-            var repeatCount = test.RepeatCount ?? 1;
-            var hasRepeatAttribute = test.RepeatCount.HasValue;
             var combinations = emittable.MatrixCombinations;
-
-            for (var matrixIndex = 0; matrixIndex < combinations.Length; matrixIndex++)
+            for (var i = 0; i < combinations.Length; i++)
             {
-                for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
-                {
-                    var repeatIndexToEmit = hasRepeatAttribute ? repeatIndex : (int?)null;
-                    TestCaseEmitter.EmitMatrixTestCase(writer, test, lifecycleMethods, combinations[matrixIndex], matrixIndex, repeatIndexToEmit);
-                }
+                var name = DisplayNameFormatter.BuildMatrixDisplayName(
+                    test.MethodName, test.CustomDisplayName, test.MatrixParameters, combinations[i]);
+                TestCaseEmitter.EmitStaticCases(writer, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
             }
         }
     }

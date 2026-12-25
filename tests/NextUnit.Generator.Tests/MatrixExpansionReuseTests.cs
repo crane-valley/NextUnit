@@ -28,6 +28,7 @@ public sealed class MatrixExpansionReuseTests
     /// Thirteen surviving combinations repeated twice, from sixteen before the exclusions.
     /// </summary>
     private const string ExcludedMatrixSource = """
+        using System.Linq;
         using NextUnit;
 
         namespace TestProject;
@@ -42,6 +43,11 @@ public sealed class MatrixExpansionReuseTests
             public void Combined([Matrix(1, 2, 3, 4)] int p0, [Matrix(1, 2, 3, 4)] int p1)
             {
             }
+
+            public static string[] ReadRows(System.Threading.CancellationToken token) =>
+                NextUnit.Generated.GeneratedTestRegistry.TestCases
+                    .Select(t => $"{t.Id.Value}|{t.Arguments![0]},{t.Arguments![1]}|{t.RepeatIndex}")
+                    .ToArray();
         }
         """;
 
@@ -106,7 +112,14 @@ public sealed class MatrixExpansionReuseTests
         var (registry, diagnostics) = await GenerateAsync(ExcludedMatrixSource, configuredCap: "26");
 
         Assert.Empty(diagnostics);
-        Assert.Equal(26, CountTestCases(registry));
+        var pairs = from a in Enumerable.Range(1, 4)
+                    from b in Enumerable.Range(1, 4)
+                    where a != b || a == 4
+                    select (a, b);
+        var expected = pairs.SelectMany((pair, i) => Enumerable.Range(0, 2)
+            .Select(r => $"TestProject.MatrixTests.Combined[M{i}]#{r}|{pair.a},{pair.b}|{r}")).ToArray();
+        Assert.Equal(26, registry.Length);
+        Xunit.Assert.Equal(expected, registry);
     }
 
     /// <summary>
@@ -124,10 +137,10 @@ public sealed class MatrixExpansionReuseTests
         Xunit.Assert.Contains("expands to 26 test cases", diagnostic.GetMessage());
 
         // Reporting is only half of it: an over-limit method is dropped rather than emitted.
-        Assert.Equal(0, CountTestCases(registry));
+        Assert.Empty(registry);
     }
 
-    private static async Task<(string Registry, ImmutableArray<Diagnostic> Diagnostics)> GenerateAsync(
+    private static async Task<(string[] Registry, ImmutableArray<Diagnostic> Diagnostics)> GenerateAsync(
         string source,
         string configuredCap)
     {
@@ -144,35 +157,10 @@ public sealed class MatrixExpansionReuseTests
                 ["build_property.NextUnitMaxTestCasesPerMethod"] = configuredCap,
             });
 
-        var result = GeneratorDriverHarness
-            .CreateDriver(trackIncrementalGeneratorSteps: false, optionsProvider)
-            .RunGenerators(compilation, cancellationToken)
-            .GetRunResult();
+        GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false, optionsProvider)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics, cancellationToken);
 
-        var registry = result.Results
-            .SelectMany(static generatorResult => generatorResult.GeneratedSources)
-            .Single(static generated => generated.HintName == "GeneratedTestRegistry.g.cs")
-            .SourceText
-            .ToString();
-
-        return (registry, result.Diagnostics);
-    }
-
-    private static int CountTestCases(string registry)
-    {
-        // The generator always emits LF, on every host OS; the trailing newline is what separates
-        // the descriptor construction from the array type of the property, which reads the same.
-        const string marker = "new global::NextUnit.Internal.TestCaseDescriptor\n";
-        var count = 0;
-
-        for (var index = registry.IndexOf(marker, StringComparison.Ordinal);
-            index >= 0;
-            index = registry.IndexOf(marker, index + marker.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
+        return (GeneratorDriverHarness.ReadRows(generated, "TestProject.MatrixTests", cancellationToken), diagnostics);
     }
 
     /// <summary>

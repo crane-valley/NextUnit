@@ -16,97 +16,45 @@ namespace NextUnit.Generator.Emitters;
 /// </remarks>
 internal static class TestCaseEmitter
 {
-    /// <summary>
-    /// Emits a test case descriptor.
-    /// </summary>
-    public static void EmitTestCase(
+    public static void EmitStaticCases(
         CodeWriter writer,
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods,
-        EquatableArray<ConstantValue>? arguments,
-        int argumentSetIndex,
-        int? repeatIndex = null)
+        string baseId,
+        string baseDisplayName,
+        EquatableArray<ConstantValue>? arguments)
     {
-        var testId = test.Id;
-        var displayName = test.DisplayName;
+        // [Arguments()] has a real, empty row. Only a plain test has null arguments.
+        var invocation = arguments.HasValue
+            ? CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
+                test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)
+            : CodeBuilder.BuildTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
+                test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken);
+        var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : "null";
 
-        if (arguments.HasValue)
+        // Repeat(1) still has an indexed identity, unlike a method with no Repeat attribute.
+        var count = test.RepeatCount ?? 1;
+        for (var i = 0; i < count; i++)
         {
-            testId = $"{test.Id}[{argumentSetIndex}]";
-            displayName = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, arguments.Value);
+            int? repeatIndex = test.RepeatCount.HasValue ? i : null;
+            var id = repeatIndex.HasValue ? $"{baseId}#{i}" : baseId;
+            var displayName = repeatIndex.HasValue ? $"{baseDisplayName} (Repeat #{i + 1})" : baseDisplayName;
+
+            BeginDescriptor(writer, "TestCaseDescriptor");
+            writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({AttributeHelper.ToLiteral(id)}),");
+            writer.WriteLine($"DisplayName = {AttributeHelper.ToLiteral(displayName)},");
+            EmitTestClassBlock(writer, test, lifecycleMethods);
+            writer.WriteLine($"TestMethod = {invocation},");
+            EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
+            EmitDependencyAndSkipBlock(writer, test);
+            writer.WriteLine($"Arguments = {argumentLiteral},");
+            EmitLabelBlock(writer, test);
+            writer.WriteLine($"RepeatIndex = {LiteralFormatter.NullableInt(repeatIndex)},");
+            EmitRetryBlock(writer, test);
+            EmitCultureBlock(writer, test);
+            EmitDisplayNameAndPriorityBlock(writer, test);
+            EndDescriptor(writer);
         }
-
-        // Append repeat index to test ID and display name
-        if (repeatIndex.HasValue)
-        {
-            testId = $"{testId}#{repeatIndex.Value}";
-            displayName = $"{displayName} (Repeat #{repeatIndex.Value + 1})";
-        }
-
-        BeginDescriptor(writer, "TestCaseDescriptor");
-        writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({AttributeHelper.ToLiteral(testId)}),");
-        writer.WriteLine($"DisplayName = {AttributeHelper.ToLiteral(displayName)},");
-        EmitTestClassBlock(writer, test, lifecycleMethods);
-
-        if (arguments.HasValue)
-        {
-            writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)},");
-        }
-        else
-        {
-            writer.WriteLine($"TestMethod = {CodeBuilder.BuildTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken)},");
-        }
-
-        EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
-        EmitDependencyAndSkipBlock(writer, test);
-
-        writer.WriteLine(arguments.HasValue
-            ? $"Arguments = {ArgumentFormatter.BuildArgumentsLiteral(arguments.Value)},"
-            : "Arguments = null,");
-
-        EmitLabelBlock(writer, test);
-        writer.WriteLine($"RepeatIndex = {LiteralFormatter.NullableInt(repeatIndex)},");
-        EmitRetryBlock(writer, test);
-        EmitCultureBlock(writer, test);
-        EmitDisplayNameAndPriorityBlock(writer, test);
-        EndDescriptor(writer);
-    }
-
-    /// <summary>
-    /// Emits a test case descriptor for a matrix test.
-    /// </summary>
-    public static void EmitMatrixTestCase(
-        CodeWriter writer,
-        TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods,
-        EquatableArray<ConstantValue> combination,
-        int matrixIndex,
-        int? repeatIndex = null)
-    {
-        var testId = $"{test.Id}[M{matrixIndex}]";
-        var displayName = DisplayNameFormatter.BuildMatrixDisplayName(test.MethodName, test.CustomDisplayName, test.MatrixParameters, combination);
-
-        // Append repeat index to test ID and display name
-        if (repeatIndex.HasValue)
-        {
-            testId = $"{testId}#{repeatIndex.Value}";
-            displayName = $"{displayName} (Repeat #{repeatIndex.Value + 1})";
-        }
-
-        BeginDescriptor(writer, "TestCaseDescriptor");
-        writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({AttributeHelper.ToLiteral(testId)}),");
-        writer.WriteLine($"DisplayName = {AttributeHelper.ToLiteral(displayName)},");
-        EmitTestClassBlock(writer, test, lifecycleMethods);
-        writer.WriteLine($"TestMethod = {CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName, test.Parameters, combination, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)},");
-        EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
-        EmitDependencyAndSkipBlock(writer, test);
-        writer.WriteLine($"Arguments = {ArgumentFormatter.BuildArgumentsLiteral(combination)},");
-        EmitLabelBlock(writer, test);
-        writer.WriteLine($"RepeatIndex = {LiteralFormatter.NullableInt(repeatIndex)},");
-        EmitRetryBlock(writer, test);
-        EmitCultureBlock(writer, test);
-        EmitDisplayNameAndPriorityBlock(writer, test);
-        EndDescriptor(writer);
     }
 
     /// <summary>

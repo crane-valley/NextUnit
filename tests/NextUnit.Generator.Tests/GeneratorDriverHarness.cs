@@ -1,3 +1,4 @@
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -36,6 +37,29 @@ internal static class GeneratorDriverHarness
                 MetadataReference.CreateFromFile(typeof(Platform.NextUnitApplicationBuilderExtensions).Assembly.Location),
             }).AddRange(extraReferences ?? []),
             new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable));
+    }
+
+    public static string[] ReadRows(Compilation generated, string typeName, CancellationToken cancellationToken)
+    {
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream, cancellationToken: cancellationToken);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+        stream.Position = 0;
+
+        // The generated module initializer installs a registry in Core. Keep it private to this test.
+        var context = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            context.LoadFromAssemblyPath(typeof(TestAttribute).Assembly.Location);
+            var assembly = context.LoadFromStream(stream);
+            var readRows = assembly.GetType(typeName, throwOnError: true)!
+                .GetMethod("ReadRows")!.CreateDelegate<Func<CancellationToken, string[]>>();
+            return readRows(cancellationToken);
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     public static GeneratorDriver CreateDriver(
