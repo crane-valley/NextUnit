@@ -7,6 +7,8 @@ NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer
 NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.AsyncVoidTestAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer
 NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer.ClassDataSourceAccessibilityAnalyzer() -> void
+NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer
+NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.CollectionNotEqualAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.ConflictingRetryAttributeAnalyzer
 NextUnit.Analyzers.Analyzers.ConflictingRetryAttributeAnalyzer.ConflictingRetryAttributeAnalyzer() -> void
 NextUnit.Analyzers.Analyzers.CultureNameAnalyzer
@@ -49,6 +51,8 @@ override NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.Initialize(Microsoft
 override NextUnit.Analyzers.Analyzers.AsyncVoidTestAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.ClassDataSourceAccessibilityAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override NextUnit.Analyzers.Analyzers.CollectionNotEqualAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.ConflictingRetryAttributeAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
 override NextUnit.Analyzers.Analyzers.ConflictingRetryAttributeAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
 override NextUnit.Analyzers.Analyzers.CultureNameAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void

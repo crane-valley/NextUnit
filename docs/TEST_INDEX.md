@@ -1,6 +1,6 @@
 # Check test UIDs without starting the test application
 
-The development packages of `NextUnit` and `NextUnit.Generator` include a .NET 10 command-line tool.
+The 4.2.0 packages of `NextUnit` and `NextUnit.Generator` include a .NET 10 command-line tool.
 Index generation is off by default. Enabling it embeds a compact constant in the managed registry.
 A separate export step creates a JSON file. No build target runs the tool automatically.
 

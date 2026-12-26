@@ -64,7 +64,7 @@ dotnet add package NextUnit
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.1.0" />
+    <PackageReference Include="NextUnit" Version="4.2.0" />
   </ItemGroup>
 </Project>
 ```
@@ -141,7 +141,7 @@ For a smaller [standalone test executable](docs/GETTING_STARTED.md#optional-stan
 reference `NextUnit.Platform` and `NextUnit.Generator` directly. Run it with `dotnet run` or select
 the Microsoft.Testing.Platform runner for `dotnet test`. This setup omits the analyzers and TRX reporter.
 
-On the development branch, the [optional test index](docs/TEST_INDEX.md) lets a developer or an AI
+The [optional test index](docs/TEST_INDEX.md) lets a developer or an AI
 check static test UIDs from a trusted build without starting the test application.
 
 ## Assertions
@@ -150,10 +150,10 @@ check static test UIDs from a trusted build without starting the test applicatio
 | -------- | ------- |
 | Basic | `Equal`, `NotEqual`, `True`, `False`, `Null`, `NotNull` |
 | Identity | `Same`, `NotSame`, `Fail` |
-| Collections | `Contains`, `DoesNotContain`, `Empty`, `NotEmpty`, `Single`, `All` |
-| Strings | `StartsWith`, `EndsWith`, `Contains` |
+| Collections | `Contains`, `DoesNotContain`, `NotSequenceEqual`, `Empty`, `NotEmpty`, `Single`, `All` |
+| Strings | `StartsWith`, `EndsWith`, `Contains`, `DoesNotContainSubstring` |
 | Numeric | `InRange`, `NotInRange`, `Equal(expected, actual, precision)`, `Equal(expected, actual, tolerance)`, `NotEqual(expected, actual, tolerance)` |
-| Exceptions | `Throws<T>`, `ThrowsAsync<T>`, `DoesNotThrow`, `DoesNotThrowAsync` |
+| Exceptions | `Throws<T>`, `ThrowsAsync<T>`, `ThrowsExactly<T>`, `ThrowsExactlyAsync<T>`, `DoesNotThrow`, `DoesNotThrowAsync` |
 | Advanced | `Equivalent`, `Subset`, `Disjoint` |
 
 ## Lifecycle Hooks
@@ -215,28 +215,28 @@ NEXTUNIT_EXCLUDE_TAGS=Slow dotnet run --project MyProject.Tests
 
 ## Limiting test output
 
-On the development branch, set `NEXTUNIT_MAX_OUTPUT_CHARS=65536` to keep up to 65,536 UTF-16
+Set `NEXTUNIT_MAX_OUTPUT_CHARS=65536` to keep up to 65,536 UTF-16
 code units of `ITestOutput` per attempt, including line endings. The default keeps all output.
 Use `0` to discard user output and keep retry failure summaries.
 See [Limiting captured output](docs/GETTING_STARTED.md#limiting-captured-output) for details.
 
 ## Structural diagnostics
 
-On the development branch, enable `NextUnit.StructuralDiagnostics` to show runtime UIDs for
+Enable `NextUnit.StructuralDiagnostics` to show runtime UIDs for
 argument cases and omit input values from built-in comparison previews. The default keeps
 detailed diagnostics. Explicit messages, logs, exceptions and data keys can still show values.
 See [Structural diagnostics](docs/GETTING_STARTED.md#structural-diagnostics) for setup and reruns.
 
 ## Independent data by key
 
-On the development branch, use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a
+Use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a
 string key. Load the input in the test body so a rerun of `PriceAsync[key-us]` reads only the US
 fixture. Reordering the keys keeps the UIDs stable. Use public labels because keys appear in UIDs.
 See [Independent data by key](docs/GETTING_STARTED.md#independent-data-by-key) for a complete example.
 
 ## Compact repeat registration
 
-On the development branch, projects with large static repeats can opt in to a smaller generated registry.
+Projects with large static repeats can opt in to a smaller generated registry.
 
 ```xml
 <PropertyGroup>
@@ -316,7 +316,7 @@ A test project built by an earlier NextUnit carries no cap in its registry, and 
 
 ### Optional limit for dynamic rows
 
-On the development branch, set `NEXTUNIT_MAX_SOURCE_CASES` to limit the number of cases
+Set `NEXTUNIT_MAX_SOURCE_CASES` to limit the number of cases
 expanded from each `[TestData]` or `[ClassDataSource]` declaration. Leave it unset or empty
 for unlimited rows. A nonempty value must contain only decimal digits and represent a positive
 32-bit integer. A source that is never expanded does not read the setting.

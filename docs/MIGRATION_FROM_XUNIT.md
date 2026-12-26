@@ -71,7 +71,7 @@ dotnet add package NextUnit
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.1.0" />
+    <PackageReference Include="NextUnit" Version="4.2.0" />
   </ItemGroup>
 </Project>
 ```
@@ -449,7 +449,7 @@ public static class AssertionsThatCompileUnchanged
 ### Checking that a substring is absent
 
 `Assert.DoesNotContain(item, collection)` checks collection elements in NextUnit. For two strings,
-use `Assert.DoesNotContainSubstring(unexpectedSubstring, actual)` on the development branch.
+use `Assert.DoesNotContainSubstring(unexpectedSubstring, actual)`.
 It uses ordinal comparison and fails when `actual` is null. In 4.1.0, use
 `Assert.False(actual.Contains(unexpectedSubstring, StringComparison.Ordinal))` with non-null strings.
 
@@ -468,8 +468,8 @@ you and a green suite is not proof the migration was faithful.
 | `Assert.Equal` on a `HashSet<T>` or `Dictionary<TKey, TValue>` | Compares members and key-value pairs, ignoring order | Compares in enumeration order, so the assertion can fail when the two enumerate differently |
 
 An `ArgumentNullException` satisfies `Assert.Throws<ArgumentException>` here. To preserve xUnit's
-exact type requirement on 4.1.0, compare the returned exception's type as shown below. On the
-development branch, use `Assert.ThrowsExactly<ArgumentException>(action)` or
+exact type requirement on 4.1.0, compare the returned exception's type as shown below. In 4.2.0,
+use `Assert.ThrowsExactly<ArgumentException>(action)` or
 `await Assert.ThrowsExactlyAsync<ArgumentException>(asyncAction)`.
 
 The string rule moves in the other direction and only bites on culture-sensitive text, where an
@@ -480,7 +480,7 @@ point, assert the comparison yourself with
 Two distinct arrays containing `[1, 2]` pass both `Assert.Equal` and `Assert.NotEqual` here.
 The first compares elements in order. The second uses the default comparer for the array itself.
 Use `Assert.NotSame` for reference identity. To check for different ordered elements on 4.1.0,
-use `SequenceEqual` as shown below. The development branch provides
+use `SequenceEqual` as shown below. NextUnit 4.2.0 provides
 `Assert.NotSequenceEqual(before, after)` and diagnostic `NU0025` for common migration mistakes.
 
 In an existing project, `NU0025` defaults to Info and can be invisible in normal build output.

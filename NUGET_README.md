@@ -1,7 +1,7 @@
 # NextUnit - Modern Testing for .NET 10+
 
 [![NuGet](https://img.shields.io/nuget/v/NextUnit.svg)](https://www.nuget.org/packages/NextUnit/)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/crane-valley/NextUnit/blob/v4.1.0/LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/crane-valley/NextUnit/blob/v4.2.0/LICENSE)
 
 NextUnit is a .NET 10+ testing framework with a source-generated test registry and xUnit-style
 assertions. Start with `NextUnit.Templates` for a new project or `NextUnit` for an existing one.
@@ -12,7 +12,7 @@ assertions. Start with `NextUnit.Templates` for a new project or `NextUnit` for 
 | ------- | -------------- |
 | **NextUnit** | Run tests with Microsoft.Testing.Platform, the generator, validation analyzers and TRX reporting |
 | **NextUnit.Templates** | Create a test project with `dotnet new nextunit` |
-| **NextUnit.AspNetCore** | Add [ASP.NET Core integration tests](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/ASPNETCORE_TESTING.md) to a NextUnit project |
+| **NextUnit.AspNetCore** | Add [ASP.NET Core integration tests](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/ASPNETCORE_TESTING.md) to a NextUnit project |
 | **NextUnit.Core** | Reference the attributes, assertions and execution engine in a shared library |
 | **NextUnit.Platform** | Integrate Microsoft.Testing.Platform directly |
 | **NextUnit.Generator** | Generate the test registry when using individual packages |
@@ -29,7 +29,7 @@ dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
 ```
 
 Expect one passing test, `AddsTwoNumbers`. The minimum count makes an empty run fail.
-See [Running tests](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/GETTING_STARTED.md#running-tests)
+See [Running tests](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/GETTING_STARTED.md#running-tests)
 for other ways to run the project.
 
 ### Existing test project
@@ -58,7 +58,7 @@ The `NextUnit` meta-package includes the following components.
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.1.0" />
+    <PackageReference Include="NextUnit" Version="4.2.0" />
   </ItemGroup>
 </Project>
 ```
@@ -106,9 +106,6 @@ public class CalculatorTests
 are ordinal and case-sensitive. A null actual string fails either check.
 `Assert.DoesNotContain` checks collection elements.
 
-NextUnit 4.1.0 has no `DoesNotContainSubstring` method. For a non-null string in that version,
-use `Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
-
 ### Run Tests
 
 From the parent directory of `MyProject.Tests`, run the project.
@@ -153,16 +150,16 @@ any existing SDK settings.
 
 ## Documentation
 
-- **[Getting Started Guide](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/GETTING_STARTED.md)**
-- **[Migration from xUnit](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/MIGRATION_FROM_XUNIT.md)**
-- **[Migration from NUnit](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/MIGRATION_FROM_NUNIT.md)**
-- **[Migration from MSTest](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/MIGRATION_FROM_MSTEST.md)**
-- **[Best Practices](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/BEST_PRACTICES.md)**
-- **[Performance methodology and results](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/PERFORMANCE.md)**
-- **[ASP.NET Core Testing](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/ASPNETCORE_TESTING.md)**
-- **[CI/CD Integration](https://github.com/crane-valley/NextUnit/blob/v4.1.0/docs/CI_CD_INTEGRATION.md)**
-- **[Changelog](https://github.com/crane-valley/NextUnit/blob/v4.1.0/CHANGELOG.md)**
-- **[Sample projects](https://github.com/crane-valley/NextUnit/tree/v4.1.0/samples)**
+- **[Getting Started Guide](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/GETTING_STARTED.md)**
+- **[Migration from xUnit](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/MIGRATION_FROM_XUNIT.md)**
+- **[Migration from NUnit](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/MIGRATION_FROM_NUNIT.md)**
+- **[Migration from MSTest](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/MIGRATION_FROM_MSTEST.md)**
+- **[Best Practices](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/BEST_PRACTICES.md)**
+- **[Performance methodology and results](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/PERFORMANCE.md)**
+- **[ASP.NET Core Testing](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/ASPNETCORE_TESTING.md)**
+- **[CI/CD Integration](https://github.com/crane-valley/NextUnit/blob/v4.2.0/docs/CI_CD_INTEGRATION.md)**
+- **[Changelog](https://github.com/crane-valley/NextUnit/blob/v4.2.0/CHANGELOG.md)**
+- **[Sample projects](https://github.com/crane-valley/NextUnit/tree/v4.2.0/samples)**
 
 ## What's Different from xUnit?
 
@@ -178,11 +175,11 @@ any existing SDK settings.
 ## Contributing
 
 [Report a vulnerability privately](https://github.com/crane-valley/NextUnit/security/advisories/new).
-See our [Contributing Guide](https://github.com/crane-valley/NextUnit/tree/v4.1.0#contributing).
+See our [Contributing Guide](https://github.com/crane-valley/NextUnit/tree/v4.2.0#contributing).
 
 ## License
 
-[MIT License](https://github.com/crane-valley/NextUnit/blob/v4.1.0/LICENSE)
+[MIT License](https://github.com/crane-valley/NextUnit/blob/v4.2.0/LICENSE)
 
 ## Acknowledgments
 
