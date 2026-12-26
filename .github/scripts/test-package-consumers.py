@@ -213,6 +213,59 @@ public sealed class Calc
         raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
 
 
+def check_source_limits(root):
+    directory = project(root, "SourceLimits", "NextUnit", source="""using NextUnit;
+using System;
+using System.Collections.Generic;
+using System.IO;
+public sealed class Sources
+{
+    public static IEnumerable<object[]> Rows()
+    {
+        try
+        {
+            yield return new object[] { 1 };
+            yield return new object[] { 2 };
+            yield return new object[] { 3 };
+        }
+        finally { File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "closed.txt"), "x"); }
+    }
+    public static IEnumerable<object[]> Eager() =>
+        Environment.GetEnvironmentVariable("DEFER_ROWS") == "1" ? new[] { new object[] { 1 } } : Rows();
+    [Test, TestData(nameof(Eager)), Repeat(2)]
+    public void Immediate(int value) { }
+    [Test, TestData(nameof(Rows), DeferredEnumeration = true), Repeat(2)]
+    public void Later(int value) { }
+}
+""")
+    build(directory)
+    variable = "NEXTUNIT_MAX_SOURCE_CASES"
+    for scenario, limit, deferred, code, passes, failures in [
+        ("exact", 6, False, 0, 12, 0),
+        ("discovery", 5, False, 10, 0, 0),
+        ("execution", 5, True, 2, 2, 1),
+    ]:
+        marker = directory / "bin/Debug/net10.0/closed.txt"
+        marker.unlink(missing_ok=True)
+        report = directory / f"{scenario}.trx"
+        result = subprocess.run(
+            ["dotnet", "run", "--no-build", "--", "--progress", "off", "--no-ansi",
+             "--report-trx", "--report-trx-filename", report.name, "--results-directory", directory],
+            cwd=directory, env={**os.environ, variable: str(limit), "DEFER_ROWS": str(int(deferred))},
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        if result.returncode != code or (code and variable not in result.stdout):
+            raise RuntimeError(f"Unexpected source limit result for {scenario}: {result.returncode} {result.stdout}")
+        if not marker.is_file() or marker.read_text() != ("xx" if scenario == "exact" else "x"):
+            raise RuntimeError(f"Unexpected number of source disposals for {scenario}.")
+        rows = ET.parse(report).findall(".//{*}UnitTestResult")
+        outcomes = sorted(row.get("outcome") for row in rows)
+        if outcomes != ["Failed"] * failures + ["Passed"] * passes:
+            raise RuntimeError(f"Partial or missing results for {scenario}: {outcomes}")
+        if failures and variable not in report.read_text(encoding="utf-8-sig"):
+            raise RuntimeError("The deferred source failure must explain the limit in TRX.")
+
+
 def check_assertions(root):
     source = """using System;
 using System.Threading.Tasks;
@@ -308,6 +361,7 @@ public class Calc
 def check(root):
     check_executable(root)
     check_discovery(root)
+    check_source_limits(root)
     check_index(root, "Indexed", "NextUnit")
     check_index(root, "StandaloneIndex", "NextUnit.Core", "NextUnit.Generator")
     check_assertions(root)

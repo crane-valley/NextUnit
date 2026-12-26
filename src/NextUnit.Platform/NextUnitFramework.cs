@@ -501,11 +501,8 @@ internal sealed class NextUnitFramework :
                 _filterConfig.ShouldExpandDynamicTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
         if (testDataDescriptors.Count > 0)
         {
-            allTestCases.AddRange(
-                await TestDataExpander.ExpandAsync(
-                    testDataDescriptors,
-                    cancellationToken,
-                    generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false));
+            await TestDataExpander.AppendAsync(
+                allTestCases, testDataDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false);
         }
 
         // A deferred source is filtered as one unit, by the test method's own name, categories, and
@@ -531,8 +528,12 @@ internal sealed class NextUnitFramework :
             descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
-        // Apply category and tag filtering to static test cases
-        var filteredTestCases = allTestCases.Where(tc => _filterConfig.ShouldIncludeTest(tc.Categories, tc.Tags, tc.DisplayName, tc.IsExplicit)).ToList();
+        // Filter the private list in place before publishing the discovery cache.
+        allTestCases.RemoveAll(tc => !_filterConfig.ShouldIncludeTest(tc.Categories, tc.Tags, tc.DisplayName, tc.IsExplicit));
+        if (allTestCases.Count < allTestCases.Capacity / 2)
+        {
+            allTestCases.TrimExcess();
+        }
 
         // Appended after the row-level pass, not before it: a placeholder was already accepted or
         // rejected as a descriptor above, and its display name names the source rather than any row,
@@ -540,11 +541,8 @@ internal sealed class NextUnitFramework :
         // admitted.
         if (deferredDescriptors.Count > 0)
         {
-            filteredTestCases.AddRange(
-                await TestDataExpander.ExpandAsync(
-                    deferredDescriptors,
-                    cancellationToken,
-                    generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false));
+            await TestDataExpander.AppendAsync(
+                allTestCases, deferredDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false);
         }
 
         // Get global lifecycle methods from the registry and set on engine (one-time).
@@ -564,7 +562,7 @@ internal sealed class NextUnitFramework :
             }
         }
 
-        return filteredTestCases;
+        return allTestCases;
     }
 
     /// <summary>

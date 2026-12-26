@@ -266,7 +266,7 @@ product is formed at discovery rather than at build time, because a parameter so
 a data source class all have a length that is known only once they run -- or during execution, for a
 `[TestData]` source that defers its enumeration.
 
-The cap covers the expansions NextUnit performs itself. It does not limit how many rows a
+The per-method cap covers the expansions NextUnit performs itself. It does not limit how many rows a
 `[TestData]` or `[ClassDataSource]` member returns, because that member is your code: bounding its
 row count would not bound its running time, and a large row set is a supported case. For `[TestData]`,
 `DeferredEnumeration` keeps discovery cheap over a large source by reporting one placeholder and
@@ -306,6 +306,28 @@ cases can succeed without reading the variable.
 
 A test project built by an earlier NextUnit carries no cap in its registry, and discovery reads the
 10000 default for it. Rebuild it to have the property propagate.
+
+### Optional limit for dynamic rows
+
+On the development branch, set `NEXTUNIT_MAX_SOURCE_CASES` to limit the number of cases
+expanded from each `[TestData]` or `[ClassDataSource]` declaration. Leave it unset or empty
+for unlimited rows. A nonempty value must contain only decimal digits and represent a positive
+32-bit integer. A source that is never expanded does not read the setting.
+
+```bash
+NEXTUNIT_MAX_SOURCE_CASES=1000 dotnet run --no-build --project MyProject.Tests
+```
+
+With `[Repeat(4)]`, the example accepts 250 rows. A 251st row fails the source before any
+of its tests run. Rows count before row-level filtering. A second declaration gets its own
+limit, while multiple types in one class source share one allowance. The existing limit on
+the declared repeat count still applies.
+
+Eager sources fail during discovery. Check the process exit code and console output even if
+the TRX file is empty. A deferred source keeps its one placeholder and reports a failure for
+that group during execution. Other groups may still run. With a limit, synchronous discovery
+buffers a source until it fits. Detecting overflow requires advancing to the next row. This
+cannot bound work inside the provider, row sizes, or the total across all sources.
 
 ## Performance
 
