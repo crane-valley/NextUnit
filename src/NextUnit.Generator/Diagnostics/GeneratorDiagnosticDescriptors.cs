@@ -197,7 +197,7 @@ internal static class GeneratorDiagnosticDescriptors
     public static readonly DiagnosticDescriptor DuplicateCaseId = Create(
         "NEXTUNIT018",
         "Test case identifier collision",
-        "Test '{0}' produces duplicate case identifiers. Rename the test overload or remove the duplicate source.",
+        "Test '{0}' produces duplicate case identifiers. Remove the duplicate key or source, or rename the conflicting overload.",
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
@@ -205,6 +205,20 @@ internal static class GeneratorDiagnosticDescriptors
         "NEXTUNIT019",
         "Missing test application dependencies",
         "Reference NextUnit.Platform to generate a test entry point, or provide your own Main method.");
+
+    public static readonly DiagnosticDescriptor InvalidDataKey = Create(
+        "NEXTUNIT020",
+        "Invalid keyed test case",
+        "Test '{0}' requires a [KeyedData] key of 1 to 64 ASCII letters, digits, underscores or hyphens.",
+        DiagnosticSeverity.Error,
+        WellKnownDiagnosticTags.NotConfigurable);
+
+    public static readonly DiagnosticDescriptor InvalidKeyedDataMethod = Create(
+        "NEXTUNIT021",
+        "Invalid keyed test method",
+        "Test '{0}' must use [KeyedData] alone with one string parameter and an optional trailing CancellationToken, both by value.",
+        DiagnosticSeverity.Error,
+        WellKnownDiagnosticTags.NotConfigurable);
 
     private static DiagnosticDescriptor Error(string id, string title, string messageFormat) =>
         Create(id, title, messageFormat, DiagnosticSeverity.Error);

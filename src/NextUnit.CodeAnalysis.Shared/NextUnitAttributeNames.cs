@@ -44,7 +44,6 @@ internal static class NextUnitAttributeNames
     public const string DependsOn = "NextUnit.DependsOnAttribute";
     public const string Skip = "NextUnit.SkipAttribute";
     public const string Explicit = "NextUnit.ExplicitAttribute";
-    public const string Arguments = "NextUnit.ArgumentsAttribute";
     public const string TestData = "NextUnit.TestDataAttribute";
     public const string Category = "NextUnit.CategoryAttribute";
     public const string Tag = "NextUnit.TagAttribute";
@@ -80,6 +79,7 @@ internal static class NextUnitAttributeNames
     {
         public const string Test = "TestAttribute";
         public const string Arguments = "ArgumentsAttribute";
+        public const string KeyedData = "KeyedDataAttribute";
         public const string Repeat = "RepeatAttribute";
         public const string Timeout = "TimeoutAttribute";
 

@@ -35,8 +35,10 @@ if ($LASTEXITCODE) { throw "Export failed" }
 To keep generating the metadata, set `<NextUnitGenerateTestIndex>true</NextUnitGenerateTestIndex>`
 in a project property group. Export to a **new** path after each build. Keep the DLL, tool and
 index in trusted storage. The assembly SHA-256 detects a stale pairing. It cannot authenticate a
-modified index. The index contains type and method names, so treat it as project metadata.
-It omits argument values, display names, skip reasons, source locations and data rows.
+modified index. The index contains type and method names and any public
+[`[KeyedData]` labels](GETTING_STARTED.md#independent-data-by-key) embedded in UIDs.
+It omits other argument values, display names, skip reasons, source locations and runtime data rows.
+Treat the index as project metadata.
 
 ## List or find
 

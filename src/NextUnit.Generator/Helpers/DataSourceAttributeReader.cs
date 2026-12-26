@@ -7,31 +7,46 @@ namespace NextUnit.Generator.Helpers;
 
 internal static class DataSourceAttributeReader
 {
-    public static EquatableArray<EquatableArray<ConstantValue>> GetArgumentSets(IMethodSymbol methodSymbol)
+    public static (EquatableArray<ArgumentSet> Rows, KeyedDataSignature Signature) GetArgumentSets(
+        IMethodSymbol methodSymbol)
     {
-        var builder = ImmutableArray.CreateBuilder<EquatableArray<ConstantValue>>();
+        var builder = ImmutableArray.CreateBuilder<ArgumentSet>();
+        var signature = KeyedDataSignature.NotUsed;
 
         foreach (var attribute in methodSymbol.GetAttributes())
         {
-            if (!AttributeHelper.IsAttribute(attribute, NextUnitAttributeNames.Arguments))
+            if (NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.Arguments))
             {
-                continue;
+                if (attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Array } arguments)
+                {
+                    builder.Add(new ArgumentSet(ConstantValueFactory.CreateRange(arguments.Values)));
+                }
             }
-
-            if (attribute.ConstructorArguments.Length == 0)
+            else if (NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.KeyedData))
             {
-                continue;
-            }
+                if (signature == KeyedDataSignature.NotUsed)
+                {
+                    signature = IsKeyedSignature(methodSymbol.Parameters) ? KeyedDataSignature.Valid : KeyedDataSignature.Invalid;
+                }
 
-            var argsArray = attribute.ConstructorArguments[0];
-            if (argsArray.Kind == TypedConstantKind.Array)
-            {
-                builder.Add(ConstantValueFactory.CreateRange(argsArray.Values));
+                // Null in the model denotes a positional row. Preserve an invalid null key for diagnostics.
+                var key = attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string value }
+                    ? value
+                    : string.Empty;
+                builder.Add(new ArgumentSet(ConstantValueFactory.CreateRange(attribute.ConstructorArguments), key));
             }
         }
 
-        return builder.ToImmutable();
+        return (builder.ToImmutable(), signature);
     }
+
+    private static bool IsKeyedSignature(ImmutableArray<IParameterSymbol> parameters) =>
+        parameters.Length is 1 or 2
+        && parameters[0] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_String }
+        && (parameters.Length == 1 || (parameters[1].RefKind == RefKind.None
+            && WellKnownTypeNames.IsCancellationToken(parameters[1].Type)));
 
     public static EquatableArray<TestDataSource> GetTestDataSources(
         IMethodSymbol methodSymbol,

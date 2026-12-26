@@ -7,7 +7,7 @@ namespace NextUnit.Generator.Helpers;
 /// </summary>
 internal enum TestExpansionKind
 {
-    /// <summary>One test case per <c>[Arguments]</c> set, or one for a method with none.</summary>
+    /// <summary>One case per inline argument set or key, or one for a method with neither.</summary>
     Regular,
 
     /// <summary>One test case per surviving <c>[Matrix]</c> combination.</summary>

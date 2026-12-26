@@ -26,10 +26,10 @@ namespace NextUnit.Generator.Validators;
 internal static class TestCaseExpansionValidator
 {
     /// <summary>
-    /// Reports <c>NEXTUNIT013</c> for every test method that would exceed the limit and returns the
+    /// Validates data sources, reports <c>NEXTUNIT013</c> above the expansion limit and returns the
     /// remaining methods, each carrying the matrix expansion counted for it.
     /// </summary>
-    public static ImmutableArray<EmittableTestMethod> RemoveOverLimitTests(
+    public static ImmutableArray<EmittableTestMethod> ValidateAndExpand(
         SourceProductionContext context,
         ImmutableArray<TestMethodDescriptor> tests,
         int maxTestCasesPerMethod)
@@ -38,6 +38,11 @@ internal static class TestCaseExpansionValidator
 
         foreach (var test in tests)
         {
+            if (!TestMethodValidator.ValidateDataSources(context, test))
+            {
+                continue;
+            }
+
             var projected = ProjectTestCaseCount(test, maxTestCasesPerMethod, out var matrixCombinations);
 
             if (projected > maxTestCasesPerMethod)
@@ -192,7 +197,7 @@ internal static class TestCaseExpansionValidator
             // zero, and its length is unknown until discovery. The product therefore cannot be
             // bounded here without risking rejection of a method whose real expansion is nothing, so
             // the cap is deferred entirely to discovery. Returning 1 -- at or below every configured
-            // cap, which the option parser floors at 1 -- makes RemoveOverLimitTests report nothing.
+            // cap, which the option parser floors at 1 -- makes ValidateAndExpand report nothing.
             if (source.Kind != ParameterDataSourceKind.Inline)
             {
                 return 1L;

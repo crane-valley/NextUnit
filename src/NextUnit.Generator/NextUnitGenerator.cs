@@ -176,7 +176,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         var dependencyMetadata = AttributeHelper.GetDependencyMetadata(methodSymbol);
         var (isSkipped, skipReason) = AttributeHelper.GetSkipInfo(methodSymbol);
         var (isExplicit, explicitReason) = AttributeHelper.GetExplicitInfo(methodSymbol, typeSymbol);
-        var argumentSets = DataSourceAttributeReader.GetArgumentSets(methodSymbol);
+        var (argumentSets, keyedSignature) = DataSourceAttributeReader.GetArgumentSets(methodSymbol);
         var testDataSources = DataSourceAttributeReader.GetTestDataSources(methodSymbol, knownDataSourceTypes);
         var classDataSources = DataSourceAttributeReader.GetClassDataSources(methodSymbol, knownDataSourceTypes);
         var parameters = AttributeHelper.GetParameters(methodSymbol);
@@ -213,6 +213,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             isExplicit,
             explicitReason,
             argumentSets,
+            keyedSignature,
             testDataSources,
             classDataSources,
             parameters,
@@ -317,10 +318,10 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         // Runs against every discovered test, before the expansion filter drops any of them, so a
         // method that is dropped for being oversized still counts as a resolved [DependsOn] target.
-        TestMethodValidator.ValidateAll(context, allTests);
+        TestMethodValidator.ValidateDependencies(context, allTests);
         LifecycleMethodValidator.ValidateAll(context, allTests, beforeLifecycle, afterLifecycle);
 
-        var emittableTests = TestCaseExpansionValidator.RemoveOverLimitTests(
+        var emittableTests = TestCaseExpansionValidator.ValidateAndExpand(
             context, allTests, maxTestCasesPerMethod.Cap);
 
         TestMethodValidator.ValidateCaseIds(context, emittableTests);
