@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Skip dependency graph construction for independent tests and group overlapping serial constraints
+  iteratively. Priority and parallel limit rules still apply.
 - Reduce the time to format short string assertion failures. Escaped fields in short
   string checks no longer require a temporary string builder.
 - Bound long quoted assertion values to a preview of both ends, including the omitted length.

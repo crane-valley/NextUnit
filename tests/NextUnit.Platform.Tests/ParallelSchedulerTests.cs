@@ -5,6 +5,119 @@ namespace NextUnit.Platform.Tests;
 public sealed class ParallelSchedulerTests
 {
     [Test]
+    public async Task IndependentPlan_ReusesTheOwnedSelectionAndNeedsNoTrackerAsync()
+    {
+        var tests = CreateTests(10_000, parallelLimit: 5);
+        var plan = ParallelScheduler.Plan(tests, null, default);
+        Assert.Null(plan.Tracker);
+        var batch = Assert.Single(await CollectBatchesAsync(plan.Batches));
+        Assert.Same(tests, batch.Tests);
+        Assert.Equal(5, batch.MaxDegreeOfParallelism);
+
+        var empty = ParallelScheduler.Plan([], null, default);
+        Assert.Null(empty.Tracker);
+        Assert.Empty(await CollectBatchesAsync(empty.Batches));
+    }
+
+    [Test]
+    public async Task IndependentAndGraphPlans_PreserveGroupOrderAndSerialPrecedenceAsync()
+    {
+        static TestCaseDescriptor Named(string id, string name, int limit, int priority, bool serial = false) =>
+            new()
+            {
+                Id = new TestCaseId(id),
+                Priority = priority,
+                Parallel = new ParallelInfo { ParallelGroup = name, ParallelLimit = limit, NotInParallel = serial }
+            };
+
+        List<TestCaseDescriptor> tests =
+        [
+            Named("first", "z", 5, 1),
+            Named("next", "a", 3, 9),
+            Named("earlier", "z", 2, 2),
+            Named("onlySerial", "z", 1, 10, serial: true),
+            CreateTest("limited", parallelLimit: 4),
+            CreateTest("left", priority: 3, constraintKeys: ["a", "a"]),
+            CreateTest("standalone", priority: 2, constraintKeys: ["A"]),
+            CreateTest("right", priority: 3, constraintKeys: ["b", "c"]),
+            CreateTest("bridge", priority: 1, constraintKeys: ["a", "b"]),
+            CreateTest("other", priority: 2, parallelLimit: 3),
+            CreateTest("tie", parallelLimit: 4)
+        ];
+
+        var independent = ParallelScheduler.Plan(tests, null, default);
+        Assert.Null(independent.Tracker);
+        var graph = new ParallelScheduler(DependencyGraph.Build(tests));
+        foreach (var batches in new[] { independent.Batches, graph.GetExecutionBatchesAsync(default) })
+        {
+            var groups = await CollectBatchesAsync(batches);
+            Assert.Equal(new[] { "earlier,first", "next", "onlySerial", "left,right,bridge", "standalone", "other", "limited,tie" },
+                groups.Select(batch => string.Join(",", batch.Tests.Select(test => test.Id.Value))).ToArray());
+            Assert.Equal(new[] { 2, 3, 1, 1, 1, 3, 4 }, groups.Select(batch => batch.MaxDegreeOfParallelism).ToArray());
+            Assert.Equal("z", groups[0].ParallelGroup);
+            Assert.Equal("a", groups[1].ParallelGroup);
+            Assert.Null(groups[2].ParallelGroup);
+            Assert.True(groups[2].IsSerial && groups[3].IsSerial && groups[4].IsSerial);
+            Assert.Equal(new[] { "a", "b", "c" }, groups[3].ConstraintKeys.ToArray());
+            Assert.Equal("A", Assert.Single(groups[4].ConstraintKeys));
+        }
+    }
+
+    [Test]
+    public async Task LinkedConstraints_PreserveEveryCaseAndFirstKeyOccurrenceAsync()
+    {
+        const int count = 20_000;
+        var keys = Enumerable.Range(0, count + 1).Select(i => $"resource{i}").ToArray();
+        var tests = Enumerable.Range(0, count)
+            .Select(i => CreateTest($"test{i}", constraintKeys: [keys[i], keys[i + 1]]))
+            .ToList();
+
+        var plan = ParallelScheduler.Plan(tests, null, default);
+        var batch = Assert.Single(await CollectBatchesAsync(plan.Batches));
+        Assert.True(batch.IsSerial);
+        Assert.Equal(1, batch.MaxDegreeOfParallelism);
+        Assert.True(tests.SequenceEqual(batch.Tests));
+        Assert.True(keys.SequenceEqual(batch.ConstraintKeys));
+    }
+
+    [Test]
+    public async Task Plan_PreservesDependenciesAndFailedSourceOutcomesAsync()
+    {
+        var missing = new TestCaseId("missing");
+        var exact = new TestCaseDescriptor { Id = new TestCaseId("exact"), Dependencies = [missing] };
+        Assert.Throws<MissingDependencyException>(() => ParallelScheduler.Plan([exact], null, default));
+
+        var info = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("info"),
+            DependencyInfos = [new DependencyInfo { DependsOnId = missing }]
+        };
+        var incomplete = ParallelScheduler.Plan([info], null, default);
+        Assert.NotNull(incomplete.Tracker);
+        Assert.True(Assert.Single(await CollectBatchesAsync(incomplete.Batches)).HasUnresolvedDependencies);
+
+        var failed = new HashSet<TestCaseId> { missing };
+        var skipped = ParallelScheduler.Plan([info], failed, default);
+        Assert.NotNull(skipped.Tracker);
+        Assert.True(Assert.Single(await CollectBatchesAsync(skipped.Batches)).IsSkipBatch);
+        Assert.NotNull(ParallelScheduler.Plan([CreateTest("other")], failed, default).Tracker);
+    }
+
+    [Test]
+    public async Task IndependentPlan_ObservesCancellationBetweenBatchesAsync()
+    {
+        using var stop = new CancellationTokenSource();
+        var plan = ParallelScheduler.Plan(
+            [CreateTest("first", parallelLimit: 2), CreateTest("second", parallelLimit: 3)], null, stop.Token);
+        await using var reader = plan.Batches.GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal("first", Assert.Single(reader.Current.Tests).Id.Value);
+        stop.Cancel();
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => reader.MoveNextAsync().AsTask());
+        Assert.Equal(stop.Token, error.CancellationToken);
+    }
+
+    [Test]
     public async Task MethodDependencies_WaitForAllSelectedRowsAndPropagateNonPassingOutcomesAsync()
     {
         var prerequisite = new TestCaseId("Tests.Prepare");
@@ -225,10 +338,13 @@ public sealed class ParallelSchedulerTests
             })
             .Build();
 
-    private static async Task<List<TestBatch>> CollectBatchesAsync(ParallelScheduler scheduler)
+    private static Task<List<TestBatch>> CollectBatchesAsync(ParallelScheduler scheduler) =>
+        CollectBatchesAsync(scheduler.GetExecutionBatchesAsync(CancellationToken.None));
+
+    private static async Task<List<TestBatch>> CollectBatchesAsync(IAsyncEnumerable<TestBatch> source)
     {
         var batches = new List<TestBatch>();
-        await foreach (var batch in scheduler.GetExecutionBatchesAsync(CancellationToken.None))
+        await foreach (var batch in source)
         {
             batches.Add(batch);
         }

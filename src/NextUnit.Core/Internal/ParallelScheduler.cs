@@ -12,6 +12,41 @@ internal sealed class ParallelScheduler
     private readonly int _globalMaxDegreeOfParallelism;
     private readonly ConcurrentDictionary<TestCaseId, TestOutcome> _outcomes = new();
 
+    // The engine owns the expanded selection for the lifetime of this run. A uniform
+    // independent batch can therefore share that list without another copy.
+    public static (IAsyncEnumerable<TestBatch> Batches, ParallelScheduler? Tracker) Plan(
+        List<TestCaseDescriptor> selection,
+        IReadOnlySet<TestCaseId>? unsuccessfulMethods,
+        CancellationToken token)
+    {
+        if (unsuccessfulMethods is { Count: > 0 }
+            || selection.Exists(static t => t.Dependencies.Count != 0 || t.DependencyInfos.Count != 0))
+        {
+            var tracker = new ParallelScheduler(DependencyGraph.Build(selection, unsuccessfulMethods));
+            return (tracker.GetExecutionBatchesAsync(token), tracker);
+        }
+
+        // Match DependencyGraph.Build's duplicate and null ID diagnostics before setup,
+        // including when a hand-written registry is invalid and the run was cancelled.
+        var ids = new Dictionary<TestCaseId, byte>(selection.Count);
+        foreach (var test in selection)
+        {
+            ids.Add(test.Id, 0);
+        }
+        return (IndependentAsync(selection, token), null);
+    }
+
+    private static async IAsyncEnumerable<TestBatch> IndependentAsync(
+        List<TestCaseDescriptor> selection, [EnumeratorCancellation] CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        foreach (var batch in GroupIntoBatches(selection, Environment.ProcessorCount, token))
+        {
+            token.ThrowIfCancellationRequested();
+            yield return batch;
+        }
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ParallelScheduler"/> class.
     /// </summary>
@@ -121,10 +156,11 @@ internal sealed class ParallelScheduler
             }
 
             // Collect all tests that are ready to run, separating those to skip
-            var readyTests = new List<DependencyGraph.Node>();
+            var readyTests = new List<TestCaseDescriptor>(ready.Count);
             var testsToSkip = new List<DependencyGraph.Node>();
             while (ready.Count > 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var node = ready.Dequeue();
                 if (!AreDependenciesComplete(node, completed))
                 {
@@ -137,7 +173,7 @@ internal sealed class ParallelScheduler
                 }
                 else
                 {
-                    readyTests.Add(node);
+                    readyTests.Add(node.Test);
                 }
             }
 
@@ -170,10 +206,11 @@ internal sealed class ParallelScheduler
             }
 
             // Group tests into batches based on parallel constraints
-            var batches = GroupIntoBatches(readyTests);
+            var batches = GroupIntoBatches(readyTests, _globalMaxDegreeOfParallelism, cancellationToken);
 
             foreach (var batch in batches)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return batch;
 
                 // Mark all tests in this batch as completed
@@ -216,181 +253,160 @@ internal sealed class ParallelScheduler
         };
     }
 
-    /// <summary>
-    /// Groups ready tests into batches based on parallel execution constraints.
-    /// </summary>
-    /// <param name="readyTests">The list of tests ready for execution.</param>
-    /// <returns>A list of test batches.</returns>
-    private List<TestBatch> GroupIntoBatches(List<DependencyGraph.Node> readyTests)
+    private static List<TestBatch> GroupIntoBatches(
+        List<TestCaseDescriptor> ready, int maxDegree, CancellationToken token)
     {
-        var batches = new List<TestBatch>();
-
-        // Serial batches run exclusively, including tests that also inherit a parallel group.
-        var groupedTests = readyTests
-            .Where(n => n.Test.Parallel.ParallelGroup is not null && !n.Test.Parallel.NotInParallel)
-            .GroupBy(n => n.Test.Parallel.ParallelGroup!)
-            .Select(g => (Group: g.Key, Nodes: g.OrderByDescending(n => n.Test.Priority).ToList()))
-            .ToList();
-
-        // Sort ungrouped tests by priority (descending - higher priority first)
-        var ungroupedTests = readyTests
-            .Where(n => n.Test.Parallel.ParallelGroup is null || n.Test.Parallel.NotInParallel)
-            .OrderByDescending(n => n.Test.Priority)
-            .ToList();
-
-        // Create batches for each parallel group (group runs exclusively)
-        foreach (var (groupKey, nodes) in groupedTests)
+        if (ready.Count == 0)
         {
-            var groupTests = nodes.Select(n => n.Test).ToList();
-            var limit = groupTests.Min(t => t.Parallel.ParallelLimit) ?? _globalMaxDegreeOfParallelism;
-
-            batches.Add(new TestBatch
-            {
-                Tests = groupTests,
-                MaxDegreeOfParallelism = limit,
-                IsSerial = false,
-                ParallelGroup = groupKey,
-                ConstraintKeys = Array.Empty<string>()
-            });
+            return [];
         }
 
-        // Handle ungrouped tests
-        // Separate by constraint keys and NotInParallel flag
-        var serialWithoutKeys = ungroupedTests
-            .Where(n => n.Test.Parallel.NotInParallel && n.Test.Parallel.ConstraintKeys.Count == 0)
-            .ToList();
-
-        var serialWithKeys = ungroupedTests
-            .Where(n => n.Test.Parallel.NotInParallel && n.Test.Parallel.ConstraintKeys.Count > 0)
-            .ToList();
-
-        var parallelTests = ungroupedTests
-            .Where(n => !n.Test.Parallel.NotInParallel)
-            .ToList();
-
-        // Tests without constraint keys share the same global serial constraint.
-        if (serialWithoutKeys.Count > 0)
+        if (IsUniform(ready, token))
         {
-            batches.Add(new TestBatch
-            {
-                Tests = serialWithoutKeys.Select(static node => node.Test).ToList(),
-                MaxDegreeOfParallelism = 1,
-                IsSerial = true,
-                ParallelGroup = null,
-                ConstraintKeys = Array.Empty<string>()
-            });
+            return [Batch(ready, ready[0].Parallel.ParallelLimit ?? maxDegree)];
         }
 
-        // Group tests with constraint keys by their keys
-        // Tests sharing any constraint key cannot run in parallel
-        var constraintKeyGroups = GroupByConstraintKeys(serialWithKeys);
-        foreach (var constraintGroup in constraintKeyGroups)
+        // A serial constraint takes precedence even when a test inherits a group.
+        static bool InGroup(TestCaseDescriptor test) =>
+            !test.Parallel.NotInParallel && test.Parallel.ParallelGroup is not null;
+
+        var result = new List<TestBatch>();
+        foreach (var group in ready.Where(InGroup).GroupBy(static t => t.Parallel.ParallelGroup!))
         {
-            batches.Add(new TestBatch
-            {
-                Tests = constraintGroup.Nodes.Select(static node => node.Test).ToList(),
-                MaxDegreeOfParallelism = 1,
-                IsSerial = true,
-                ParallelGroup = null,
-                ConstraintKeys = constraintGroup.Keys.ToArray()
-            });
+            token.ThrowIfCancellationRequested();
+            var ordered = group.OrderByDescending(static t => t.Priority).ToList();
+            result.Add(Batch(ordered, ordered.Min(static t => t.Parallel.ParallelLimit) ?? maxDegree, group: group.Key));
         }
 
-        // Group parallel tests by their ParallelLimit, preserving priority order within each group
-        var testsByLimit = parallelTests.GroupBy(n => n.Test.Parallel.ParallelLimit ?? _globalMaxDegreeOfParallelism);
-        foreach (var group in testsByLimit)
+        var serial = new List<TestCaseDescriptor>();
+        var keyed = new List<TestCaseDescriptor>();
+        var parallel = new List<TestCaseDescriptor>();
+        foreach (var test in ready.Where(static t => !InGroup(t)).OrderByDescending(static t => t.Priority))
         {
-            batches.Add(new TestBatch
+            token.ThrowIfCancellationRequested();
+            if (!test.Parallel.NotInParallel)
             {
-                Tests = group.Select(static node => node.Test).ToList(),
-                MaxDegreeOfParallelism = group.Key,
-                IsSerial = false,
-                ParallelGroup = null,
-                ConstraintKeys = Array.Empty<string>()
-            });
+                parallel.Add(test);
+            }
+            else if (test.Parallel.ConstraintKeys.Count == 0)
+            {
+                serial.Add(test);
+            }
+            else
+            {
+                keyed.Add(test);
+            }
         }
 
-        return batches;
+        if (serial.Count > 0)
+        {
+            result.Add(Batch(serial, 1, serial: true));
+        }
+        if (keyed.Count > 0)
+        {
+            AddSerialGroups(keyed, result, token);
+        }
+        foreach (var group in parallel.GroupBy(t => t.Parallel.ParallelLimit ?? maxDegree))
+        {
+            token.ThrowIfCancellationRequested();
+            result.Add(Batch(group.ToList(), group.Key));
+        }
+        return result;
     }
 
-    /// <summary>
-    /// Groups tests by constraint keys using union-find to merge tests sharing any key.
-    /// </summary>
-    private static List<ConstraintKeyGroup> GroupByConstraintKeys(List<DependencyGraph.Node> tests)
+    private static bool IsUniform(List<TestCaseDescriptor> ready, CancellationToken token)
     {
-        if (tests.Count == 0)
+        var first = ready[0];
+        foreach (var test in ready)
         {
-            return new List<ConstraintKeyGroup>();
-        }
-
-        // Build a mapping of constraint key to test indices
-        var keyToIndices = new Dictionary<string, List<int>>();
-        for (var i = 0; i < tests.Count; i++)
-        {
-            foreach (var key in tests[i].Test.Parallel.ConstraintKeys)
+            token.ThrowIfCancellationRequested();
+            if (test.Priority != first.Priority || test.Parallel.NotInParallel ||
+                test.Parallel.ParallelGroup is not null || test.Parallel.ParallelLimit != first.Parallel.ParallelLimit)
             {
-                if (!keyToIndices.TryGetValue(key, out var indices))
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static TestBatch Batch(List<TestCaseDescriptor> tests, int limit,
+        bool serial = false, string? group = null, IReadOnlyList<string>? keys = null) => new()
+        {
+            Tests = tests,
+            MaxDegreeOfParallelism = limit,
+            IsSerial = serial,
+            ParallelGroup = group,
+            ConstraintKeys = keys ?? []
+        };
+
+    private static void AddSerialGroups(List<TestCaseDescriptor> tests, List<TestBatch> result, CancellationToken token)
+    {
+        // A negative root stores the component size. Non-roots point to a parent.
+        var parents = new int[tests.Count];
+        Array.Fill(parents, -1);
+        int Find(int index)
+        {
+            while (parents[index] >= 0)
+            {
+                var next = parents[index];
+                if (parents[next] >= 0)
                 {
-                    indices = new List<int>();
-                    keyToIndices[key] = indices;
+                    parents[index] = parents[next];
                 }
-                indices.Add(i);
+                index = next;
             }
+            return index;
         }
 
-        // Union-find to group tests sharing any constraint key
-        var parent = new int[tests.Count];
-        for (var i = 0; i < parent.Length; i++)
-        {
-            parent[i] = i;
-        }
-
-        int Find(int x)
-        {
-            if (parent[x] != x)
-            {
-                parent[x] = Find(parent[x]);
-            }
-            return parent[x];
-        }
-
-        void Union(int x, int y)
-        {
-            var px = Find(x);
-            var py = Find(y);
-            if (px != py)
-            {
-                parent[px] = py;
-            }
-        }
-
-        // Union tests that share any constraint key
-        foreach (var indices in keyToIndices.Values)
-        {
-            for (var i = 1; i < indices.Count; i++)
-            {
-                Union(indices[0], indices[i]);
-            }
-        }
-
-        // Group tests by their root parent
-        var groups = new Dictionary<int, (HashSet<string> Keys, List<DependencyGraph.Node> Nodes)>();
+        var owner = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < tests.Count; i++)
         {
+            token.ThrowIfCancellationRequested();
+            foreach (var key in tests[i].Parallel.ConstraintKeys)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!owner.TryGetValue(key, out var previous))
+                {
+                    owner.Add(key, i);
+                    continue;
+                }
+                var a = Find(previous);
+                var b = Find(i);
+                if (a == b)
+                {
+                    continue;
+                }
+                if (parents[a] > parents[b])
+                {
+                    (a, b) = (b, a);
+                }
+                parents[a] += parents[b];
+                parents[b] = a;
+            }
+        }
+
+        // Component order is the first occurrence in priority order, independent of the chosen root.
+        var groups = new Dictionary<int, (List<TestCaseDescriptor> Cases, List<string> Keys)>();
+        for (var i = 0; i < tests.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
             var root = Find(i);
             if (!groups.TryGetValue(root, out var group))
             {
-                group = (new HashSet<string>(), new List<DependencyGraph.Node>());
-                groups[root] = group;
+                group = (new List<TestCaseDescriptor>(-parents[root]), []);
+                groups.Add(root, group);
+                result.Add(Batch(group.Cases, 1, serial: true, keys: group.Keys));
             }
-            group.Nodes.Add(tests[i]);
-            foreach (var key in tests[i].Test.Parallel.ConstraintKeys)
+            group.Cases.Add(tests[i]);
+            foreach (var key in tests[i].Parallel.ConstraintKeys)
             {
-                group.Keys.Add(key);
+                token.ThrowIfCancellationRequested();
+                if (owner.Remove(key))
+                {
+                    group.Keys.Add(key);
+                }
             }
         }
-
-        return groups.Values.Select(g => new ConstraintKeyGroup(g.Keys, g.Nodes)).ToList();
     }
 
     /// <summary>
@@ -428,18 +444,6 @@ internal sealed class ParallelScheduler
             }
         }
         return false;
-    }
-
-    private sealed class ConstraintKeyGroup
-    {
-        public ConstraintKeyGroup(HashSet<string> keys, List<DependencyGraph.Node> nodes)
-        {
-            Keys = keys;
-            Nodes = nodes;
-        }
-
-        public HashSet<string> Keys { get; }
-        public List<DependencyGraph.Node> Nodes { get; }
     }
 }
 

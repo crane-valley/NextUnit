@@ -108,6 +108,29 @@ public sealed class ExecutionIsolationTests
     }
 
     [Test]
+    public async Task DuplicateIds_AreRejectedBeforeSetupEvenOnACancelledRunAsync()
+    {
+        var engine = new TestExecutionEngine();
+        var entered = false;
+        engine.SetGlobalAssemblyLifecycle([(_, _) =>
+        {
+            entered = true;
+            return Task.CompletedTask;
+        }], null);
+
+        var duplicates = new[] { Case("same"), Case("same") };
+        var expected = Assert.Throws<ArgumentException>(() => DependencyGraph.Build(duplicates));
+        foreach (var token in new[] { CancellationToken.None, new CancellationToken(true) })
+        {
+            var actual = await Assert.ThrowsAsync<ArgumentException>(() => engine.RunAsync(duplicates, new RecordingSink(), token));
+            Assert.Equal(expected.Message, actual.Message);
+            Assert.False(entered);
+        }
+        await engine.RunAsync([Case("valid")], new RecordingSink(), default);
+        Assert.True(entered);
+    }
+
+    [Test]
     public async Task PreCancelledAssembly_DoesNotTearDownAnUnenteredScopeAsync()
     {
         var hooks = 0;

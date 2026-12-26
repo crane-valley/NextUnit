@@ -153,11 +153,8 @@ internal sealed class TestExecutionEngine
         // Note: Assembly lifecycle methods should be set via SetGlobalAssemblyLifecycle before calling RunAsync.
         // This ensures global lifecycle methods from all test classes are properly collected.
 
-        var graph = DependencyGraph.Build(testCasesList, expansion.UnsuccessfulMethods);
-        var scheduler = new ParallelScheduler(graph);
-
-        // Wrap sink to track outcomes for ProceedOnFailure support
-        var trackingSink = new OutcomeTrackingSink(sink, scheduler);
+        var plan = ParallelScheduler.Plan(testCasesList, expansion.UnsuccessfulMethods, cancellationToken);
+        var trackingSink = plan.Tracker is null ? sink : new OutcomeTrackingSink(sink, plan.Tracker);
 
         // Capture the run-body exception rather than letting it propagate directly, so cleanup failures
         // can be surfaced alongside it. Throwing from the finally would overwrite an in-flight exception
@@ -197,7 +194,7 @@ internal sealed class TestExecutionEngine
             }
             else
             {
-                await foreach (var batch in scheduler.GetExecutionBatchesAsync(cancellationToken).ConfigureAwait(false))
+                await foreach (var batch in plan.Batches.ConfigureAwait(false))
                 {
                     await ExecuteBatchAsync(batch, trackingSink, cancellationToken).ConfigureAwait(false);
                 }
@@ -273,9 +270,8 @@ internal sealed class TestExecutionEngine
     /// </summary>
     /// <remarks>
     /// Deferred enumeration is the one runtime expansion that does not happen at discovery, so this
-    /// is where it lands: before the dependency graph is built, which means everything downstream --
-    /// the graph, the scheduler, retry, reporting -- sees ordinary test cases and needs no knowledge
-    /// of deferral at all.
+    /// is where it lands. Scheduling, retry and reporting can then work with ordinary test cases
+    /// regardless of whether a dependency graph is needed.
     /// <para>
     /// A source that fails is reported as an error on its own placeholder rather than aborting the
     /// run. There are no rows to attribute the failure to, and one unreachable data source must not

@@ -165,6 +165,11 @@ dotnet run -c Release --no-build --project benchmarks/NextUnit.Benchmarks/NextUn
   --filter "*TestSuiteExecutionBenchmarks*"
 ```
 
+The scheduler benchmarks cover independent tests, dependency chains, distinct constraint keys
+and overlapping keys. Compare each method against its own history. `PlanAndBatchAsync` includes
+planning from the selected descriptors and verifies the case count. `CreateExecutionBatchesAsync`
+starts with a dependency graph prepared outside the timed operation.
+
 BenchmarkDotNet also remains available for cross-framework distribution analysis and build
 benchmarks:
 
