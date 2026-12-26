@@ -23,9 +23,9 @@ internal static class RegistryEmitter
         ImmutableArray<LifecycleMethodDescriptor> beforeLifecycle,
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         int maxTestCasesPerMethod,
-        bool generateIndex)
+        (bool GenerateIndex, bool CompactRepeats) flags)
     {
-        var index = generateIndex ? new TestIndexBuilder() : null;
+        var index = flags.GenerateIndex ? new TestIndexBuilder() : null;
         var lifecycleMethods = beforeLifecycle.Concat(afterLifecycle).ToList();
         var lifecycleByType = lifecycleMethods
             .GroupBy(l => l.FullyQualifiedTypeName)
@@ -38,10 +38,11 @@ internal static class RegistryEmitter
         writer.Indent();
         EmitEmptyArrayFields(writer);
 
-        EmitDescriptorArrayProperty(writer, "TestCases", "global::NextUnit.Internal.TestCaseDescriptor", () =>
+        var compact = flags.CompactRepeats && partition.HasStaticRepeats;
+        EmitStaticProperty(writer, compact, partition.StaticCount, () =>
         {
-            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index);
-            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index);
+            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index, compact);
+            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index, compact);
         });
 
         EmitDescriptorArrayProperty(writer, "TestDataDescriptors", "global::NextUnit.Internal.TestDataDescriptor", () =>
@@ -144,18 +145,43 @@ internal static class RegistryEmitter
         writer.WriteLine();
     }
 
+    private static void EmitStaticProperty(CodeWriter writer, bool compact, long count, Action emitElements)
+    {
+        const string item = "global::NextUnit.Internal.TestCaseDescriptor";
+        if (!compact)
+        {
+            EmitDescriptorArrayProperty(writer, "TestCases", item, emitElements);
+            return;
+        }
+
+        writer.WriteLine($"public static global::System.Collections.Generic.IReadOnlyList<{item}> TestCases {{ get; }} = CreateTestCases();");
+        writer.WriteLine();
+        writer.WriteLine($"private static {item}[] CreateTestCases()");
+        writer.WriteLine("{");
+        writer.Indent();
+        writer.WriteLine($"const int count = {count.ToString(CultureInfo.InvariantCulture)};");
+        writer.WriteLine($"var cases = new {item}[count];");
+        writer.WriteLine("var next = 0;");
+        emitElements();
+        writer.WriteLine("return cases;");
+        writer.Unindent();
+        writer.WriteLine("}");
+        writer.WriteLine();
+    }
+
     private static void EmitRegularTestCases(
         CodeWriter writer,
         List<TestMethodDescriptor> tests,
         Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
-        TestIndexBuilder? index)
+        TestIndexBuilder? index,
+        bool compact)
     {
         foreach (var test in tests)
         {
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
             if (test.ArgumentSets.IsDefaultOrEmpty)
             {
-                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, test.Id, test.DisplayName, null);
+                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, test.Id, test.DisplayName, null);
                 continue;
             }
 
@@ -163,7 +189,7 @@ internal static class RegistryEmitter
             {
                 var arguments = test.ArgumentSets[i];
                 var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, arguments);
-                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
+                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
             }
         }
     }
@@ -180,7 +206,8 @@ internal static class RegistryEmitter
         CodeWriter writer,
         List<EmittableTestMethod> tests,
         Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
-        TestIndexBuilder? index)
+        TestIndexBuilder? index,
+        bool compact)
     {
         foreach (var emittable in tests)
         {
@@ -191,7 +218,7 @@ internal static class RegistryEmitter
             {
                 var name = DisplayNameFormatter.BuildMatrixDisplayName(
                     test.MethodName, test.CustomDisplayName, test.MatrixParameters, combinations[i]);
-                TestCaseEmitter.EmitStaticCases(writer, index, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
+                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
             }
         }
     }
@@ -351,6 +378,8 @@ internal static class RegistryEmitter
     /// </remarks>
     private sealed class TestPartition
     {
+        public long StaticCount { get; private set; }
+        public bool HasStaticRepeats { get; private set; }
         public List<TestMethodDescriptor> RegularTests { get; } = new();
         public List<EmittableTestMethod> MatrixTests { get; } = new();
         public List<TestMethodDescriptor> TestDataTests { get; } = new();
@@ -372,7 +401,15 @@ internal static class RegistryEmitter
             {
                 var test = emittable.Test;
 
-                switch (TestExpansionClassifier.Classify(test))
+                var kind = TestExpansionClassifier.Classify(test);
+                if (kind is TestExpansionKind.Regular or TestExpansionKind.Matrix)
+                {
+                    // Use the validated count, which already accounts for exclusions and repeats.
+                    partition.StaticCount += emittable.ProjectedCount;
+                    partition.HasStaticRepeats |= test.RepeatCount > 1 && emittable.ProjectedCount > 0;
+                }
+
+                switch (kind)
                 {
                     case TestExpansionKind.CombinedDataSource:
                         partition.CombinedDataSourceTests.Add(test);

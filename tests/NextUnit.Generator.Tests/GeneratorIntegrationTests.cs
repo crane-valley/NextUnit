@@ -54,8 +54,10 @@ public class GeneratorIntegrationTests
             rows.Order(StringComparer.Ordinal));
     }
 
-    [Fact]
-    public async Task StaticCases_PreserveIdentityDisplayNamesAndRepeatOrderAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaticCases_PreserveIdentityDisplayNamesAndRepeatOrderAsync(bool compact)
     {
         const string source = """
             using System.Linq;
@@ -73,16 +75,28 @@ public class GeneratorIntegrationTests
                 public void Inline(int x) { }
                 [Test, Repeat(2)] public void Grid([Matrix(7, 9)] int x) { }
 
-                public static string[] ReadRows(CancellationToken token) =>
-                    NextUnit.Generated.GeneratedTestRegistry.TestCases
-                        .Select(t => $"{t.Id.Value}|{t.DisplayName}|{t.RepeatIndex}|{(t.Arguments is { Length: 0 } ? "empty" : t.Arguments?[0])}")
+                public static string[] ReadRows(CancellationToken token)
+                {
+                    var tests = NextUnit.Generated.GeneratedTestRegistry.TestCases;
+                    if (ReferenceEquals(tests[1], tests[2]) || ReferenceEquals(tests[1].Arguments, tests[2].Arguments))
+                    {
+                        throw new System.InvalidOperationException("Repeats must have independent descriptors and argument arrays.");
+                    }
+
+                    return tests.Select(t => $"{t.Id.Value}|{t.DisplayName}|{t.RepeatIndex}|{(t.Arguments is { Length: 0 } ? "empty" : t.Arguments?[0])}")
                         .ToArray();
+                }
             }
             """;
 
         var token = TestContext.Current.CancellationToken;
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
-        GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(new Dictionary<string, string>
+        {
+            ["build_property.NextUnitCompactRepeats"] = compact.ToString(),
+            ["build_property.NextUnitGenerateTestIndex"] = "true",
+        });
+        GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false, options)
             .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics, token);
         Assert.Empty(diagnostics);
         var rows = GeneratorDriverHarness.ReadRows(generated, "TestProject.TestClass", token);
@@ -102,5 +116,82 @@ public class GeneratorIntegrationTests
                 "TestProject.TestClass.Grid[M1]#1|Grid(x: 9) (Repeat #2)|1|9"
             },
             rows);
+    }
+
+    [Fact]
+    public async Task CompactRepeats_BoundGeneratedSourceAndPreserveEscapedTextAsync()
+    {
+        const string source = """
+            using System.Threading;
+            using NextUnit;
+            namespace TestProject;
+            public sealed class Many
+            {
+                [Test, Repeat(10000), DisplayName("say \"hi\" {x} \\ $")]
+                public void Stress() { }
+                public static string[] ReadRows(CancellationToken token)
+                {
+                    var tests = NextUnit.Generated.GeneratedTestRegistry.TestCases;
+                    var last = tests[^1];
+                    return [tests.Count.ToString(), last.Id.Value, last.DisplayName, last.RepeatIndex.ToString()!];
+                }
+            }
+            """;
+        var token = TestContext.Current.CancellationToken;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(new Dictionary<string, string>
+        {
+            ["build_property.NextUnitCompactRepeats"] = "true",
+        });
+        var driver = GeneratorDriverHarness.CreateDriver(false, options)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics, token);
+        Assert.Empty(diagnostics);
+        var registry = driver.GetRunResult().Results.Single().GeneratedSources
+            .Single(item => item.HintName == "GeneratedTestRegistry.g.cs");
+        Assert.True(registry.SourceText.Length < 32_768);
+        Xunit.Assert.DoesNotContain("TestIndexV1", registry.SourceText.ToString());
+
+        var rows = GeneratorDriverHarness.ReadRows(generated, "TestProject.Many", token);
+        Xunit.Assert.Equal(new[] { "10000", "TestProject.Many.Stress#9999", "say \"hi\" {x} \\ $ (Repeat #10000)", "9999" }, rows);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaticArraySizeMatchesAdmittedRowsWhenInputsConflictAsync(bool compact)
+    {
+        // The standalone generator can see invalid counts without the NU0023 analyzer.
+        const string source = """
+            using System.Linq;
+            using System.Threading;
+            using NextUnit;
+            namespace TestProject;
+            public sealed class Mixed
+            {
+                [Test, Repeat(0)] public void Zero() { }
+                [Test, Repeat(-1)] public void Negative() { }
+                [Test, Repeat(2), MatrixExclusion(7)] public void Empty([Matrix(7)] int n) { }
+                [Test, Repeat(2), Arguments(5)] public void Grid([Matrix(1, 2)] int n) { }
+
+                public static string[] ReadRows(CancellationToken token) =>
+                    NextUnit.Generated.GeneratedTestRegistry.TestCases.Select(t => t.Id.Value).ToArray();
+            }
+            """;
+        var token = TestContext.Current.CancellationToken;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(new Dictionary<string, string>
+        {
+            ["build_property.NextUnitCompactRepeats"] = compact.ToString(),
+        });
+        GeneratorDriverHarness.CreateDriver(false, options)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics, token);
+        Assert.Equal("NEXTUNIT004", Assert.Single(diagnostics).Id);
+        var rows = GeneratorDriverHarness.ReadRows(generated, "TestProject.Mixed", token);
+        Xunit.Assert.Equal(new[]
+        {
+            "TestProject.Mixed.Negative", "TestProject.Mixed.Zero",
+            "TestProject.Mixed.Grid[M0]#0", "TestProject.Mixed.Grid[M0]#1",
+            "TestProject.Mixed.Grid[M1]#0", "TestProject.Mixed.Grid[M1]#1"
+        }, rows);
     }
 }

@@ -44,10 +44,12 @@ public sealed class TestIndexTests
         Assert.Throws<InvalidDataException>(() => IndexExporter.Export(unknown, "hash"));
     }
 
-    [Fact]
-    public async Task CompiledIndexUsesBaseIdsAndOmitsArgumentValuesAndLabelsAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompiledIndexUsesBaseIdsAndOmitsArgumentValuesAndLabelsAsync(bool compact)
     {
-        using var assembly = await CompileAsync(Source, "True");
+        using var assembly = await CompileAsync(Source, "True", compact);
         var encoded = IndexExporter.Export(assembly, "hash").Encode();
         Xunit.Assert.DoesNotContain("private", Encoding.UTF8.GetString(encoded));
         using var input = new MemoryStream(encoded);
@@ -137,11 +139,14 @@ public sealed class TestIndexTests
         return JsonSerializer.Deserialize<JsonElement>(output.ToArray());
     }
 
-    private static async Task<MemoryStream> CompileAsync(string source, string? enabled)
+    private static async Task<MemoryStream> CompileAsync(string source, string? enabled, bool compact = false)
     {
         var token = TestContext.Current.CancellationToken;
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
-        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        var options = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["build_property.NextUnitCompactRepeats"] = compact.ToString(),
+        };
         if (enabled is not null)
         {
             options.Add("build_property.NextUnitGenerateTestIndex", enabled);

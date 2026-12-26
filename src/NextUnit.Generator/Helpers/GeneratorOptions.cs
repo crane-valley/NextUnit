@@ -18,9 +18,11 @@ internal static class GeneratorOptions
     /// </summary>
     public const string MaxTestCasesPerMethodKey = "build_property.NextUnitMaxTestCasesPerMethod";
 
-    public static bool GenerateTestIndex(AnalyzerConfigOptions options)
-        => options.TryGetValue("build_property.NextUnitGenerateTestIndex", out var raw)
-            && bool.TryParse(raw, out var value) && value;
+    public static (bool GenerateIndex, bool CompactRepeats) ReadRegistryFlags(AnalyzerConfigOptions options)
+        => (Enabled(options, "build_property.NextUnitGenerateTestIndex"), Enabled(options, "build_property.NextUnitCompactRepeats"));
+
+    private static bool Enabled(AnalyzerConfigOptions options, string key)
+        => options.TryGetValue(key, out var raw) && bool.TryParse(raw, out var value) && value;
 
     /// <summary>
     /// Reads the configured cap on emitted test cases per test method.
