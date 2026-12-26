@@ -8,6 +8,7 @@ namespace NextUnit.Internal;
 /// </summary>
 internal sealed class ParallelScheduler
 {
+    private const int Completed = -1;
     private readonly DependencyGraph _graph;
     private readonly int _globalMaxDegreeOfParallelism;
     private readonly ConcurrentDictionary<TestCaseId, TestOutcome> _outcomes = new();
@@ -86,9 +87,11 @@ internal sealed class ParallelScheduler
             n => n.RemainingPrerequisites);
 
         var ready = new Queue<DependencyGraph.Node>(
-            _graph.Nodes.Values.Where(n => remainingDeps[n.Test.Id] == 0));
+            _graph.Nodes.Values.Where(static n => n.RemainingPrerequisites == 0));
 
-        var completed = _graph.UnsuccessfulMethods?.ToHashSet() ?? [];
+        // remainingDeps already records completed rows. Only method-wide dependencies
+        // and failed deferred sources need a completion marker outside that table.
+        var completedMethods = _graph.UnsuccessfulMethods?.ToHashSet() ?? [];
         var finishedRows = new Dictionary<TestCaseId, int>();
         var processed = 0;
 
@@ -106,8 +109,7 @@ internal sealed class ParallelScheduler
         void Complete(DependencyGraph.Node node)
         {
             processed++;
-            remainingDeps[node.Test.Id] = -1;
-            completed.Add(node.Test.Id);
+            remainingDeps[node.Test.Id] = Completed;
             ReleaseDependents(node.Dependents);
             if (node.Method is not { Dependents.Count: > 0 } method)
             {
@@ -124,7 +126,7 @@ internal sealed class ParallelScheduler
             finishedRows[method.Id] = count;
             if (count == method.RowCount)
             {
-                completed.Add(method.Id);
+                completedMethods.Add(method.Id);
                 ReleaseDependents(method.Dependents);
             }
         }
@@ -136,7 +138,7 @@ internal sealed class ParallelScheduler
             if (ready.Count == 1)
             {
                 var single = ready.Dequeue();
-                if (!AreDependenciesComplete(single, completed))
+                if (!AreDependenciesComplete(single, remainingDeps, completedMethods))
                 {
                     continue;
                 }
@@ -162,7 +164,7 @@ internal sealed class ParallelScheduler
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var node = ready.Dequeue();
-                if (!AreDependenciesComplete(node, completed))
+                if (!AreDependenciesComplete(node, remainingDeps, completedMethods))
                 {
                     // Dependencies not complete yet, can't run - shouldn't happen as we check remainingDeps
                     continue;
@@ -228,7 +230,7 @@ internal sealed class ParallelScheduler
             cancellationToken.ThrowIfCancellationRequested();
             yield return new TestBatch
             {
-                Tests = _graph.Nodes.Values.Where(n => remainingDeps[n.Test.Id] >= 0).Select(n => n.Test).ToArray(),
+                Tests = _graph.Nodes.Values.Where(n => remainingDeps[n.Test.Id] != Completed).Select(n => n.Test).ToArray(),
                 HasUnresolvedDependencies = true,
                 MaxDegreeOfParallelism = 1,
                 IsSerial = true,
@@ -409,17 +411,15 @@ internal sealed class ParallelScheduler
         }
     }
 
-    /// <summary>
-    /// Checks whether all dependencies of a test have completed.
-    /// </summary>
-    /// <param name="node">The test node to check.</param>
-    /// <param name="completed">The set of completed test identifiers.</param>
-    /// <returns><c>true</c> if all dependencies have completed; otherwise, <c>false</c>.</returns>
-    private static bool AreDependenciesComplete(DependencyGraph.Node node, HashSet<TestCaseId> completed)
+    private static bool AreDependenciesComplete(
+        DependencyGraph.Node node,
+        Dictionary<TestCaseId, int> remainingDeps,
+        HashSet<TestCaseId> completedMethods)
     {
         foreach (var depInfo in node.Test.DependencyInfos)
         {
-            if (!completed.Contains(depInfo.DependsOnId))
+            var id = depInfo.DependsOnId;
+            if (remainingDeps.GetValueOrDefault(id) != Completed && !completedMethods.Contains(id))
             {
                 return false;
             }

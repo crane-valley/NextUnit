@@ -243,6 +243,29 @@ public sealed class ParallelSchedulerTests
     }
 
     [Test]
+    public async Task DependencyCompletion_IsLocalToEachTraversalAsync()
+    {
+        var first = CreateTest("Tests.Prepare[0]");
+        var method = new TestCaseId("Tests.Prepare");
+        var dependent = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("Tests.Run"),
+            Dependencies = [first.Id, method],
+            DependencyInfos = [new() { DependsOnId = first.Id }, new() { DependsOnId = method }]
+        };
+        var graph = DependencyGraph.Build([dependent, first, CreateTest("Tests.Prepare[1]")]);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var batches = await CollectBatchesAsync(new ParallelScheduler(graph));
+            Assert.Equal(2, batches.Count);
+            Assert.Equal(2, batches[0].Tests.Count);
+            Assert.Equal(dependent.Id, Assert.Single(batches[1].Tests).Id);
+            Assert.False(batches[1].HasUnresolvedDependencies);
+        }
+    }
+
+    [Test]
     public async Task SingleReadyNode_PropagatesFailureThroughExactRowDependenciesAsync()
     {
         var tests = new List<TestCaseDescriptor> { CreateTest("Tests.First[0]") };
