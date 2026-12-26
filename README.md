@@ -213,6 +213,13 @@ NEXTUNIT_INCLUDE_CATEGORIES=Integration dotnet run --project MyProject.Tests
 NEXTUNIT_EXCLUDE_TAGS=Slow dotnet run --project MyProject.Tests
 ```
 
+## Independent data by key
+
+On the development branch, use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a
+string key. Load the input in the test body so a rerun of `PriceAsync[key-us]` reads only the US
+fixture. Reordering the keys keeps the UIDs stable. Use public labels because keys appear in UIDs.
+See [Independent data by key](docs/GETTING_STARTED.md#independent-data-by-key) for a complete example.
+
 ## Compact repeat registration
 
 On the development branch, projects with large static repeats can opt in to a smaller generated registry.

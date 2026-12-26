@@ -70,6 +70,12 @@ public class Calc
 {
     [ModuleInitializer] public static void Start() => File.AppendAllText("initialized.txt", "1");
     [Test, Repeat(2), Arguments("private value")] public void Add(string value) { }
+    [Test, KeyedData("cold"), KeyedData("hot")]
+    public void Load(string key)
+    {
+        File.AppendAllText("loaded.txt", key);
+        Assert.Equal("hot", key);
+    }
 }
 """
     directory = project(root, name, *packages, source=source, props="""
@@ -96,7 +102,9 @@ public class Calc
     listing = json.loads(dotnet(directory, tool, "list", assembly, index))
     hit = json.loads(dotnet(directory, tool, "find", assembly, index, "Calc.Add[0]#1"))
     miss = json.loads(dotnet(directory, tool, "find", assembly, index, "Calc.Add[0]#2"))
-    if (listing["known"] != 2 or listing["dynamic"] != 0 or len(listing["entries"]) != 1
+    keyed = json.loads(dotnet(directory, tool, "find", assembly, index, "Calc.Load[key-hot]"))
+    if (listing["known"] != 4 or listing["dynamic"] != 0 or len(listing["entries"]) != 3
+            or keyed["resolution"] != "known"
             or hit["resolution"] != "known" or miss["resolution"] != "absent"
             or "private value" in index.read_text()):
         raise RuntimeError(f"Incorrect static index in {package}")
@@ -109,8 +117,15 @@ public class Calc
         raise RuntimeError("The index tool ran a test assembly initializer.")
     if package == "NextUnit":
         tests = json.loads(dotnet(directory, assembly, "--list-tests", "json", "--progress", "off", "--no-ansi"))["tests"]
-        if not marker.is_file() or [t["uid"] for t in tests] != ["Calc.Add[0]#0", "Calc.Add[0]#1"]:
+        expected = ["Calc.Add[0]#0", "Calc.Add[0]#1", "Calc.Load[key-cold]", "Calc.Load[key-hot]"]
+        if not marker.is_file() or [t["uid"] for t in tests] != expected:
             raise RuntimeError("Runtime discovery did not confirm the sentinel and indexed UIDs.")
+        loads = directory / "loaded.txt"
+        if loads.exists():
+            raise RuntimeError("Discovery ran a keyed test body.")
+        dotnet(directory, assembly, "--filter-uid", "Calc.Load[key-hot]", "--minimum-expected-tests", "1")
+        if loads.read_text() != "hot":
+            raise RuntimeError("Key selection must load just the selected input once.")
 
 
 def check_discovery(root):

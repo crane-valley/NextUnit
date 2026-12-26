@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using NextUnit.Generator.Diagnostics;
 using NextUnit.Generator.Helpers;
 using NextUnit.Generator.Models;
+using NextUnit.Shared;
 
 namespace NextUnit.Generator.Validators;
 
@@ -11,22 +12,37 @@ namespace NextUnit.Generator.Validators;
 /// </summary>
 internal static class TestMethodValidator
 {
-    /// <summary>
-    /// Validates all test methods and reports diagnostics.
-    /// </summary>
-    public static void ValidateAll(
-        SourceProductionContext context,
-        ImmutableArray<TestMethodDescriptor> tests)
+    public static bool ValidateDataSources(SourceProductionContext context, TestMethodDescriptor test)
     {
-        ValidateDependencies(context, tests);
-
-        foreach (var test in tests)
+        if (test.HasKeyedData)
         {
-            ValidateDataSourceConflicts(context, test);
-            ValidateMatrixParameters(context, test);
-            ValidateClassDataSources(context, test);
-            ValidateCombinedParameterSources(context, test);
+            return ValidateKeyedData(context, test);
         }
+
+        ValidateDataSourceConflicts(context, test);
+        ValidateMatrixParameters(context, test);
+        ValidateClassDataSources(context, test);
+        ValidateCombinedParameterSources(context, test);
+        return true;
+    }
+
+    private static bool ValidateKeyedData(SourceProductionContext context, TestMethodDescriptor test)
+    {
+        if (test.KeyedSignature != KeyedDataSignature.Valid
+            || TestExpansionClassifier.Classify(test) != TestExpansionKind.Regular
+            || test.ArgumentSets.Any(static row => row.Key is null))
+        {
+            Report(context, GeneratorDiagnosticDescriptors.InvalidKeyedDataMethod, test.Id);
+            return false;
+        }
+
+        if (test.ArgumentSets.Any(static row => !TestDataKey.IsValid(row.Key)))
+        {
+            Report(context, GeneratorDiagnosticDescriptors.InvalidDataKey, test.Id);
+            return false;
+        }
+
+        return true;
     }
 
     // The pipeline models are value objects carrying no syntax references, so no symbol location
@@ -37,7 +53,7 @@ internal static class TestMethodValidator
         params object?[] messageArgs) =>
         context.ReportDiagnostic(Diagnostic.Create(descriptor, Location.None, messageArgs));
 
-    private static void ValidateDependencies(
+    public static void ValidateDependencies(
         SourceProductionContext context,
         ImmutableArray<TestMethodDescriptor> tests)
     {
@@ -102,8 +118,8 @@ internal static class TestMethodValidator
 
     public static void ValidateCaseIds(SourceProductionContext context, ImmutableArray<EmittableTestMethod> tests)
     {
-        // The input is sorted by method ID. Every nonempty expansion starts at zero, so
-        // matching first cases imply a collision without enumerating every row or repeat.
+        // Positional rows collide at index zero. Keyed rows can overlap anywhere in the
+        // declaration, even on a single method, so check every key within the method ID.
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < tests.Length; i++)
         {
@@ -112,7 +128,8 @@ internal static class TestMethodValidator
             if (!sameAsPrevious)
             {
                 seen.Clear();
-                if (test.TestDataSources.Length < 2 && (i + 1 == tests.Length || tests[i + 1].Test.Id != test.Id))
+                if (!test.HasKeyedData && test.TestDataSources.Length < 2
+                    && (i + 1 == tests.Length || tests[i + 1].Test.Id != test.Id))
                 {
                     continue;
                 }
@@ -123,7 +140,17 @@ internal static class TestMethodValidator
             switch (TestExpansionClassifier.Classify(test))
             {
                 case TestExpansionKind.Regular:
-                    duplicate = !seen.Add((test.ArgumentSets.IsDefaultOrEmpty ? "" : "[0]") + suffix);
+                    if (test.HasKeyedData)
+                    {
+                        foreach (var row in test.ArgumentSets)
+                        {
+                            duplicate |= !seen.Add(row.GetKeySuffix() + suffix);
+                        }
+                    }
+                    else
+                    {
+                        duplicate = !seen.Add((test.ArgumentSets.IsDefaultOrEmpty ? "" : "[0]") + suffix);
+                    }
                     break;
                 case TestExpansionKind.Matrix:
                     duplicate = !tests[i].MatrixCombinations.IsEmpty && !seen.Add("[M0]" + suffix);

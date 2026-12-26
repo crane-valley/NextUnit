@@ -23,7 +23,8 @@ internal sealed record TestMethodDescriptor
         string? skipReason,
         bool isExplicit,
         string? explicitReason,
-        EquatableArray<EquatableArray<ConstantValue>> argumentSets,
+        EquatableArray<ArgumentSet> argumentSets,
+        KeyedDataSignature keyedSignature,
         EquatableArray<TestDataSource> testDataSources,
         EquatableArray<ClassDataSource> classDataSources,
         EquatableArray<ParameterDescriptor> parameters,
@@ -69,6 +70,7 @@ internal sealed record TestMethodDescriptor
         IsExplicit = isExplicit;
         ExplicitReason = explicitReason;
         ArgumentSets = argumentSets;
+        KeyedSignature = keyedSignature;
         TestDataSources = testDataSources;
         ClassDataSources = classDataSources;
         Parameters = parameters;
@@ -119,7 +121,9 @@ internal sealed record TestMethodDescriptor
     public string? SkipReason { get; }
     public bool IsExplicit { get; }
     public string? ExplicitReason { get; }
-    public EquatableArray<EquatableArray<ConstantValue>> ArgumentSets { get; }
+    public EquatableArray<ArgumentSet> ArgumentSets { get; }
+    public KeyedDataSignature KeyedSignature { get; }
+    public bool HasKeyedData => KeyedSignature != KeyedDataSignature.NotUsed;
     public EquatableArray<TestDataSource> TestDataSources { get; }
     public EquatableArray<ClassDataSource> ClassDataSources { get; }
     public EquatableArray<ParameterDescriptor> Parameters { get; }

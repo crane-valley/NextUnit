@@ -181,6 +181,47 @@ Each overload needs distinct case IDs. Two `[Arguments]` overloads that both pro
 `Method[0]` trigger `NEXTUNIT018`. Rename one method or consolidate the rows on a single test.
 Use a positive count for `[Repeat]`. The analyzer reports `NU0023` for zero or negative counts.
 
+### Independent data by key
+
+On the development branch, use `[KeyedData]` when each case can load its own input. Choose a short,
+public label for each case. The key becomes part of its UID and is visible in logs, reports and
+the [optional test index](TEST_INDEX.md). Keep secrets and customer data out of keys.
+
+For example, put two nonempty JSON files, `Fixtures/us.json` and `Fixtures/jp.json`, in your
+test project's working directory. Read the file inside the test so discovery needs only the keys.
+
+```csharp
+using NextUnit;
+
+namespace Shop.Tests;
+
+public class PricingTests
+{
+    [Test, KeyedData("us"), KeyedData("jp")]
+    public async Task PriceAsync(string key, CancellationToken token)
+    {
+        var json = await File.ReadAllTextAsync(Path.Combine("Fixtures", key + ".json"), token);
+        Assert.False(string.IsNullOrWhiteSpace(json));
+    }
+}
+```
+
+After building the standalone test project, run just the US case from that directory.
+
+```shell
+dotnet run --no-build -- --filter-uid 'Shop.Tests.PricingTests.PriceAsync[key-us]' --minimum-expected-tests 1
+```
+
+Reordering the attributes keeps the same UIDs. Renaming a key changes its UID.
+`[Repeat(1)]` appends `#0` as usual. Each attempt loads its own input, including retries.
+A failed load fails the test. Existing `[TestData]` and other runtime providers keep their usual
+discovery behavior, even when the filter selects a keyed case.
+
+- Use 1 to 64 ASCII letters, digits, hyphens or underscores. Keys are case-sensitive (`NEXTUNIT020`).
+- Use each key once per method and keep UIDs unique across overloads (`NEXTUNIT018`).
+- Take one `string` and an optional trailing `CancellationToken`, both by value.
+  Use no other data source on the method or its parameters (`NEXTUNIT021`).
+
 ### Typed Data Rows
 
 Use `TestDataRow<T>` when individual rows need their own display name, filtering metadata, or skip

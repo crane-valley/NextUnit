@@ -67,6 +67,74 @@ public sealed class DynamicDataFilteringIntegrationTests
     }
 
     [Test]
+    public async Task UidRun_PreservesEagerProviderAndEarlierRowSideEffectsAsync()
+    {
+        var original = GeneratedTestRegistryStore.Current!;
+        var state = 1;
+        var observed = 0;
+
+        IEnumerable<TestDataRow<ObservedArgument>> Rows()
+        {
+            yield return new(new ObservedArgument(0, () => state++));
+            yield return new(new ObservedArgument(state, static () => { }));
+        }
+
+        TestDataDescriptor Source(string name, DataSourceProviderDelegate provider) => new()
+        {
+            BaseId = $"Probe.{name}",
+            DisplayName = name,
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = name,
+            ParameterTypes = [typeof(ObservedArgument)],
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethodWithArguments = (_, arguments, _) =>
+            {
+                observed = ((ObservedArgument)arguments[0]!).Value;
+                // Pruning either the first provider or the first row's display formatting hides this failure.
+                Assert.Equal(2, observed);
+                return Task.CompletedTask;
+            },
+            DataSourceProvider = provider
+        };
+
+        var prepare = Source("Prepare", () =>
+        {
+            state = 2;
+            return new[] { new TestDataRow<ObservedArgument>(new ObservedArgument(0, static () => { })) };
+        });
+        var selected = Source("Rows", () => Rows());
+        try
+        {
+            GeneratedTestRegistryStore.Register(new ProbeRegistry(selected, before: prepare));
+            using var framework = FilterEnvironmentConstraint.CreateFramework();
+            var bus = new RecordingMessageBus();
+            var uid = new TestNodeUid($"Probe.Rows:{typeof(ProbeTarget).FullName}.Rows[1]");
+            await framework.RunAsync(new SessionUid("eager-side-effects"), bus, CancellationToken.None,
+                new TestNodeUidListFilter([uid]));
+            Assert.Equal(3, observed);
+            var node = Assert.Single(bus.TestNodeUpdates).TestNode;
+            Assert.Equal(uid, node.Uid);
+            Assert.Single(node.Properties.OfType<FailedTestNodeStateProperty>());
+        }
+        finally
+        {
+            GeneratedTestRegistryStore.Register(original);
+        }
+    }
+
+    private sealed class ObservedArgument(int value, Action onFormat)
+    {
+        public int Value { get; } = value;
+
+        public override string ToString()
+        {
+            onFormat();
+            return "row";
+        }
+    }
+
+    [Test]
     public async Task UidRun_HandlesMissingPrerequisitesAndDeferredSelectionsAsync()
     {
         var original = GeneratedTestRegistryStore.Current!;
@@ -246,10 +314,14 @@ public sealed class DynamicDataFilteringIntegrationTests
         }
     }
 
-    private sealed class ProbeRegistry(TestDataDescriptor descriptor, TestCaseDescriptor[]? cases = null) : IGeneratedTestRegistry
+    private sealed class ProbeRegistry(
+        TestDataDescriptor descriptor,
+        TestCaseDescriptor[]? cases = null,
+        TestDataDescriptor? before = null) : IGeneratedTestRegistry
     {
         public IReadOnlyList<TestCaseDescriptor> TestCases => cases ?? [];
-        public IReadOnlyList<TestDataDescriptor> TestDataDescriptors => [descriptor];
+        public IReadOnlyList<TestDataDescriptor> TestDataDescriptors =>
+            before is null ? [descriptor] : [before, descriptor];
         public IReadOnlyList<ClassDataSourceDescriptor> ClassDataSourceDescriptors => [];
         public IReadOnlyList<CombinedDataSourceDescriptor> CombinedDataSourceDescriptors => [];
         public LifecycleMethodDelegate[] GlobalBeforeAssemblyMethods => [];

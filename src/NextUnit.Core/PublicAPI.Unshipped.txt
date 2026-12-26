@@ -19,6 +19,9 @@ NextUnit.Internal.TestMethodMetadata.ParameterTypeFullNames.init -> void
 NextUnit.Internal.TestMethodMetadata.ReturnTypeFullName.get -> string!
 NextUnit.Internal.TestMethodMetadata.ReturnTypeFullName.init -> void
 NextUnit.Internal.TestMethodMetadata.TestMethodMetadata() -> void
+NextUnit.KeyedDataAttribute
+NextUnit.KeyedDataAttribute.Key.get -> string!
+NextUnit.KeyedDataAttribute.KeyedDataAttribute(string! key) -> void
 static NextUnit.Assert.DoesNotContainSubstring(string! unexpectedSubstring, string? actual, string? message = null) -> void
 static NextUnit.Assert.NotSequenceEqual<T>(System.Collections.Generic.IEnumerable<T>? notExpected, System.Collections.Generic.IEnumerable<T>? actual, string? message = null) -> void
 static NextUnit.Assert.ThrowsExactly<TException>(System.Action! action, string? message = null) -> TException!

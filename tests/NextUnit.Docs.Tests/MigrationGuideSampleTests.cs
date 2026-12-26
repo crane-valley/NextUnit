@@ -132,6 +132,7 @@ public class MigrationGuideSampleTests
     [InlineData("README.md", "CalculatorTests", false)]
     [InlineData("NUGET_README.md", "CalculatorTests", false)]
     [InlineData("GETTING_STARTED.md", "CalculatorTests", true)]
+    [InlineData("GETTING_STARTED.md", "PricingTests", true)]
     [InlineData("GETTING_STARTED.md", "ExceptionTests", true)]
     [InlineData("GETTING_STARTED.md", "AttemptTests", true)]
     [InlineData("BEST_PRACTICES.md", "FileSystemTests", true)]

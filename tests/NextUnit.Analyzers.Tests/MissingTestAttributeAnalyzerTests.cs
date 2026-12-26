@@ -29,6 +29,26 @@ public class Tests
     }
 
     [Fact]
+    public async Task KeyedDataWithoutTest_ReportsDiagnosticAsync()
+    {
+        const string source = """
+            using NextUnit;
+            public class Tests
+            {
+                [KeyedData("small"), KeyedData("large")]
+                public void Check(string key) { }
+            }
+            """;
+
+        var expected = CSharpAnalyzerVerifier<MissingTestAttributeAnalyzer>
+            .Diagnostic("NU0013")
+            .WithSpan(5, 17, 5, 22)
+            .WithArguments("Check", "KeyedData");
+
+        await CSharpAnalyzerVerifier<MissingTestAttributeAnalyzer>.VerifyAnalyzerAsync(source, expected);
+    }
+
+    [Fact]
     public async Task TestDataWithoutTest_ReportsDiagnosticAsync()
     {
         var source = @"

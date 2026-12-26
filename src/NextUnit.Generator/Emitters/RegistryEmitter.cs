@@ -187,9 +187,9 @@ internal static class RegistryEmitter
 
             for (var i = 0; i < test.ArgumentSets.Length; i++)
             {
-                var arguments = test.ArgumentSets[i];
-                var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, arguments);
-                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, $"{test.Id}[{i}]", name, arguments);
+                var row = test.ArgumentSets[i];
+                var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, row.Values);
+                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, row.GetBaseId(test.Id, i), name, row.Values);
             }
         }
     }

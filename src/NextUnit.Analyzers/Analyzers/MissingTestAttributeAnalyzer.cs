@@ -94,7 +94,7 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Finds the name of the first data-source attribute covering all attributes the
-    /// generator honors when discovering test cases: method-level [Arguments],
+    /// generator honors when discovering test cases: method-level [Arguments], [KeyedData],
     /// [TestData], [ClassDataSource&lt;T&gt;] and parameter-level [Matrix], [Values],
     /// [ValuesFromMember], [ValuesFrom&lt;T&gt;].
     /// </summary>
@@ -136,6 +136,7 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
         return attributeClass!.Name switch
         {
             NextUnitAttributeNames.SimpleNames.Arguments => "Arguments",
+            NextUnitAttributeNames.SimpleNames.KeyedData => "KeyedData",
             NextUnitAttributeNames.SimpleNames.TestData => "TestData",
             NextUnitAttributeNames.SimpleNames.ClassDataSource when attributeClass.IsGenericType => "ClassDataSource",
             _ => null
