@@ -1228,6 +1228,33 @@ output, and attached artifacts do not carry over from a discarded attempt. Only 
 output and artifacts are reported. State that must survive a retry belongs in a static field or in
 class-scope state.
 
+## Limiting captured output
+
+On the development branch, you can limit how much diagnostic text a test keeps in its results.
+For example, this GitHub Actions step sets a limit of 65,536 UTF-16 code units per attempt.
+
+```yaml
+- name: Run tests
+  env:
+    NEXTUNIT_MAX_OUTPUT_CHARS: '65536'
+  run: dotnet test --configuration Release
+```
+
+NextUnit reads `NEXTUNIT_MAX_OUTPUT_CHARS` once at the start of each execution run. An unset
+or empty value keeps all output. Use decimal digits from `0` through `2147483647`. Invalid
+settings stop the run before test execution. The error names the variable and omits its value.
+
+- A positive limit keeps the beginning of the output, including line endings. The injected
+  `ITestOutput` and `TestContext.Current.Output` share one allowance. A retry starts fresh.
+- When a line overflows, NextUnit keeps as much as fits without splitting a surrogate pair or
+  a CRLF sequence. It places `[NextUnit] Test output truncated.` on a separate line once.
+  The separator, marker and retry failure summary are outside the limit.
+- `0` discards user output without a marker. A final retry failure still includes the attempt count.
+
+The limit applies to the text NextUnit retains. Formatting still runs and can throw.
+Test names, exceptions, direct console writes and artifacts use separate paths. A report
+may store the same text in multiple fields. Avoid writing secrets to any of these channels.
+
 ## Controlling the Culture
 
 Tests that format or parse dates, numbers, or currency depend on `CultureInfo.CurrentCulture`, so

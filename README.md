@@ -213,6 +213,13 @@ NEXTUNIT_INCLUDE_CATEGORIES=Integration dotnet run --project MyProject.Tests
 NEXTUNIT_EXCLUDE_TAGS=Slow dotnet run --project MyProject.Tests
 ```
 
+## Limiting test output
+
+On the development branch, set `NEXTUNIT_MAX_OUTPUT_CHARS=65536` to keep up to 65,536 UTF-16
+code units of `ITestOutput` per attempt, including line endings. The default keeps all output.
+Use `0` to discard user output and keep retry failure summaries.
+See [Limiting captured output](docs/GETTING_STARTED.md#limiting-captured-output) for details.
+
 ## Independent data by key
 
 On the development branch, use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a

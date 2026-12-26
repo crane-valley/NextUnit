@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Set `NEXTUNIT_MAX_OUTPUT_CHARS` to limit captured test output per attempt. The default
+  keeps all output. A value of `0` drops user output and still reports retry failures.
 - Add `Assert.DoesNotContainSubstring` for ordinal substring exclusion. The default failure
   reports the first match index without printing the input or the forbidden text.
 - Print the first test command and expected result after creating a project with

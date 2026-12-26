@@ -196,9 +196,12 @@ public sealed class ExecutionIsolationTests
     [Test]
     public void Output_FormatsOutsideTheBufferLock()
     {
-        var output = new TestOutputCapture();
-        output.WriteLine("{0}", new NestedWriter(output));
-        Assert.Equal($"child{Environment.NewLine}parent{Environment.NewLine}", output.GetOutput());
+        foreach (var limit in new[] { int.MaxValue, 64 })
+        {
+            var output = TestOutputCapture.Create(limit);
+            output.WriteLine("{0}", new NestedWriter(output));
+            Assert.Equal($"child{Environment.NewLine}parent{Environment.NewLine}", output.GetOutput());
+        }
     }
 
     private sealed class NestedWriter(TestOutputCapture output)

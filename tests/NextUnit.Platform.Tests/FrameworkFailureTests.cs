@@ -42,8 +42,12 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
-    public async Task RuntimeSkipRetainsOutputAndTimeAsync()
+    [Arguments("")]
+    [Arguments("4")]
+    [Arguments("0")]
+    public async Task RuntimeSkipRetainsOutputAndTimeAsync(string limit)
     {
+        using var outputLimit = EnvironmentVariableGuard.Set("NEXTUNIT_MAX_OUTPUT_CHARS", limit);
         var test = Case("Skip", () =>
         {
             TestContext.Current!.Output.WriteLine("missing service");
@@ -57,9 +61,23 @@ public sealed class FrameworkFailureTests
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
         var properties = Assert.Single(bus.TestNodeUpdates).TestNode.Properties;
         Assert.Single(properties.OfType<SkippedTestNodeStateProperty>());
-        Assert.Contains("missing service", Assert.Single(properties.OfType<StandardOutputProperty>()).StandardOutput);
-        var messages = Assert.Single(properties.OfType<TrxMessagesProperty>()).Messages;
-        Assert.Equal("missing service", Assert.Single(messages.OfType<StandardOutputTrxMessage>()).Message?.TrimEnd());
+        var metadata = properties.OfType<TestMetadataProperty>().Where(p => p.Key == "TestOutput");
+        if (limit == "0")
+        {
+            Assert.Empty(properties.OfType<StandardOutputProperty>());
+            Assert.Empty(properties.OfType<TrxMessagesProperty>());
+            Assert.Empty(metadata);
+        }
+        else
+        {
+            var expected = limit == "4"
+                ? $"miss{Environment.NewLine}[NextUnit] Test output truncated.{Environment.NewLine}"
+                : $"missing service{Environment.NewLine}";
+            Assert.Equal(expected, Assert.Single(properties.OfType<StandardOutputProperty>()).StandardOutput);
+            var messages = Assert.Single(properties.OfType<TrxMessagesProperty>()).Messages;
+            Assert.Equal(expected, Assert.Single(messages.OfType<StandardOutputTrxMessage>()).Message);
+            Assert.Equal(expected, Assert.Single(metadata).Value);
+        }
         var timing = Assert.Single(properties.OfType<TimingProperty>()).GlobalTiming;
         Assert.True(timing.StartTime != default && timing.Duration >= TimeSpan.Zero);
         Assert.Equal(timing.Duration, timing.EndTime - timing.StartTime);
@@ -68,6 +86,7 @@ public sealed class FrameworkFailureTests
     [Test]
     public async Task TrxReporting_EnrichesResultsOnlyWhenEnabledAsync()
     {
+        using var outputLimit = EnvironmentVariableGuard.Set("NEXTUNIT_MAX_OUTPUT_CHARS", null);
         using var scope = new RegistryScope(new Registry
         {
             TestCases = [Case("Failure", () =>
@@ -286,6 +305,7 @@ public sealed class FrameworkFailureTests
     [Test]
     public async Task AssertionFailure_PublishesExceptionOutputAndArtifactAsync()
     {
+        using var outputLimit = EnvironmentVariableGuard.Set("NEXTUNIT_MAX_OUTPUT_CHARS", null);
         var path = typeof(FrameworkFailureTests).Assembly.Location;
         var test = Case("Failed", () =>
         {
