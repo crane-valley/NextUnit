@@ -29,6 +29,30 @@ public sealed class DiscoveryLifetimeTests
     }
 
     [Test]
+    public void SingleArgumentNamesUseTheOriginalCollectionPrefix()
+    {
+        var source = new List<object?>();
+        source.AddRange([new MutatingItem(source), null, true, 4]);
+
+        var name = DisplayNameBuilder.Build("Use", null, null, typeof(DiscoveryLifetimeTests), [source], 0);
+
+        Assert.Equal("Use([first, null, true, ...])", name);
+        Assert.Empty(source);
+        Assert.Equal("Use(null)", DisplayNameBuilder.Build("Use", null, null, typeof(DiscoveryLifetimeTests), [null], 0));
+        Assert.Equal("[]", DisplayNameBuilder.FormatArgument(Array.Empty<int>()));
+        Assert.Equal("[1, 2, 3]", DisplayNameBuilder.FormatArgument(new[] { 1, 2, 3 }));
+    }
+
+    private sealed class MutatingItem(List<object?> source)
+    {
+        public override string ToString()
+        {
+            source.Clear();
+            return "first";
+        }
+    }
+
+    [Test]
     public async Task FormatterConstructionIsSerializedAndCanRetryAsync()
     {
         Assert.Throws<System.Reflection.TargetInvocationException>(() => DisplayNameBuilder.GetFormatter(typeof(RetryFormatter)));

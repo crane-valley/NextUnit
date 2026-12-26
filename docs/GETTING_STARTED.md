@@ -678,6 +678,42 @@ without printing the values. Use `Assert.DoesNotContain` for individual collecti
 With 4.1.0 and a non-null string, use
 `Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
 
+### Structural diagnostics
+
+On the development branch, enable `NextUnit.StructuralDiagnostics` to keep argument values
+out of runtime test names and suppress value previews in built-in comparisons. The default
+keeps detailed names and failure messages. Add this inside the test project's `<Project>`
+element and rebuild the executable.
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="NextUnit.StructuralDiagnostics" Value="true" />
+</ItemGroup>
+```
+
+A custom host can call `AppContext.SetSwitch("NextUnit.StructuralDiagnostics", true)` before
+using NextUnit. Each loaded copy of NextUnit.Core reads the setting once. Configure both
+discovery and execution hosts when they run in separate processes.
+
+- At runtime, argument cases such as `[Arguments]` and expanded data rows use their UID.
+  Dynamic rows bypass display templates, custom formatters and row display names.
+  A filter based on a previous display name may no longer match.
+- String equality reports lengths and the first differing UTF-16 index. Collection
+  equality stops at the first difference. Other comparisons can report types or null
+  without calling display-only getters or formatting the input objects.
+- Providers, tests, equality checks and comparers still run. User messages, exceptions,
+  logs, tags, skip reasons and UIDs (including data keys) can still contain values.
+  Generated source, static test indexes and compiled literals are unchanged.
+  Keep sensitive data out of these locations.
+
+For Microsoft.Testing.Platform, list the tests and copy an exact `uid` into the second
+command. Use the same build and row order. A deferred data source selects the whole group.
+
+```bash
+dotnet run --no-build -- --list-tests json
+dotnet run --no-build -- --filter-uid '<uid>' --minimum-expected-tests 1
+```
+
 ### Numeric Assertions
 
 ```csharp

@@ -72,6 +72,11 @@ internal static class DisplayNameBuilder
             return methodName;
         }
 
+        if (arguments.Length == 1)
+        {
+            return $"{methodName}({FormatArgument(arguments[0])})";
+        }
+
         var formattedArgs = string.Join(", ", arguments.Select(FormatArgument));
         return $"{methodName}({formattedArgs})";
     }
@@ -242,16 +247,16 @@ internal static class DisplayNameBuilder
         {
             var items = enumerable.Cast<object?>().Take(4).ToList();
 
-            // Use at most three items from the already materialized list
-            var displayCount = Math.Min(3, items.Count);
-            var formatted = string.Join(", ", items.GetRange(0, displayCount).Select(item => FormatArgument(item, path)));
-
-            if (items.Count > 3)
+            // Snapshot the prefix before formatting it. A user formatter can mutate its source.
+            string Show(int index) => FormatArgument(items[index], path);
+            return items.Count switch
             {
-                formatted += ", ...";
-            }
-
-            return $"[{formatted}]";
+                0 => "[]",
+                1 => $"[{Show(0)}]",
+                2 => $"[{Show(0)}, {Show(1)}]",
+                3 => $"[{Show(0)}, {Show(1)}, {Show(2)}]",
+                _ => $"[{Show(0)}, {Show(1)}, {Show(2)}, ...]"
+            };
         }
         finally
         {

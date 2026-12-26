@@ -404,9 +404,17 @@ public sealed class TestCaseDescriptor
     public TestCaseId Id { get; init; } = _emptyId;
 
     /// <summary>
-    /// Gets or initializes the display name for the test case.
+    /// Gets or initializes the display name for the test case. With structural diagnostics,
+    /// argument cases use their UID or, if none was supplied, the method name.
     /// </summary>
-    public string DisplayName { get; init; } = "";
+    public string DisplayName
+    {
+        // Generated argument cases carry a preformatted literal and bypass TestCaseSeed.
+        get => DiagnosticPolicy.Structural && Arguments is { Length: > 0 }
+            ? Id is { Value.Length: > 0 } ? Id.Value : MethodName
+            : field;
+        init;
+    } = "";
 
     /// <summary>
     /// Gets or initializes the type of the test class containing the test method.

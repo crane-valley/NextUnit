@@ -111,27 +111,8 @@ public static partial class Assert
         }
     }
 
-    private static string DescribeValue<T>(T value)
-    {
-        if (value is null)
-        {
-            return "<null>";
-        }
-
-        if (value is string text)
-        {
-            return Internal.AssertionMessageFormatter.QuoteString(text);
-        }
-
-        try
-        {
-            return $"{value}";
-        }
-        catch (Exception ex) when (!Internal.ExceptionHelper.IsCriticalFailure(ex))
-        {
-            return "<error>";
-        }
-    }
+    private static string DescribeValue<T>(T value) =>
+        Internal.AssertionMessageFormatter.RenderValue(value, interpolate: true);
 
     // Guards Same/NotSame against boxed value types: reference identity on a fresh box is
     // meaningless, so a value-type argument is a test-authoring bug rather than a failed
