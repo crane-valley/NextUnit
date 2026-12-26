@@ -72,10 +72,16 @@ public class Calc
     [Test, Repeat(2), Arguments("private value")] public void Add(string value) { }
 }
 """
-    directory = project(root, name, *packages, source=source,
-                        props="<NextUnitGenerateTestIndex>true</NextUnitGenerateTestIndex>")
+    directory = project(root, name, *packages, source=source, props="""
+        <NextUnitGenerateTestIndex>true</NextUnitGenerateTestIndex>
+        <NextUnitCompactRepeats>true</NextUnitCompactRepeats>
+        <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    """)
     build(directory)
     assets = json.loads((directory / "obj/project.assets.json").read_text())
+    registry, = (directory / "obj").rglob("GeneratedTestRegistry.g.cs")
+    if "CreateTestCases()" not in registry.read_text(encoding="utf-8-sig"):
+        raise RuntimeError("The package did not pass the compact repeat option to the generator.")
     package = packages[-1]
     folder = Path(assets["project"]["restore"]["packagesPath"]) / assets["libraries"][f"{package}/{VERSION}"]["path"]
     props = json.loads(dotnet(directory, "msbuild", "-getProperty:NextUnitTestIndexTool,TargetPath"))["Properties"]

@@ -213,6 +213,26 @@ NEXTUNIT_INCLUDE_CATEGORIES=Integration dotnet run --project MyProject.Tests
 NEXTUNIT_EXCLUDE_TAGS=Slow dotnet run --project MyProject.Tests
 ```
 
+## Compact repeat registration
+
+On the development branch, projects with large static repeats can opt in to a smaller generated registry.
+
+```xml
+<PropertyGroup>
+  <NextUnitCompactRepeats>true</NextUnitCompactRepeats>
+</PropertyGroup>
+```
+
+The generator emits one registration loop for each repeated static input. Plain methods, inline
+arguments and matrix combinations still get a separate descriptor per iteration. UIDs, display names,
+ordering, exclusions and expansion limits stay the same. `[Repeat(1)]` keeps its `#0` suffix.
+Runtime providers keep their existing discovery behavior.
+
+The default is off. The option works independently of the [test index](docs/TEST_INDEX.md).
+The loop moves ID and display-name formatting to startup. Measure startup time and allocations
+with your workload, especially if most counts are small. Projects without eligible repeats keep
+the original registry layout even with this option on.
+
 ## Expansion Limits
 
 `[Matrix]`, `[Arguments]`, `[Repeat]`, and parameter-level data sources (`[Values]`,

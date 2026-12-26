@@ -84,7 +84,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         var registryOptions = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) => (
                 GeneratorOptions.ReadMaxTestCasesPerMethod(provider.GlobalOptions),
-                GeneratorOptions.GenerateTestIndex(provider.GlobalOptions)));
+                GeneratorOptions.ReadRegistryFlags(provider.GlobalOptions)));
 
         // Collect() compares the batched arrays element-wise, and the descriptors are value models,
         // so an edit that leaves the discovered tests unchanged leaves this input cached.
@@ -95,8 +95,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(combined, static (spc, source) =>
         {
-            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), (maxTestCases, generateIndex)) = source;
-            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, generateIndex);
+            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), (maxTestCases, flags)) = source;
+            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, flags);
         });
 
         var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
@@ -294,7 +294,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         (int Cap, string? UnusableValue) maxTestCasesPerMethod,
         bool emitMetadata,
-        bool generateIndex)
+        (bool GenerateIndex, bool CompactRepeats) flags)
     {
         if (maxTestCasesPerMethod.UnusableValue is { } unusableValue)
         {
@@ -328,7 +328,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         // The cap the registry carries is the one this compilation actually enforced, so a build that
         // reported NEXTUNIT014 emits the default it fell back to rather than the value it refused.
         var source = RegistryEmitter.Emit(
-            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, generateIndex);
+            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, flags);
         context.AddSource("GeneratedTestRegistry.g.cs", SourceText.From(source, Encoding.UTF8));
     }
 

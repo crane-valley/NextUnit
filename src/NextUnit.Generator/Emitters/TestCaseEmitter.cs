@@ -19,6 +19,7 @@ internal static class TestCaseEmitter
     public static void EmitStaticCases(
         CodeWriter writer,
         TestIndexBuilder? index,
+        bool compact,
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods,
         string baseId,
@@ -35,28 +36,53 @@ internal static class TestCaseEmitter
                 test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken);
         var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : "null";
 
-        // Repeat(1) still has an indexed identity, unlike a method with no Repeat attribute.
         var count = test.RepeatCount ?? 1;
+        if (compact && count > 1)
+        {
+            writer.WriteLine($"for (var repeat = 0; repeat < {LiteralFormatter.Int(count)}; repeat++)");
+            writer.WriteLine("{");
+            writer.Indent();
+            // Keep user text inside a quoted expression so braces and quotes cannot become code.
+            const string create = "global::System.String.Create(global::System.Globalization.CultureInfo.InvariantCulture, $\"{";
+            EmitDescriptor(
+                create + AttributeHelper.ToLiteral(baseId) + "}#{repeat}\")",
+                create + AttributeHelper.ToLiteral(baseDisplayName) + "} (Repeat #{repeat + 1})\")",
+                "repeat");
+            writer.Unindent();
+            writer.WriteLine("}");
+            return;
+        }
+
+        // Repeat(1) still has an indexed identity, unlike a method with no Repeat attribute.
         for (var i = 0; i < count; i++)
         {
             int? repeatIndex = test.RepeatCount.HasValue ? i : null;
             var id = repeatIndex.HasValue ? $"{baseId}#{i}" : baseId;
             var displayName = repeatIndex.HasValue ? $"{baseDisplayName} (Repeat #{i + 1})" : baseDisplayName;
+            EmitDescriptor(AttributeHelper.ToLiteral(id), AttributeHelper.ToLiteral(displayName), LiteralFormatter.NullableInt(repeatIndex));
+        }
+
+        void EmitDescriptor(string id, string displayName, string repeatIndex)
+        {
+            if (compact)
+            {
+                writer.Write("cases[next++] = ");
+            }
 
             BeginDescriptor(writer, "TestCaseDescriptor");
-            writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({AttributeHelper.ToLiteral(id)}),");
-            writer.WriteLine($"DisplayName = {AttributeHelper.ToLiteral(displayName)},");
+            writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({id}),");
+            writer.WriteLine($"DisplayName = {displayName},");
             EmitTestClassBlock(writer, test, lifecycleMethods);
             writer.WriteLine($"TestMethod = {invocation},");
             EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
             EmitDependencyAndSkipBlock(writer, test);
             writer.WriteLine($"Arguments = {argumentLiteral},");
             EmitLabelBlock(writer, test);
-            writer.WriteLine($"RepeatIndex = {LiteralFormatter.NullableInt(repeatIndex)},");
+            writer.WriteLine($"RepeatIndex = {repeatIndex},");
             EmitRetryBlock(writer, test);
             EmitCultureBlock(writer, test);
             EmitDisplayNameAndPriorityBlock(writer, test);
-            EndDescriptor(writer);
+            EndDescriptor(writer, assignment: compact);
         }
     }
 
@@ -231,10 +257,10 @@ internal static class TestCaseEmitter
         writer.Indent();
     }
 
-    private static void EndDescriptor(CodeWriter writer)
+    private static void EndDescriptor(CodeWriter writer, bool assignment = false)
     {
         writer.Unindent();
-        writer.WriteLine("},");
+        writer.WriteLine(assignment ? "};" : "},");
     }
 
     /// <summary>

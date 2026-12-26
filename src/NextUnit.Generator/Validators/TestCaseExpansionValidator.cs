@@ -60,7 +60,7 @@ internal static class TestCaseExpansionValidator
                 continue;
             }
 
-            withinLimit.Add(new EmittableTestMethod(test, matrixCombinations));
+            withinLimit.Add(new EmittableTestMethod(test, matrixCombinations, checked((int)projected)));
         }
 
         return withinLimit.ToImmutable();

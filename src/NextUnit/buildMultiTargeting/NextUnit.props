@@ -23,6 +23,8 @@
     <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
     <CompilerVisibleProperty Remove="NextUnitGenerateTestIndex" />
     <CompilerVisibleProperty Include="NextUnitGenerateTestIndex" />
+    <CompilerVisibleProperty Remove="NextUnitCompactRepeats" />
+    <CompilerVisibleProperty Include="NextUnitCompactRepeats" />
   </ItemGroup>
 
   <ItemGroup>

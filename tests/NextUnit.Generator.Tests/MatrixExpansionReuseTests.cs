@@ -106,10 +106,12 @@ public sealed class MatrixExpansionReuseTests
     /// At the boundary the cap admits, the registry holds exactly as many test cases as the
     /// projection counted -- exclusions applied, then repeated.
     /// </summary>
-    [Fact]
-    public async Task ExclusionsAtTheCapBoundary_EmitOneCasePerProjectedCaseAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExclusionsAtTheCapBoundary_EmitOneCasePerProjectedCaseAsync(bool compact)
     {
-        var (registry, diagnostics) = await GenerateAsync(ExcludedMatrixSource, configuredCap: "26");
+        var (registry, diagnostics) = await GenerateAsync(ExcludedMatrixSource, configuredCap: "26", compact);
 
         Assert.Empty(diagnostics);
         var pairs = from a in Enumerable.Range(1, 4)
@@ -127,10 +129,12 @@ public sealed class MatrixExpansionReuseTests
     /// number of cases the test above found in the registry. The peak of the running product is 16,
     /// under both caps, so what decides this case is the post-exclusion count alone.
     /// </summary>
-    [Fact]
-    public async Task ExclusionsOneOverTheCapBoundary_ReportTheEmittedCountAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExclusionsOneOverTheCapBoundary_ReportTheEmittedCountAsync(bool compact)
     {
-        var (registry, diagnostics) = await GenerateAsync(ExcludedMatrixSource, configuredCap: "25");
+        var (registry, diagnostics) = await GenerateAsync(ExcludedMatrixSource, configuredCap: "25", compact);
 
         var diagnostic = Assert.Single(diagnostics);
         Assert.Equal(ExpansionLimitId, diagnostic.Id);
@@ -142,7 +146,8 @@ public sealed class MatrixExpansionReuseTests
 
     private static async Task<(string[] Registry, ImmutableArray<Diagnostic> Diagnostics)> GenerateAsync(
         string source,
-        string configuredCap)
+        string configuredCap,
+        bool compact)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
@@ -155,6 +160,7 @@ public sealed class MatrixExpansionReuseTests
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["build_property.NextUnitMaxTestCasesPerMethod"] = configuredCap,
+                ["build_property.NextUnitCompactRepeats"] = compact.ToString(),
             });
 
         GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false, optionsProvider)

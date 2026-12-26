@@ -27,13 +27,20 @@ internal readonly struct EmittableTestMethod
 
     public EmittableTestMethod(
         TestMethodDescriptor test,
-        ImmutableArray<EquatableArray<ConstantValue>> matrixCombinations)
+        ImmutableArray<EquatableArray<ConstantValue>> matrixCombinations,
+        int projectedCount)
     {
         Test = test;
         _matrixCombinations = matrixCombinations;
+        ProjectedCount = projectedCount;
     }
 
     public TestMethodDescriptor Test { get; }
+
+    /// <summary>
+    /// The count admitted by expansion validation. Only static cases have an exact compile-time count.
+    /// </summary>
+    public int ProjectedCount { get; }
 
     /// <summary>
     /// Gets the combinations the registry emits for this method, already filtered by

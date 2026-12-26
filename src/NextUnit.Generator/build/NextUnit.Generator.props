@@ -7,6 +7,8 @@
     <CompilerVisibleProperty Include="NextUnitMaxTestCasesPerMethod" />
     <CompilerVisibleProperty Remove="NextUnitGenerateTestIndex" />
     <CompilerVisibleProperty Include="NextUnitGenerateTestIndex" />
+    <CompilerVisibleProperty Remove="NextUnitCompactRepeats" />
+    <CompilerVisibleProperty Include="NextUnitCompactRepeats" />
   </ItemGroup>
 
   <!-- Hook only the SDK's missing-IsTestProject path. A bridge can replace VSTest with its
