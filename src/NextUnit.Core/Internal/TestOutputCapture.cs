@@ -1,19 +1,35 @@
+using System.Globalization;
 using System.Text;
 using NextUnit.Core;
 
 namespace NextUnit.Internal;
 
 /// <summary>
-/// Implementation of ITestOutput that captures output for a single test case.
-/// Thread-safe implementation using lock for concurrent access.
+/// Captures one attempt. The lazily created buffer also synchronizes writers and snapshots.
 /// </summary>
-internal sealed class TestOutputCapture : ITestOutput
+internal class TestOutputCapture : ITestOutput
 {
-    private OutputBuffer? _buffer;
+    private const string LimitVariable = "NEXTUNIT_MAX_OUTPUT_CHARS";
+    private StringBuilder? _buffer;
 
-    /// <summary>
-    /// Gets the captured output as a string.
-    /// </summary>
+    // Leave the quota fields off the default path, including attempts with no output.
+    public static TestOutputCapture Create(int limit) =>
+        limit == int.MaxValue ? new TestOutputCapture() : new LimitedOutput(limit);
+
+    public static int ResolveLimit()
+    {
+        var value = Environment.GetEnvironmentVariable(LimitVariable);
+        if (string.IsNullOrEmpty(value))
+        {
+            return int.MaxValue;
+        }
+        if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var limit))
+        {
+            return limit;
+        }
+        throw new InvalidOperationException($"{LimitVariable} must be a non-negative 32-bit integer.");
+    }
+
     public string GetOutput()
     {
         var buffer = Volatile.Read(ref _buffer);
@@ -24,19 +40,65 @@ internal sealed class TestOutputCapture : ITestOutput
 
         lock (buffer)
         {
-            return buffer.Output.ToString();
+            return buffer.ToString();
         }
     }
 
-    /// <summary>
-    /// Writes a line of text to the test output.
-    /// </summary>
-    public void WriteLine(string message)
+    public virtual void WriteLine(string message) => WriteFrameworkLine(message);
+
+    private sealed class LimitedOutput(int maxCharacters) : TestOutputCapture
+    {
+        private int _remaining = maxCharacters;
+        private bool _discard = maxCharacters == 0;
+
+        public override void WriteLine(string message)
+        {
+            if (Volatile.Read(ref _discard))
+            {
+                return;
+            }
+
+            var buffer = GetOrCreateBuffer();
+            lock (buffer)
+            {
+                if (_discard)
+                {
+                    return;
+                }
+
+                var text = message.AsSpan();
+                if (text.Length <= _remaining - Environment.NewLine.Length)
+                {
+                    buffer.AppendLine(message);
+                    _remaining -= text.Length + Environment.NewLine.Length;
+                    return;
+                }
+
+                // Keep complete UTF-16 pairs and CRLFs. The marker starts on its own line.
+                var take = Math.Min(text.Length, _remaining);
+                if (take > 0 && take < text.Length &&
+                    (char.IsSurrogatePair(text[take - 1], text[take]) ||
+                        (text[take - 1] == '\r' && text[take] == '\n')))
+                {
+                    take--;
+                }
+                if (take > 0)
+                {
+                    buffer.Append(text[..take]).AppendLine();
+                }
+                buffer.AppendLine("[NextUnit] Test output truncated.");
+                Volatile.Write(ref _discard, true);
+            }
+        }
+    }
+
+    // Retry diagnostics must survive even when the caller disables captured user output.
+    internal void WriteFrameworkLine(string message)
     {
         var buffer = GetOrCreateBuffer();
         lock (buffer)
         {
-            buffer.Output.AppendLine(message);
+            buffer.AppendLine(message);
         }
     }
 
@@ -49,7 +111,7 @@ internal sealed class TestOutputCapture : ITestOutput
         WriteLine(string.Format(format, args));
     }
 
-    private OutputBuffer GetOrCreateBuffer()
+    private StringBuilder GetOrCreateBuffer()
     {
         var buffer = Volatile.Read(ref _buffer);
         if (buffer is not null)
@@ -57,13 +119,8 @@ internal sealed class TestOutputCapture : ITestOutput
             return buffer;
         }
 
-        var created = new OutputBuffer();
+        var created = new StringBuilder();
         return Interlocked.CompareExchange(ref _buffer, created, null) ?? created;
-    }
-
-    private sealed class OutputBuffer
-    {
-        public StringBuilder Output { get; } = new();
     }
 }
 

@@ -61,6 +61,8 @@ internal sealed class TestExecutionEngine
     // for the brief windows that touch the assembly flags, and holding it for a whole run would make
     // every setup and reset wait on the run it is part of.
     private int _runInProgress;
+    // A run owns the engine until cleanup completes. All attempts use the same snapshot.
+    private int _outputLimit;
     private bool _assemblySetupEntered;
     private string? _assemblySkipReason;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
@@ -138,6 +140,7 @@ internal sealed class TestExecutionEngine
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
+        _outputLimit = TestOutputCapture.ResolveLimit();
         var testCasesList = testCases.ToList();
 
         // As early in the run as it can be: before the try/finally below and before assembly setup,
@@ -862,7 +865,7 @@ internal sealed class TestExecutionEngine
                 : null;
             var effectiveToken = attemptSource?.Token ?? cancellationToken;
 
-            var testOutput = new TestOutputCapture();
+            var testOutput = TestOutputCapture.Create(_outputLimit);
             var testContext = CreateTestContext(testCase, effectiveToken, testOutput, attempt);
             using var contextScope = TestContext.Enter(testContext);
 
@@ -1009,7 +1012,7 @@ internal sealed class TestExecutionEngine
             return;
         }
 
-        testOutput.WriteLine(
+        testOutput.WriteFrameworkLine(
             $"[NextUnit] Test failed after {budget.Attempt} of {budget.MaxAttempts} attempts.");
     }
 

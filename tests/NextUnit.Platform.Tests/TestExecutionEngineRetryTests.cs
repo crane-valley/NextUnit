@@ -510,8 +510,10 @@ public sealed class TestExecutionEngineRetryTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Output_ReportsOnlyTheFinalAttemptAsync()
     {
+        using var outputLimit = EnvironmentVariableGuard.Set("NEXTUNIT_MAX_OUTPUT_CHARS", null);
         var attempts = 0;
         var test = TestCaseDescriptorBuilder
             .For<SampleTestClass>("retry.output.per.attempt")

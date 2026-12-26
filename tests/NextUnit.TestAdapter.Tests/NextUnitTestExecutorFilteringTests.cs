@@ -501,13 +501,26 @@ namespace NextUnit.TestAdapter.Tests
             }
         }
 
-        [Fact]
-        public void RunTests_ReportsFailuresSkipsOutputAndAttachments()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("4")]
+        [InlineData("0")]
+        public void RunTests_ReportsFailuresSkipsOutputAndAttachments(string? limit)
         {
             Generated.GeneratedTestRegistry.ResetOutcomeCases(Path.GetRelativePath(Environment.CurrentDirectory, Source));
             var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
 
-            new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
+            const string variable = "NEXTUNIT_MAX_OUTPUT_CHARS";
+            var previous = Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                Environment.SetEnvironmentVariable(variable, limit);
+                new NextUnitTestExecutor().RunTests(new[] { Source }, null, handle);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable, previous);
+            }
 
             var results = ((InvestigationFrameworkHandle)handle).Results.ToDictionary(result => result.TestCase.FullyQualifiedName);
             Assert.Equal(5, results.Count);
@@ -528,8 +541,7 @@ namespace NextUnit.TestAdapter.Tests
             var runtimeSkip = results["Investigation.RuntimeSkip"];
             Assert.Equal(VsOutcome.Skipped, runtimeSkip.Outcome);
             Assert.Equal("offline", runtimeSkip.ErrorMessage);
-            var stdout = Assert.Single(runtimeSkip.Messages.Where(message => message.Category == TestResultMessage.StandardOutCategory));
-            Assert.Contains("missing service", stdout.Text);
+            VerifyOutput(runtimeSkip.Messages.Where(m => m.Category == TestResultMessage.StandardOutCategory), "missing service");
             Assert.Empty(runtimeSkip.Attachments);
             Assert.Contains(runtimeSkip.Messages, message => message.Text?.Contains("removed trace", StringComparison.Ordinal) == true);
             Assert.Equal(TimeSpan.Zero, skipped.Duration);
@@ -540,12 +552,26 @@ namespace NextUnit.TestAdapter.Tests
                 Assert.Equal(executed.Duration, executed.EndTime - executed.StartTime);
             }
             Assert.Equal(VsOutcome.Passed, passed.Outcome);
-            var message = Assert.Single(passed.Messages);
-            Assert.Equal(TestResultMessage.StandardOutCategory, message.Category);
-            Assert.Contains("captured output", message.Text);
+            VerifyOutput(passed.Messages, "captured output");
             var attachment = Assert.Single(Assert.Single(passed.Attachments).Attachments);
             Assert.Equal(Source, attachment.Uri.LocalPath);
             Assert.Equal("test assembly", attachment.Description);
+
+            void VerifyOutput(IEnumerable<TestResultMessage> messages, string text)
+            {
+                if (limit == "0")
+                {
+                    Assert.Empty(messages);
+                    return;
+                }
+
+                var expected = limit == "4"
+                    ? $"{text[..4]}{Environment.NewLine}[NextUnit] Test output truncated.{Environment.NewLine}"
+                    : text + Environment.NewLine;
+                var message = Assert.Single(messages);
+                Assert.Equal(TestResultMessage.StandardOutCategory, message.Category);
+                Assert.Equal(expected, message.Text);
+            }
         }
 
         private static TestCase FirstRow => new($"Investigation.Dynamic:{typeof(InvestigationTarget).FullName}.FirstRows[0]",

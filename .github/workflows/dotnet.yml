@@ -85,6 +85,8 @@ jobs:
       run: dotnet restore NextUnit.slnx
 
     - name: Run full solution tests
+      env:
+        NEXTUNIT_MAX_OUTPUT_CHARS: '65536'
       run: dotnet test --solution NextUnit.slnx --configuration Release --no-restore
 
     - name: Verify the full sample workload used by Nightly
