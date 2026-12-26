@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Compare one-dimensional reference arrays by index in `Assert.Equal` and keep short previews
+  in fixed-size buffers. Detailed comparisons retain their difference order and preview limits.
 - Skip dependency graph construction for independent tests and group overlapping serial constraints
   iteratively. Priority and parallel limit rules still apply.
 - Reduce the time to format short string assertion failures. Escaped fields in short

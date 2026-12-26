@@ -119,16 +119,43 @@ internal static class AssertionMessageFormatter
         }
     }
 
+    // Keep the references seen during comparison. A second pass can consume a
+    // one-shot sequence again or read an array changed by a user's formatter.
+    [InlineArray(MaxDisplayedCollectionItems)]
+    private struct CollectionPreview
+    {
+        private object? _first;
+
+        public void AppendTo(StringBuilder sb, int count)
+        {
+            sb.Append('[');
+            for (int i = 0; i < count; i++)
+            {
+                if (i != 0)
+                {
+                    sb.Append(", ");
+                }
+                sb.Append(FormatItem(this[i]));
+            }
+            sb.AppendLine("]");
+        }
+    }
+
     private static string? CompareFrom(IEnumerable expected, IEnumerable actual, string? message, int start)
     {
-        using var left = EnumerateFrom(expected, start);
-        using var right = EnumerateFrom(actual, start);
+        var leftArray = expected as object?[];
+        var rightArray = actual as object?[];
+        bool indexed = leftArray is not null && rightArray is not null;
+        using var left = indexed ? null : EnumerateFrom(expected, start);
+        using var right = indexed ? null : EnumerateFrom(actual, start);
         var expectedCount = start;
         var actualCount = start;
         var differenceCount = 0;
-        bool capture = message is null && !DiagnosticPolicy.Structural && start < MaxDisplayedCollectionItems;
-        var expectedItems = capture ? new List<object?>() : null;
-        var actualItems = capture ? new List<object?>() : null;
+        bool capture = start == 0 && message is null && !DiagnosticPolicy.Structural &&
+            expected is not Array { LongLength: > MaxDisplayedCollectionItems } &&
+            actual is not Array { LongLength: > MaxDisplayedCollectionItems };
+        var expectedItems = new CollectionPreview();
+        var actualItems = new CollectionPreview();
         StringBuilder? details = null;
         // A lazy sequence may throw or never end after a mismatch. Only arrays can
         // provide further differences without running more user enumeration code.
@@ -143,15 +170,25 @@ internal static class AssertionMessageFormatter
                 partial = true;
                 break;
             }
-            hasLeft = hasLeft && left.MoveNext();
-            hasRight = hasRight && right.MoveNext();
+            object? x, y;
+            if (indexed)
+            {
+                hasLeft = index < leftArray!.Length;
+                hasRight = index < rightArray!.Length;
+                x = hasLeft ? leftArray[index] : null;
+                y = hasRight ? rightArray[index] : null;
+            }
+            else
+            {
+                hasLeft = hasLeft && left!.MoveNext();
+                hasRight = hasRight && right!.MoveNext();
+                x = hasLeft ? left!.Current : null;
+                y = hasRight ? right!.Current : null;
+            }
             if (!hasLeft && !hasRight)
             {
                 break;
             }
-
-            var x = hasLeft ? left.Current : null;
-            var y = hasRight ? right.Current : null;
             if (hasLeft)
             {
                 expectedCount++;
@@ -160,15 +197,16 @@ internal static class AssertionMessageFormatter
             {
                 actualCount++;
             }
-            if (index < MaxDisplayedCollectionItems)
+            if (capture)
             {
-                if (hasLeft)
+                if (index == MaxDisplayedCollectionItems)
                 {
-                    expectedItems?.Add(x);
+                    capture = false;
                 }
-                if (hasRight)
+                else
                 {
-                    actualItems?.Add(y);
+                    expectedItems[index] = x;
+                    actualItems[index] = y;
                 }
             }
 
@@ -236,12 +274,11 @@ internal static class AssertionMessageFormatter
         {
             sb.AppendLine($"  ... and {differenceCount - MaxDisplayedDifferences} more differences");
         }
-        if (expectedItems is not null && actualItems is not null &&
-            totalExpected == expectedItems.Count && totalActual == actualItems.Count)
+        if (capture && totalExpected == expectedCount && totalActual == actualCount)
         {
             sb.AppendLine();
-            sb.AppendLine("Expected: [" + string.Join(", ", expectedItems.Select(FormatItem)) + "]");
-            sb.AppendLine("Actual:   [" + string.Join(", ", actualItems.Select(FormatItem)) + "]");
+            expectedItems.AppendTo(sb.Append("Expected: "), expectedCount);
+            actualItems.AppendTo(sb.Append("Actual:   "), actualCount);
         }
         return sb.ToString().TrimEnd();
     }

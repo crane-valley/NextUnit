@@ -112,6 +112,97 @@ public class AssertEqualityTests
     }
 
     [Test]
+    public void Equal_MatchingReferenceArraysAvoidPerComparisonBuffers()
+    {
+        var left = Enumerable.Repeat("item", 128).ToArray();
+        var right = left.Cast<object?>().ToArray();
+        Assert.Equal<object?[]>(left, right);
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 128; i++)
+        {
+            Assert.Equal<object?[]>(left, right);
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        // Allow runtime overhead while ruling out a pair of preview lists on every call.
+        Assert.True(allocated < 8_192, $"Allocated {allocated} bytes for 128 matching arrays.");
+    }
+
+    [Test]
+    public void Equal_CovariantArraysKeepNullAndMissingItemsDistinctAtThePreviewLimit()
+    {
+        var left = Enumerable.Repeat("item", 10).ToArray();
+        var right = left.Cast<object?>().ToArray();
+        right[9] = null;
+
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal<object?[]>(left, right));
+        Assert.Contains("[9]: Expected \"item\", Actual <null>", error.Message);
+        Assert.Contains("Expected: [\"item\",", error.Message);
+        Assert.Contains(", <null>]", error.Message);
+
+        var longer = right.Append(null).ToArray();
+        error = Assert.Throws<AssertionFailedException>(() => Assert.Equal<object?[]>(left, longer));
+        Assert.Contains("[10]: MISSING (actual has extra item: <null>)", error.Message);
+        Assert.DoesNotContainSubstring("Expected: [", error.Message);
+        error = Assert.Throws<AssertionFailedException>(() => Assert.Equal<object?[]>(longer, left));
+        Assert.Contains("[10]: <null> (missing in actual)", error.Message);
+        Assert.DoesNotContainSubstring("Actual:   [", error.Message);
+    }
+
+    [Test]
+    public void Equal_ArrayPreviewKeepsTheItemsObservedBeforeFormatting()
+    {
+        object?[] left = ["before", null];
+        left[1] = new Probe(() => left[0] = "after");
+        object?[] right = ["before", null];
+
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(left, right));
+
+        Assert.Equal("after", left[0]);
+        Assert.Contains("Expected: [\"before\", value]", error.Message);
+        Assert.Contains("Actual:   [\"before\", <null>]", error.Message);
+    }
+
+    [Test]
+    public void Equal_StopsPreviewingStreamsAtTheEleventhItemAndDisposesBoth()
+    {
+        var disposed = 0;
+        IEnumerable<string> Stream(string last)
+        {
+            try
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    yield return "same";
+                }
+                yield return last;
+                throw new InvalidOperationException("Read beyond the difference");
+            }
+            finally
+            {
+                disposed++;
+            }
+        }
+
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(Stream("left"), Stream("right")));
+        Assert.Contains("[10]: Expected \"left\", Actual \"right\"", error.Message);
+        Assert.DoesNotContainSubstring("Expected: [", error.Message);
+        Assert.Equal(2, disposed);
+    }
+
+    [Test]
+    public void Equal_MultidimensionalAndMixedSequencesUseEnumerationOrder()
+    {
+        string?[,] grid = { { "a", null }, { "b", "c" } };
+        Assert.Equal<object>(grid, new object?[] { "a", null, "b", "c" });
+        var error = Assert.Throws<AssertionFailedException>(() =>
+            Assert.Equal<object>(grid, new string?[,] { { "a", null }, { "changed", "c" } }));
+        Assert.Contains("[2]: Expected \"b\", Actual \"changed\"", error.Message);
+        Assert.Contains("Expected: [\"a\", <null>, \"b\", \"c\"]", error.Message);
+    }
+
+    [Test]
     public void Equal_PreservesPrimitiveArraySemantics()
     {
         Assert.Equal(new double[] { double.NaN, -0d }, new double[] { double.NaN, 0d });
