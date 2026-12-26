@@ -220,6 +220,13 @@ code units of `ITestOutput` per attempt, including line endings. The default kee
 Use `0` to discard user output and keep retry failure summaries.
 See [Limiting captured output](docs/GETTING_STARTED.md#limiting-captured-output) for details.
 
+## Structural diagnostics
+
+On the development branch, enable `NextUnit.StructuralDiagnostics` to show runtime UIDs for
+argument cases and omit input values from built-in comparison previews. The default keeps
+detailed diagnostics. Explicit messages, logs, exceptions and data keys can still show values.
+See [Structural diagnostics](docs/GETTING_STARTED.md#structural-diagnostics) for setup and reruns.
+
 ## Independent data by key
 
 On the development branch, use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a

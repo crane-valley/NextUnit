@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the opt-in `NextUnit.StructuralDiagnostics` switch for UID-based argument names and
+  comparison failures that omit value previews. Custom messages and logs stay unchanged.
 - Set `NEXTUNIT_MAX_SOURCE_CASES` to cap each `[TestData]` or `[ClassDataSource]` expansion
   including repeats. The default keeps dynamic rows unlimited.
 - Set `NEXTUNIT_MAX_OUTPUT_CHARS` to limit captured test output per attempt. The default

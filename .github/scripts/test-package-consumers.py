@@ -266,6 +266,121 @@ public sealed class Sources
             raise RuntimeError("The deferred source failure must explain the limit in TRX.")
 
 
+def check_structural_diagnostics(root):
+    source = """using NextUnit;
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+public sealed class Comparisons
+{
+    private const string Marker = "example-private-value";
+
+    public sealed class Value
+    {
+        public string Text => ReadForDisplay();
+        public override string ToString() => ReadForDisplay();
+    }
+
+    private static string ReadForDisplay()
+    {
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "accessed.txt"), Marker);
+        return Marker;
+    }
+
+    private sealed class CustomRow : ITestDataRow
+    {
+        public object Data => new Value();
+        public string DisplayName => ReadForDisplay();
+        public IReadOnlyList<string> Categories => new[] { "Sample" };
+        public IReadOnlyList<string> Tags => Array.Empty<string>();
+        public string SkipReason => null;
+    }
+
+    public static IEnumerable<object> Rows()
+    {
+        yield return new CustomRow();
+        yield return new object[] { new Value() };
+    }
+
+    [Test, TestData(nameof(Rows)), Repeat(2)]
+    public void Compare(Value value) => Assert.Equal(new Value(), value);
+
+    [Test, Arguments(Marker), Repeat(2)]
+    public void Literal(string value) => Assert.Equal("other", value);
+
+    [Test, Repeat(2), DisplayName("Plain")]
+    public void Controls()
+    {
+        string Failure(Action check) => Assert.ThrowsExactly<AssertionFailedException>(check).Message;
+        void Check(Action check) => Assert.DoesNotContainSubstring(Marker, Failure(check));
+        Check(() => Assert.NotEqual(Marker, Marker));
+        Check(() => Assert.Equal(Marker, "other", StringComparer.Ordinal));
+        Check(() => Assert.Contains(Marker, "other"));
+        Check(() => Assert.StartsWith(Marker, "other"));
+        Check(() => Assert.EndsWith(Marker, "other"));
+        Check(() => Assert.Same(new Value(), new Value()));
+        Check(() => Assert.Contains(new Value(), Array.Empty<Value>()));
+        Assert.DoesNotContainSubstring("12345", Failure(() => Assert.Equal(12345d, 98765d, 0.1)));
+        Assert.DoesNotContainSubstring("12345", Failure(() => Assert.InRange(12345, 0, 1)));
+        Assert.DoesNotContainSubstring("12345", Failure(() => Assert.NotInRange(12345, 0, 20000)));
+        Assert.Equal(Marker, Failure(() => Assert.Equal(1, 2, Marker)));
+        var error = Failure(() => Assert.Equal(new[] { Marker }, new[] { "other" }));
+        Assert.Contains("index 0", error);
+        Assert.DoesNotContainSubstring(Marker, error);
+    }
+}
+"""
+    directory = project(root, "Structural", "NextUnit", source=source, items="""
+        <RuntimeHostConfigurationOption Include="NextUnit.StructuralDiagnostics" Value="true" />
+    """)
+    build(directory)
+    run = ["run", "--no-build", "--", "--no-banner", "--progress", "off", "--no-ansi"]
+    listing = dotnet(directory, *run, "--list-tests", "json")
+    tests = json.loads(listing)["tests"]
+    values = [test for test in tests if test["type"]["methodName"] != "Controls"]
+    ids = {test["uid"] for test in values}
+    marker = "example-private-value"
+    controls = {test["displayName"] for test in tests if test["type"]["methodName"] == "Controls"}
+    if controls != {"Plain (Repeat #1)", "Plain (Repeat #2)"}:
+        raise RuntimeError(f"Unexpected names for parameterless repeats {controls!r}.")
+    if (len(tests) != 8 or len(ids) != 6 or marker in listing
+            or any(test["displayName"] != test["uid"] for test in values)):
+        raise RuntimeError("Expected six distinct input UIDs without display values.")
+
+    def failures(name, *args):
+        result = subprocess.run(
+            ["dotnet", *run, *args, "--report-trx", "--report-trx-filename", name, "--results-directory", directory],
+            cwd=directory, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        report = directory / name
+        if result.returncode != 2 or not report.is_file():
+            raise RuntimeError(f"Expected exit 2 and {name}, got exit {result.returncode}.\n{result.stdout}")
+        xml = report.read_text(encoding="utf-8-sig")
+        if marker in xml:
+            raise RuntimeError(f"An input value appeared in {name}.")
+        if marker in result.stdout:
+            raise RuntimeError(f"An input value appeared in console output for {name}.")
+        if (directory / "bin/Debug/net10.0/accessed.txt").exists():
+            raise RuntimeError("A display-only property or formatter ran.")
+        return ET.fromstring(xml).findall(".//{*}UnitTestResult")
+
+    results = failures("all.trx")
+    failed = {row.get("testName") for row in results if row.get("outcome") == "Failed"}
+    if len(results) != 8 or failed != ids or sum(row.get("outcome") == "Passed" for row in results) != 2:
+        raise RuntimeError("Structural diagnostics changed the selected tests or the assertion outcomes.")
+    uid = next(test["uid"] for test in values if test["type"]["methodName"] == "Compare")
+    selected = failures("one.trx", "--filter-uid", uid)
+    if len(selected) != 1 or selected[0].get("testName") != uid or selected[0].get("outcome") != "Failed":
+        raise RuntimeError("A structural UID must select exactly one failing row.")
+
+    dotnet(directory, "build", "--no-restore", "-p:NextUnitCompactRepeats=true")
+    compact = json.loads(dotnet(directory, *run, "--list-tests", "json"))["tests"]
+    if ({row["uid"]: row["displayName"] for row in compact} != {row["uid"]: row["displayName"] for row in tests}
+            or len(compact) != len(tests)):
+        raise RuntimeError("Compact generation changed a UID or repeat name.")
+
+
 def check_assertions(root):
     source = """using System;
 using System.Threading.Tasks;
@@ -362,6 +477,7 @@ def check(root):
     check_executable(root)
     check_discovery(root)
     check_source_limits(root)
+    check_structural_diagnostics(root)
     check_index(root, "Indexed", "NextUnit")
     check_index(root, "StandaloneIndex", "NextUnit.Core", "NextUnit.Generator")
     check_assertions(root)

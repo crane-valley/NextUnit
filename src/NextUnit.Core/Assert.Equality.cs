@@ -117,7 +117,7 @@ public static partial class Assert
     // The default and comparer overloads both use <null> as a sentinel. Keep the existing blank
     // field for an empty string, but quote non-empty strings so literal "<null>" is unambiguous.
     private static string DescribeEqualityValue<T>(T value) =>
-        value is string { Length: 0 } ? string.Empty : DescribeValue(value);
+        value is string { Length: 0 } && !Internal.DiagnosticPolicy.Structural ? string.Empty : DescribeValue(value);
 
     /// <summary>
     /// Verifies that two values are equal using a custom comparer.
@@ -159,7 +159,7 @@ public static partial class Assert
             if (!expected.Equals(actual))
             {
                 throw new AssertionFailedException(
-                    message ?? $"Expected: {expected}; Actual: {actual}");
+                    message ?? $"Expected: {DescribeValue(expected)}; Actual: {DescribeValue(actual)}");
             }
             return;
         }
@@ -169,7 +169,7 @@ public static partial class Assert
         if (!IsWithinTolerance(expected, actual, tolerance, out var difference))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {expected} (±{tolerance}); Actual: {actual}; Difference: {difference}");
+                message ?? Internal.AssertionMessageFormatter.OutsideTolerance(expected, actual, tolerance, difference));
         }
     }
 
@@ -193,7 +193,7 @@ public static partial class Assert
         if (!IsWithinTolerance(expected, actual, tolerance, out var difference))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {expected} (±{tolerance}); Actual: {actual}; Difference: {difference}");
+                message ?? Internal.AssertionMessageFormatter.OutsideTolerance(expected, actual, tolerance, difference));
         }
     }
 
@@ -214,7 +214,7 @@ public static partial class Assert
         if (!IsWithinTolerance(expected, actual, tolerance, out var difference))
         {
             throw new AssertionFailedException(
-                message ?? $"Expected: {expected} (±{tolerance}); Actual: {actual}; Difference: {difference}");
+                message ?? Internal.AssertionMessageFormatter.OutsideTolerance(expected, actual, tolerance, difference));
         }
     }
 
@@ -287,7 +287,7 @@ public static partial class Assert
             if (notExpected.Equals(actual))
             {
                 throw new AssertionFailedException(
-                    message ?? $"Did not expect: {actual}");
+                    message ?? $"Did not expect: {DescribeValue(actual)}");
             }
             return;
         }
@@ -297,7 +297,7 @@ public static partial class Assert
         if (IsWithinTolerance(notExpected, actual, tolerance, out _))
         {
             throw new AssertionFailedException(
-                message ?? $"Did not expect: {actual} (within ±{tolerance} of {notExpected})");
+                message ?? Internal.AssertionMessageFormatter.WithinTolerance(notExpected, actual, tolerance));
         }
     }
 
@@ -321,7 +321,7 @@ public static partial class Assert
         if (IsWithinTolerance(notExpected, actual, tolerance, out _))
         {
             throw new AssertionFailedException(
-                message ?? $"Did not expect: {actual} (within ±{tolerance} of {notExpected})");
+                message ?? Internal.AssertionMessageFormatter.WithinTolerance(notExpected, actual, tolerance));
         }
     }
 
@@ -342,7 +342,7 @@ public static partial class Assert
         if (IsWithinTolerance(notExpected, actual, tolerance, out _))
         {
             throw new AssertionFailedException(
-                message ?? $"Did not expect: {actual} (within ±{tolerance} of {notExpected})");
+                message ?? Internal.AssertionMessageFormatter.WithinTolerance(notExpected, actual, tolerance));
         }
     }
 

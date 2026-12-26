@@ -202,17 +202,23 @@ internal sealed class TestCaseSeed
             testMethod = (_, _, _) => throw new ArgumentException(error);
         }
 
-        var displayName = row?.DisplayName ?? DisplayNameBuilder.Build(
-            MethodName,
-            CustomDisplayNameTemplate,
-            DisplayNameFormatterType,
-            TestClass,
-            arguments,
-            argumentSetIndex);
-
-        if (repeatIndex is { } iteration)
+        // The runtime UID already identifies the source, row and repeat. Reusing it avoids
+        // evaluating arguments for discovery and keeps distinct suppressed inputs selectable.
+        string displayName = testId;
+        if (!DiagnosticPolicy.Structural)
         {
-            displayName = $"{displayName} (Repeat #{iteration + 1})";
+            displayName = row?.DisplayName ?? DisplayNameBuilder.Build(
+                MethodName,
+                CustomDisplayNameTemplate,
+                DisplayNameFormatterType,
+                TestClass,
+                arguments,
+                argumentSetIndex);
+
+            if (repeatIndex is { } iteration)
+            {
+                displayName = $"{displayName} (Repeat #{iteration + 1})";
+            }
         }
 
         return new TestCaseDescriptor

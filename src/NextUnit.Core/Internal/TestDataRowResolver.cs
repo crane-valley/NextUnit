@@ -26,7 +26,7 @@ internal static class TestDataRowResolver
 
         return new ResolvedTestDataRow(
             ConvertTypedDataToObjectArray(typedRow.Data),
-            typedRow.DisplayName,
+            DiagnosticPolicy.Structural ? null : typedRow.DisplayName,
             typedRow.Categories,
             typedRow.Tags,
             typedRow.SkipReason);

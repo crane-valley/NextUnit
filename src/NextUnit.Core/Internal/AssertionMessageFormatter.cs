@@ -36,6 +36,11 @@ internal static class AssertionMessageFormatter
             return $"Strings are equal: {FormatItem(expected)}";
         }
 
+        if (DiagnosticPolicy.Structural)
+        {
+            return $"String assertion failed. Expected length {expected.Length}, actual length {actual.Length}. First difference at index {index} (UTF-16).";
+        }
+
         bool full = expected.Length <= MaxShortStringLength && actual.Length <= MaxShortStringLength;
         var sb = new StringBuilder();
         sb.AppendLine("String assertion failed:");
@@ -121,8 +126,9 @@ internal static class AssertionMessageFormatter
         var expectedCount = start;
         var actualCount = start;
         var differenceCount = 0;
-        var expectedItems = new List<object?>();
-        var actualItems = new List<object?>();
+        bool capture = message is null && !DiagnosticPolicy.Structural && start < MaxDisplayedCollectionItems;
+        var expectedItems = capture ? new List<object?>() : null;
+        var actualItems = capture ? new List<object?>() : null;
         StringBuilder? details = null;
         // A lazy sequence may throw or never end after a mismatch. Only arrays can
         // provide further differences without running more user enumeration code.
@@ -154,15 +160,15 @@ internal static class AssertionMessageFormatter
             {
                 actualCount++;
             }
-            if (index < MaxDisplayedCollectionItems && message is null)
+            if (index < MaxDisplayedCollectionItems)
             {
                 if (hasLeft)
                 {
-                    expectedItems.Add(x);
+                    expectedItems?.Add(x);
                 }
                 if (hasRight)
                 {
-                    actualItems.Add(y);
+                    actualItems?.Add(y);
                 }
             }
 
@@ -181,6 +187,11 @@ internal static class AssertionMessageFormatter
             if (message is not null)
             {
                 return message;
+            }
+            if (DiagnosticPolicy.Structural)
+            {
+                string reason = !hasLeft ? "unexpected item" : !hasRight ? "missing item" : "different items";
+                return $"Collection assertion failed at index {index} ({reason}).";
             }
             if (++differenceCount > MaxDisplayedDifferences)
             {
@@ -225,7 +236,8 @@ internal static class AssertionMessageFormatter
         {
             sb.AppendLine($"  ... and {differenceCount - MaxDisplayedDifferences} more differences");
         }
-        if (totalExpected == expectedItems.Count && totalActual == actualItems.Count)
+        if (expectedItems is not null && actualItems is not null &&
+            totalExpected == expectedItems.Count && totalActual == actualItems.Count)
         {
             sb.AppendLine();
             sb.AppendLine("Expected: [" + string.Join(", ", expectedItems.Select(FormatItem)) + "]");
@@ -239,6 +251,11 @@ internal static class AssertionMessageFormatter
     /// </summary>
     public static string FormatObjectDifference<T>(T? expected, T? actual)
     {
+        if (DiagnosticPolicy.Structural)
+        {
+            return $"Object assertion failed. Expected {Shape(expected)}, actual {Shape(actual)}.";
+        }
+
         if (expected == null && actual == null)
         {
             return "Both objects are null";
@@ -416,6 +433,17 @@ internal static class AssertionMessageFormatter
 
     internal static string FormatStringCheck(StringCheck check, string expected, string? actual)
     {
+        if (DiagnosticPolicy.Structural)
+        {
+            return check switch
+            {
+                StringCheck.Prefix => actual is null ? "Prefix check failed on a null string." : "Expected prefix was missing.",
+                StringCheck.Suffix => actual is null ? "Suffix check failed on a null string." : "Expected suffix was missing.",
+                StringCheck.Substring => actual is null ? "Substring check failed on a null string." : "Expected substring was missing.",
+                _ => throw new ArgumentOutOfRangeException(nameof(check))
+            };
+        }
+
         string heading = check switch
         {
             StringCheck.Prefix => "String does not start with expected value.\nExpected start: ",
@@ -423,6 +451,7 @@ internal static class AssertionMessageFormatter
             StringCheck.Substring => "String does not contain expected substring.\nExpected substring: ",
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
+
         if (expected.Length <= MaxShortStringLength && (actual is null || actual.Length <= MaxShortStringLength))
         {
             if (!CanAppendDirectly(expected) || (actual is not null && !CanAppendDirectly(actual)))
@@ -598,6 +627,11 @@ internal static class AssertionMessageFormatter
             return prefix + "<null>";
         }
 
+        if (DiagnosticPolicy.Structural)
+        {
+            return prefix + Shape(text);
+        }
+
         if (text.Length <= MaxShortStringLength)
         {
             if (CanAppendDirectly(text))
@@ -644,8 +678,30 @@ internal static class AssertionMessageFormatter
         sb.Append('"');
     }
 
-    private static string FormatItem<T>(T? item)
+    internal static string OutsideTolerance<T>(T expected, T actual, T tolerance, T difference) =>
+        DiagnosticPolicy.Structural ? "Values differ beyond the requested tolerance."
+            : $"Expected: {expected} (±{tolerance}); Actual: {actual}; Difference: {difference}";
+
+    internal static string WithinTolerance<T>(T notExpected, T actual, T tolerance) =>
+        DiagnosticPolicy.Structural ? "Values are within the requested tolerance."
+            : $"Did not expect: {actual} (within ±{tolerance} of {notExpected})";
+
+    private static string Shape<T>(T? value) => value switch
     {
+        null => "<null>",
+        string text => $"<string length {text.Length}>",
+        _ => $"<{value.GetType().Name}>"
+    };
+
+    private static string FormatItem<T>(T? item) => RenderValue(item, interpolate: false);
+
+    internal static string RenderValue<T>(T? item, bool interpolate)
+    {
+        if (DiagnosticPolicy.Structural)
+        {
+            return Shape(item);
+        }
+
         if (item == null)
         {
             return "<null>";
@@ -658,7 +714,7 @@ internal static class AssertionMessageFormatter
 
         try
         {
-            return item.ToString() ?? "<null>";
+            return interpolate ? $"{item}" : item.ToString() ?? "<null>";
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
