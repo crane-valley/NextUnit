@@ -65,3 +65,12 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 NEXTUNIT018 | NextUnit | Error | Test case identifier collision
 NEXTUNIT019 | NextUnit | Error | Missing test application dependencies
+
+## Release 4.2.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+NEXTUNIT020 | NextUnit | Error | Invalid keyed test case
+NEXTUNIT021 | NextUnit | Error | Invalid keyed test method

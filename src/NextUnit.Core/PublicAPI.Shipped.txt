@@ -144,6 +144,8 @@ NextUnit.Internal.ClassDataSourceDescriptor.IsSkipped.get -> bool
 NextUnit.Internal.ClassDataSourceDescriptor.IsSkipped.init -> void
 NextUnit.Internal.ClassDataSourceDescriptor.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
 NextUnit.Internal.ClassDataSourceDescriptor.Lifecycle.init -> void
+NextUnit.Internal.ClassDataSourceDescriptor.MethodMetadata.get -> NextUnit.Internal.TestMethodMetadata?
+NextUnit.Internal.ClassDataSourceDescriptor.MethodMetadata.init -> void
 NextUnit.Internal.ClassDataSourceDescriptor.MethodName.get -> string!
 NextUnit.Internal.ClassDataSourceDescriptor.MethodName.init -> void
 NextUnit.Internal.ClassDataSourceDescriptor.Parallel.get -> NextUnit.Internal.ParallelInfo!
@@ -202,6 +204,8 @@ NextUnit.Internal.CombinedDataSourceDescriptor.IsSkipped.get -> bool
 NextUnit.Internal.CombinedDataSourceDescriptor.IsSkipped.init -> void
 NextUnit.Internal.CombinedDataSourceDescriptor.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
 NextUnit.Internal.CombinedDataSourceDescriptor.Lifecycle.init -> void
+NextUnit.Internal.CombinedDataSourceDescriptor.MethodMetadata.get -> NextUnit.Internal.TestMethodMetadata?
+NextUnit.Internal.CombinedDataSourceDescriptor.MethodMetadata.init -> void
 NextUnit.Internal.CombinedDataSourceDescriptor.MethodName.get -> string!
 NextUnit.Internal.CombinedDataSourceDescriptor.MethodName.init -> void
 NextUnit.Internal.CombinedDataSourceDescriptor.Parallel.get -> NextUnit.Internal.ParallelInfo!
@@ -363,6 +367,8 @@ NextUnit.Internal.TestCaseDescriptor.IsSkipped.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsSkipped.init -> void
 NextUnit.Internal.TestCaseDescriptor.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
 NextUnit.Internal.TestCaseDescriptor.Lifecycle.init -> void
+NextUnit.Internal.TestCaseDescriptor.MethodMetadata.get -> NextUnit.Internal.TestMethodMetadata?
+NextUnit.Internal.TestCaseDescriptor.MethodMetadata.init -> void
 NextUnit.Internal.TestCaseDescriptor.MethodName.get -> string!
 NextUnit.Internal.TestCaseDescriptor.MethodName.init -> void
 NextUnit.Internal.TestCaseDescriptor.Parallel.get -> NextUnit.Internal.ParallelInfo!
@@ -442,6 +448,8 @@ NextUnit.Internal.TestDataDescriptor.IsSkipped.get -> bool
 NextUnit.Internal.TestDataDescriptor.IsSkipped.init -> void
 NextUnit.Internal.TestDataDescriptor.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
 NextUnit.Internal.TestDataDescriptor.Lifecycle.init -> void
+NextUnit.Internal.TestDataDescriptor.MethodMetadata.get -> NextUnit.Internal.TestMethodMetadata?
+NextUnit.Internal.TestDataDescriptor.MethodMetadata.init -> void
 NextUnit.Internal.TestDataDescriptor.MethodName.get -> string!
 NextUnit.Internal.TestDataDescriptor.MethodName.init -> void
 NextUnit.Internal.TestDataDescriptor.Parallel.get -> NextUnit.Internal.ParallelInfo!
@@ -472,6 +480,18 @@ NextUnit.Internal.TestDataDescriptor.TestMethodWithArguments.init -> void
 NextUnit.Internal.TestDataDescriptor.TimeoutMs.get -> int?
 NextUnit.Internal.TestDataDescriptor.TimeoutMs.init -> void
 NextUnit.Internal.TestMethodDelegate
+NextUnit.Internal.TestMethodMetadata
+NextUnit.Internal.TestMethodMetadata.FilePath.get -> string?
+NextUnit.Internal.TestMethodMetadata.FilePath.init -> void
+NextUnit.Internal.TestMethodMetadata.LineNumber.get -> int
+NextUnit.Internal.TestMethodMetadata.LineNumber.init -> void
+NextUnit.Internal.TestMethodMetadata.MethodArity.get -> int
+NextUnit.Internal.TestMethodMetadata.MethodArity.init -> void
+NextUnit.Internal.TestMethodMetadata.ParameterTypeFullNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.Internal.TestMethodMetadata.ParameterTypeFullNames.init -> void
+NextUnit.Internal.TestMethodMetadata.ReturnTypeFullName.get -> string!
+NextUnit.Internal.TestMethodMetadata.ReturnTypeFullName.init -> void
+NextUnit.Internal.TestMethodMetadata.TestMethodMetadata() -> void
 NextUnit.Internal.TestMethodWithArgumentsDelegate
 NextUnit.InvariantCultureAttribute
 NextUnit.InvariantCultureAttribute.InvariantCultureAttribute() -> void
@@ -483,6 +503,9 @@ NextUnit.ITestDataRow.Data.get -> object?
 NextUnit.ITestDataRow.DisplayName.get -> string?
 NextUnit.ITestDataRow.SkipReason.get -> string?
 NextUnit.ITestDataRow.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.KeyedDataAttribute
+NextUnit.KeyedDataAttribute.Key.get -> string!
+NextUnit.KeyedDataAttribute.KeyedDataAttribute(string! key) -> void
 NextUnit.LifecycleScope
 NextUnit.LifecycleScope.Assembly = 2 -> NextUnit.LifecycleScope
 NextUnit.LifecycleScope.Class = 1 -> NextUnit.LifecycleScope
@@ -594,6 +617,7 @@ static NextUnit.Assert.Contains<T>(T expected, System.Collections.Generic.IEnume
 static NextUnit.Assert.Disjoint<T>(System.Collections.Generic.IEnumerable<T>! collection1, System.Collections.Generic.IEnumerable<T>! collection2, string? message = null) -> void
 static NextUnit.Assert.DoesNotContain<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Predicate<T>! filter, string? message = null) -> void
 static NextUnit.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> void
+static NextUnit.Assert.DoesNotContainSubstring(string! unexpectedSubstring, string? actual, string? message = null) -> void
 static NextUnit.Assert.DoesNotThrow(System.Action! action, string? message = null) -> void
 static NextUnit.Assert.DoesNotThrowAsync(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task!
 static NextUnit.Assert.Empty(System.Collections.IEnumerable! collection, string? message = null) -> void
@@ -615,6 +639,7 @@ static NextUnit.Assert.NotEqual<T>(T notExpected, T actual, string? message = nu
 static NextUnit.Assert.NotInRange<T>(T actual, T min, T max, string? message = null) -> void
 static NextUnit.Assert.NotNull(object? value, string? message = null) -> void
 static NextUnit.Assert.NotSame(object? expected, object? actual, string? message = null) -> void
+static NextUnit.Assert.NotSequenceEqual<T>(System.Collections.Generic.IEnumerable<T>? notExpected, System.Collections.Generic.IEnumerable<T>? actual, string? message = null) -> void
 static NextUnit.Assert.Null(object? value, string? message = null) -> void
 static NextUnit.Assert.Same(object? expected, object? actual, string? message = null) -> void
 static NextUnit.Assert.Single<T>(System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> T
@@ -630,6 +655,8 @@ static NextUnit.Assert.StartsWith(string! expectedStart, string? actual, string?
 static NextUnit.Assert.Subset<T>(System.Collections.Generic.IEnumerable<T>! subset, System.Collections.Generic.IEnumerable<T>! superset, string? message = null) -> void
 static NextUnit.Assert.Throws<TException>(System.Action! action, string? message = null) -> TException!
 static NextUnit.Assert.ThrowsAsync<TException>(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
+static NextUnit.Assert.ThrowsExactly<TException>(System.Action! action, string? message = null) -> TException!
+static NextUnit.Assert.ThrowsExactlyAsync<TException>(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
 static NextUnit.Assert.True(bool condition, string? message = null) -> void
 static NextUnit.Core.TestContext.Current.get -> NextUnit.Core.ITestContext?
 static NextUnit.Internal.ArgumentConverter.Convert<T>(object? value, string! parameterName, string! methodName) -> T

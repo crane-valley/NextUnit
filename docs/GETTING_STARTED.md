@@ -79,7 +79,7 @@ Update your `.csproj` file:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.1.0" />
+    <PackageReference Include="NextUnit" Version="4.2.0" />
   </ItemGroup>
 </Project>
 ```
@@ -104,8 +104,8 @@ Keep the two NextUnit versions in sync. The generator creates the entry point.
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NextUnit.Platform" Version="4.1.0" />
-    <PackageReference Include="NextUnit.Generator" Version="4.1.0" PrivateAssets="all" />
+    <PackageReference Include="NextUnit.Platform" Version="4.2.0" />
+    <PackageReference Include="NextUnit.Generator" Version="4.2.0" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -122,7 +122,7 @@ If they all use Microsoft.Testing.Platform, merge this setting into `global.json
 
 With this setting, run `dotnet test --project MyProject.Tests.csproj --minimum-expected-tests 1`.
 On 4.1.0, the default VSTest runner can exit successfully without running any standalone tests.
-The development version of the standalone generator reports this configuration error for
+Starting in 4.2.0, the standalone generator reports this configuration error for
 executables that directly reference `NextUnit.Platform` with no `IsTestProject` setting. Keep using the
 [VSTest adapter setup](../README.md#individual-packages-and-legacy-vstest) for projects that require VSTest.
 
@@ -173,7 +173,7 @@ NextUnit supplies it when the test runs. To pass one null argument, use
 `[Arguments((object?)null)]`. A null `params` array supplies no values.
 
 Use `[DisplayName("Item {0}")]` to include the first argument in the test name.
-On the development branch, braces in an argument stay literal for `[Arguments]` and
+Braces in an argument stay literal for `[Arguments]` and
 `[Matrix]`, matching runtime data rows. For example, the value `"row {1}"` produces
 `Item "row {1}"`. Use a fixed display name to leave arguments out of the name.
 
@@ -183,7 +183,7 @@ Use a positive count for `[Repeat]`. The analyzer reports `NU0023` for zero or n
 
 ### Independent data by key
 
-On the development branch, use `[KeyedData]` when each case can load its own input. Choose a short,
+Use `[KeyedData]` when each case can load its own input. Choose a short,
 public label for each case. The key becomes part of its UID and is visible in logs, reports and
 the [optional test index](TEST_INDEX.md). Keep secrets and customer data out of keys.
 
@@ -517,11 +517,11 @@ Run `dotnet test` from the solution directory. To check the new project alone, r
 
 ### Discover tests and rerun a single case
 
-For repeated UID lookups on the development branch, a trusted build can export an
+For repeated UID lookups, a trusted build can export an
 [optional static index](TEST_INDEX.md). It works without starting the test app and marks
 runtime data sources as unresolved. The regular JSON listing below includes the runtime rows.
 
-On the development branch, a console failure includes a `Test UID` when its test can be
+A console failure includes a `Test UID` when its test can be
 selected individually. This works even if multiple rows share a display name. For example,
 if a failure shows `Test UID: Shop.Tests.CheckoutTests.Discount[1]`, run the following
 from the same project directory using the same build:
@@ -531,7 +531,7 @@ dotnet run --no-build -- --filter-uid 'Shop.Tests.CheckoutTests.Discount[1]' --m
 ```
 
 Copy just the UID as one argument. A `Deferred group UID (all rows)` selects the whole data
-source, including repeats. Its individual results are not selectable. In 4.1.0, or to choose
+source, including repeats. Its individual results are not selectable. To choose
 a test before it fails, use the JSON test list below.
 
 Run this PowerShell example from the generated project directory. It selects `AddsTwoNumbers`
@@ -554,12 +554,12 @@ dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
 if ($LASTEXITCODE) { throw "Rerun failed" }
 ```
 
-This workflow works with 4.1.0. Read the UID from the current build and pass it as one argument.
+Read the UID from the current build and pass it as one argument.
 Data row indices can change when you reorder a source. An unknown UID selects no tests and returns
 exit code 8. Discovery can run eager data providers. A deferred source has one UID for the whole
 group. Tests with hard dependencies also need their prerequisites selected.
 
-On the development branch, SDK builds also include the method signature in `type`. For files
+SDK builds also include the method signature in `type`. For files
 under the test project, `location.file` is relative to the project directory and uses forward
 slashes. `location.lineStart` is the zero-based line containing the method name. Use the test
 project directory as the base when opening a file. Only the JSON listing requests relative file
@@ -602,7 +602,7 @@ short message such as `Assert.True(subtotal >= minimum, "The order must meet the
 Leave sensitive values out of custom messages. Prefer `Assert.Contains("Order", summary)`
 for a positive substring check when it is safe to show the text in a failure.
 
-On the development branch, the default `Assert.Equal` string diff highlights the first mismatch
+The default `Assert.Equal` string diff highlights the first mismatch
 and gives the zero-based UTF-16 index. For example, an ordinary space and a non-breaking space
 can look identical on screen. The message shows their Unicode values.
 
@@ -634,13 +634,13 @@ that matches the question you want the test to answer.
 | Question | Assertion |
 | --- | --- |
 | Are these different objects? | `Assert.NotSame(before, after)` |
-| Did their ordered elements change? | `Assert.NotSequenceEqual(before, after)` on the development branch |
+| Did their ordered elements change? | `Assert.NotSequenceEqual(before, after)` |
 | Did their ordered elements change in 4.1.0? | `Assert.False(before.SequenceEqual(after))` for non-null sequences |
 
 `NotSequenceEqual` uses the default element comparer. It treats two nulls as equal and a single
 null as different. Compare nested sequences explicitly when the elements themselves are arrays.
 
-The development analyzer reports `NU0025` for `NotEqual` on one-dimensional arrays and `List<T>`.
+The analyzer reports `NU0025` for `NotEqual` on one-dimensional arrays and `List<T>`.
 It also reports shallow `NotSequenceEqual` comparisons when the elements are arrays or lists.
 It skips null literals and cannot see through `object`, arbitrary collections or open type parameters.
 The default is Info. Projects created with the updated template use a warning. To opt in from an
@@ -660,18 +660,18 @@ Assert.Contains("substring", text);    // Text contains substring
 ```
 
 These checks use ordinal, case-sensitive matching. The string overloads report a null value as
-`<null>`, an empty value as `""` and a literal null marker as `"<null>"` on the development branch.
+`<null>`, an empty value as `""` and a literal null marker as `"<null>"`.
 Invisible characters and line breaks are escaped.
 
-On the development branch, quoted strings longer than 100 UTF-16 code units show up to
+Quoted strings longer than 100 UTF-16 code units show up to
 50 units from each end and an omitted count. A surrogate pair stays together.
 String equality without a custom comparer still highlights the first difference.
 Previews can include sensitive text. To keep values out of the assertion message, pass a
 fixed message such as `Assert.Contains("ready", response, "Readiness check failed.")`.
 The runner can also report test names, arguments and anything the test logs.
 
-To check that text is absent, use `Assert.DoesNotContainSubstring("internal:", preview)` on
-the development branch. A null `preview` fails. An empty substring matches every string, so
+To check that text is absent, use `Assert.DoesNotContainSubstring("internal:", preview)`.
+A null `preview` fails. An empty substring matches every string, so
 it also fails. The default message reports the first match as a zero-based UTF-16 index
 without printing the values. Use `Assert.DoesNotContain` for individual collection elements.
 
@@ -680,7 +680,7 @@ With 4.1.0 and a non-null string, use
 
 ### Structural diagnostics
 
-On the development branch, enable `NextUnit.StructuralDiagnostics` to keep argument values
+Enable `NextUnit.StructuralDiagnostics` to keep argument values
 out of runtime test names and suppress value previews in built-in comparisons. The default
 keeps detailed names and failure messages. Add this inside the test project's `<Project>`
 element and rebuild the executable.
@@ -748,7 +748,7 @@ when an assertion delegate discards a task or returns a nested task. Await both 
 inside the delegate, or call `Unwrap()` on a `Task<Task>` before returning it.
 
 `Throws<T>` and `ThrowsAsync<T>` accept subclasses. For example, an `ArgumentNullException`
-satisfies `Throws<ArgumentException>`. The development branch adds `ThrowsExactly<T>` and
+satisfies `Throws<ArgumentException>`. Use `ThrowsExactly<T>` and
 `ThrowsExactlyAsync<T>` to reject subclasses. On 4.1.0, check `error.GetType()` on the returned
 exception. Always await either asynchronous assertion.
 
@@ -1266,7 +1266,7 @@ class-scope state.
 
 ## Limiting captured output
 
-On the development branch, you can limit how much diagnostic text a test keeps in its results.
+You can limit how much diagnostic text a test keeps in its results.
 For example, this GitHub Actions step sets a limit of 65,536 UTF-16 code units per attempt.
 
 ```yaml

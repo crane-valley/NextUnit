@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-26
+
+### Upgrading from 4.1.0
+
+A standalone executable using `NextUnit.Platform` and `NextUnit.Generator` can now fail
+`dotnet test` if VSTest would silently skip it. Use the Microsoft.Testing.Platform runner
+or [exclude the executable from VSTest](docs/GETTING_STARTED.md#optional-standalone-executable)
+with `<IsTestProject>false</IsTestProject>` and run it separately with
+`dotnet run --project MyTests -- --minimum-expected-tests 1`.
+If you parse failure text or match generated display names, review the escaping and preview
+changes below. Use the UID from `--list-tests json` to select a test.
+
 ### Added
 
+- Add `[KeyedData]` for independently selectable cases with stable UIDs across key reordering.
+  Use public keys because they appear in test identifiers. The generator reports `NEXTUNIT020`
+  for invalid keys and `NEXTUNIT021` for unsupported keyed test methods.
+- Build with `NextUnitGenerateTestIndex=true` to embed static test UIDs. Export them from a
+  trusted build with the [test index tool](docs/TEST_INDEX.md) without starting the application.
+- Set `NextUnitCompactRepeats` to reduce generated code for large static repeats.
 - Add the opt-in `NextUnit.StructuralDiagnostics` switch for UID-based argument names and
   comparison failures that omit value previews. Custom messages and logs stay unchanged.
 - Set `NEXTUNIT_MAX_SOURCE_CASES` to cap each `[TestData]` or `[ClassDataSource]` expansion

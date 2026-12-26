@@ -12,7 +12,7 @@
   <ItemGroup>
     <!-- The NextUnit meta-package brings the runtime, the source generator, the analyzers, and the
          Microsoft.Testing.Platform entry point, so no other package reference is needed. -->
-    <PackageReference Include="NextUnit" Version="4.1.0" Condition="'$(ManagePackageVersionsCentrally)' != 'true'" />
+    <PackageReference Include="NextUnit" Version="4.2.0" Condition="'$(ManagePackageVersionsCentrally)' != 'true'" />
     <PackageReference Include="NextUnit" Condition="'$(ManagePackageVersionsCentrally)' == 'true'" />
   </ItemGroup>
 
