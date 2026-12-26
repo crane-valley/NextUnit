@@ -104,18 +104,9 @@ internal static class TestCaseExpansionLimits
     /// The declared count exceeds the cap, or is not positive.
     /// </exception>
     /// <remarks>
-    /// <c>[TestData]</c> and <c>[ClassDataSource]</c> rows come from user code and are deliberately
-    /// uncapped, so there is no product to check for those two -- but a repeat factor is not a row
-    /// count. It is declared in an attribute and NextUnit is what multiplies by it, which is exactly
-    /// what the cap covers; without this, adding <c>[TestData]</c> to a method would let a
-    /// <c>[Repeat]</c> count past a cap that refuses it on every other test, since
-    /// <c>TestCaseExpansionValidator</c> charges those two buckets one descriptor each.
-    /// <para>
-    /// The factor is checked on its own rather than against rows times factor. Charging the product
-    /// would bound the row count as a side effect, which is the decision these two sources
-    /// deliberately leave to the user, and it would start rejecting a member that returns more rows
-    /// than the cap with no <c>[Repeat]</c> anywhere near it.
-    /// </para>
+    /// The per-method cap applies to the declared repeat factor before discovery touches a
+    /// member or constructs a class. User-provided rows are unlimited by default. A separately
+    /// configured <see cref="SourceCaseBudget"/> accounts for actual rows including repeats.
     /// <para>
     /// Checked whether or not the source turns out to have rows, unlike
     /// <c>CombinedDataSourceExpander</c>, which skips its product check once a source has collapsed

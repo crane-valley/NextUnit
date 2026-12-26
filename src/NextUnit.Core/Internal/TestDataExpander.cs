@@ -55,9 +55,10 @@ internal static class TestDataExpander
         CancellationToken cancellationToken,
         int? registryMaxTestCasesPerMethod = null)
     {
+        var settings = new SourceCaseBudget.Settings();
         foreach (var descriptor in testDataDescriptors)
         {
-            foreach (var testCase in ExpandSingle(descriptor, cancellationToken, registryMaxTestCasesPerMethod))
+            foreach (var testCase in ExpandSingle(descriptor, cancellationToken, registryMaxTestCasesPerMethod, settings))
             {
                 yield return testCase;
             }
@@ -81,7 +82,18 @@ internal static class TestDataExpander
         int? registryMaxTestCasesPerMethod = null)
     {
         var testCases = new List<TestCaseDescriptor>();
+        await AppendAsync(testCases, testDataDescriptors, cancellationToken, registryMaxTestCasesPerMethod).ConfigureAwait(false);
+        return testCases;
+    }
 
+    // Only private, unpublished lists may be used here. A failed build discards the list.
+    internal static async ValueTask AppendAsync(
+        List<TestCaseDescriptor> testCases,
+        IEnumerable<TestDataDescriptor> testDataDescriptors,
+        CancellationToken cancellationToken,
+        int? registryMaxTestCasesPerMethod)
+    {
+        var settings = new SourceCaseBudget.Settings();
         foreach (var descriptor in testDataDescriptors)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -96,10 +108,8 @@ internal static class TestDataExpander
                 continue;
             }
 
-            testCases.AddRange(await ExpandRowsAsync(descriptor, cancellationToken).ConfigureAwait(false));
+            await AppendRowsAsync(testCases, descriptor, cancellationToken, settings).ConfigureAwait(false);
         }
-
-        return testCases;
     }
 
     /// <summary>
@@ -115,9 +125,8 @@ internal static class TestDataExpander
     /// cancellation token rather than a discovery one.
     /// <para>
     /// The rows carry the descriptor's <c>[Repeat]</c> count, applied by the same projector the
-    /// eager paths use, so a repeated deferred row is addressable exactly like a repeated eager one.
-    /// No cap is taken: the count was already checked against it at discovery, where the placeholder
-    /// this expands was produced, and the engine has no registry to read a cap from anyway.
+    /// eager paths use. The repeat factor was checked at discovery. An optional per-source allowance
+    /// applies to the rows when this placeholder is expanded.
     /// </para>
     /// </remarks>
     public static async ValueTask<IReadOnlyList<TestCaseDescriptor>> ExpandDeferredAsync(
@@ -125,15 +134,20 @@ internal static class TestDataExpander
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        return await ExpandRowsAsync(descriptor, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        TestCaseExpansionLimits.EnsureRepeatIsPositive(descriptor.MethodName, descriptor.RepeatCount);
+        var rows = new List<TestCaseDescriptor>();
+        await AppendRowsAsync(rows, descriptor, cancellationToken, new SourceCaseBudget.Settings()).ConfigureAwait(false);
+        return rows;
     }
 
-    private static async ValueTask<IReadOnlyList<TestCaseDescriptor>> ExpandRowsAsync(
-        TestDataDescriptor descriptor, CancellationToken cancellationToken)
+    private static async ValueTask AppendRowsAsync(
+        List<TestCaseDescriptor> rows, TestDataDescriptor descriptor,
+        CancellationToken cancellationToken, SourceCaseBudget.Settings settings)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var projector = new RowProjector(descriptor, cancellationToken);
+        var projector = new RowProjector(descriptor, cancellationToken, settings);
 
         if (descriptor.AsyncDataSourceProvider is { } asyncProvider)
         {
@@ -141,11 +155,28 @@ internal static class TestDataExpander
             // source as raw rows and again as test cases would put two collections proportional to
             // the source in memory at once, on the one path that exists for sources large enough for
             // that to matter.
-            return await MaterializeAsync<TestCaseDescriptor>(asyncProvider, cancellationToken, projector.ProjectInto)
+            await MaterializeAsync(asyncProvider, cancellationToken, rows, projector)
                 .ConfigureAwait(false);
+            return;
         }
 
-        return ExpandRows(projector, ResolveSyncRows(descriptor), cancellationToken).ToList();
+        AppendSyncRows(rows, projector, ResolveSyncRows(descriptor), cancellationToken);
+    }
+
+    private static void AppendSyncRows(
+        List<TestCaseDescriptor> rows, RowProjector projector, IEnumerable data, CancellationToken cancellationToken)
+    {
+        var index = 0;
+        int Project(object? row)
+        {
+            projector.ProjectInto(rows, row, index);
+            return index++;
+        }
+
+        // Drain the iterator. Projection and cancellation both belong inside the disposal guard.
+        foreach (var _ in ReadRows(data, cancellationToken, Project, budget: projector.Budget))
+        {
+        }
     }
 
     internal static IEnumerable<object?> ReadRows(
@@ -154,7 +185,8 @@ internal static class TestDataExpander
 
     // Keep projection inside the guard so a failed Dispose cannot replace a row conversion error.
     internal static IEnumerable<T> ReadRows<T>(
-        IEnumerable source, CancellationToken cancellationToken, Func<object?, T> project, object? ownedSource = null)
+        IEnumerable source, CancellationToken cancellationToken, Func<object?, T> project, object? ownedSource = null,
+        SourceCaseBudget? budget = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var iterator = source.GetEnumerator();
@@ -173,7 +205,9 @@ internal static class TestDataExpander
                     {
                         break;
                     }
+                    budget?.AcceptRow();
                     row = project(iterator.Current);
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
                 catch (Exception ex)
                 {
@@ -200,6 +234,9 @@ internal static class TestDataExpander
                 HandleDisposalFailure(failure, ex, cancellationToken);
             }
         }
+
+        // As with an async source, cleanup can cancel discovery after the final move.
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <summary>
@@ -223,7 +260,12 @@ internal static class TestDataExpander
     public static IEnumerable<TestCaseDescriptor> ExpandSingle(
         TestDataDescriptor descriptor,
         CancellationToken cancellationToken,
-        int? registryMaxTestCasesPerMethod = null)
+        int? registryMaxTestCasesPerMethod = null) =>
+        ExpandSingle(descriptor, cancellationToken, registryMaxTestCasesPerMethod, settings: null);
+
+    private static IEnumerable<TestCaseDescriptor> ExpandSingle(
+        TestDataDescriptor descriptor, CancellationToken cancellationToken,
+        int? registryMaxTestCasesPerMethod, SourceCaseBudget.Settings? settings)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Checked before the deferred branch as well as before the member is read, so a deferred
@@ -240,10 +282,12 @@ internal static class TestDataExpander
             yield break;
         }
 
+        settings ??= new SourceCaseBudget.Settings();
         if (descriptor.AsyncDataSourceProvider is not null)
         {
             // VSTest is synchronous. Start the asynchronous provider off the caller's context.
-            var rows = Task.Run(() => ExpandRowsAsync(descriptor, cancellationToken).AsTask(), cancellationToken)
+            var rows = new List<TestCaseDescriptor>();
+            Task.Run(() => AppendRowsAsync(rows, descriptor, cancellationToken, settings).AsTask(), cancellationToken)
                 .GetAwaiter().GetResult();
             foreach (var row in rows)
             {
@@ -253,8 +297,24 @@ internal static class TestDataExpander
             yield break;
         }
 
-        foreach (var testCase in ExpandRows(new RowProjector(descriptor, cancellationToken), ResolveSyncRows(descriptor), cancellationToken))
+        var projector = new RowProjector(descriptor, cancellationToken, settings);
+        var data = ResolveSyncRows(descriptor);
+        if (projector.Budget is null)
         {
+            foreach (var testCase in ExpandRows(projector, data, cancellationToken))
+            {
+                yield return testCase;
+            }
+            yield break;
+        }
+
+        // VSTest publishes each discovery result immediately. Validate a bounded source
+        // before returning its first case, but preserve streaming when no limit is set.
+        var buffered = new List<TestCaseDescriptor>();
+        AppendSyncRows(buffered, projector, data, cancellationToken);
+        foreach (var testCase in buffered)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return testCase;
         }
     }
@@ -327,7 +387,9 @@ internal static class TestDataExpander
 
         private readonly CancellationToken _cancellationToken;
 
-        public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken)
+        public SourceCaseBudget? Budget { get; }
+
+        public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken, SourceCaseBudget.Settings settings)
         {
             _cancellationToken = cancellationToken;
             _idPrefix = BuildRowIdPrefix(descriptor);
@@ -337,6 +399,7 @@ internal static class TestDataExpander
             };
             _testMethod = _seed.ResolveTestInvoker();
             _repeatCount = descriptor.RepeatCount;
+            Budget = settings.For(_idPrefix, _repeatCount);
         }
 
         /// <summary>
@@ -397,17 +460,17 @@ internal static class TestDataExpander
     /// row expand into several test cases.
     /// </para>
     /// </remarks>
-    private static async ValueTask<List<TResult>> MaterializeAsync<TResult>(
+    private static async ValueTask MaterializeAsync(
         AsyncDataSourceProviderDelegate asyncProvider,
         CancellationToken cancellationToken,
-        Action<List<TResult>, object?, int> project)
+        List<TestCaseDescriptor> rows,
+        RowProjector projector)
     {
         // Checked before the provider runs: invoking it starts the member's work, and a
         // task-wrapped member cannot be called back once started, so an already-cancelled request
         // must not reach it at all.
         cancellationToken.ThrowIfCancellationRequested();
 
-        var rows = new List<TResult>();
         var index = 0;
         var enumerator = asyncProvider(cancellationToken).GetAsyncEnumerator(cancellationToken);
         var enumeratorIsDisposable = true;
@@ -463,7 +526,8 @@ internal static class TestDataExpander
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                project(rows, enumerator.Current, index);
+                projector.Budget?.AcceptRow();
+                projector.ProjectInto(rows, enumerator.Current, index);
                 index++;
             }
 
@@ -497,7 +561,6 @@ internal static class TestDataExpander
         // cancelled request. Checking here makes the guarantee uniform: this method never returns
         // rows to a caller whose token was cancelled, wherever the cancellation happened to land.
         cancellationToken.ThrowIfCancellationRequested();
-        return rows;
     }
 
     internal static void HandleDisposalFailure(Exception primary, Exception cleanup, CancellationToken token)

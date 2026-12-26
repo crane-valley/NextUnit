@@ -35,9 +35,10 @@ internal static class ClassDataSourceExpander
         int? registryMaxTestCasesPerMethod,
         SharedInstanceStore store)
     {
+        var settings = new SourceCaseBudget.Settings();
         foreach (var descriptor in descriptors)
         {
-            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store))
+            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store, settings))
             {
                 yield return testCase;
             }
@@ -57,9 +58,13 @@ internal static class ClassDataSourceExpander
     public static IEnumerable<TestCaseDescriptor> ExpandSingle(
         ClassDataSourceDescriptor descriptor,
         int? registryMaxTestCasesPerMethod = null,
-        SharedInstanceStore? store = null)
+        SharedInstanceStore? store = null) =>
+        ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store ?? SharedInstanceStore.Standalone, settings: null);
+
+    private static IEnumerable<TestCaseDescriptor> ExpandSingle(
+        ClassDataSourceDescriptor descriptor, int? registryMaxTestCasesPerMethod,
+        SharedInstanceStore store, SourceCaseBudget.Settings? settings)
     {
-        store ??= SharedInstanceStore.Standalone;
         store.CancellationToken.ThrowIfCancellationRequested();
         // Checked before the source types are instantiated: a refused expansion must not first run
         // the user's data source classes and dispose of nothing.
@@ -69,6 +74,7 @@ internal static class ClassDataSourceExpander
             registryMaxTestCasesPerMethod);
 
         // Combine data from all source types
+        var budget = (settings ?? new SourceCaseBudget.Settings()).For(descriptor.BaseId, descriptor.RepeatCount);
         var allData = new List<ResolvedTestDataRow>();
 
         for (var sourceIndex = 0; sourceIndex < descriptor.DataSourceTypes.Length; sourceIndex++)
@@ -100,7 +106,7 @@ internal static class ClassDataSourceExpander
 
                 if (rows is not null)
                 {
-                    foreach (var item in TestDataExpander.ReadRows(rows, store.CancellationToken, TestDataRowResolver.Resolve, instance))
+                    foreach (var item in TestDataExpander.ReadRows(rows, store.CancellationToken, TestDataRowResolver.Resolve, instance, budget))
                     {
                         allData.Add(item);
                     }
