@@ -553,6 +553,13 @@ replaying a saved selection. For unkeyed data, rediscover and check the current 
 `--filter-uid`. That option continues to select by position, which can point to a different input
 after a reorder, even if the run passes and executes exactly one test.
 
+Guarded replay skips unrelated runtime data sources. A plain test does not need to enumerate
+another method's rows. A selected member or class source still runs through the end, including
+row validation, duplicate-key checks, cleanup and case limits. Classes combined into one source
+still run together because they share the row key space. Keep providers independent. Put
+shared preparation in lifecycle hooks. Ordinary discovery and `--filter-uid` keep eager provider
+ordering, including side effects. Dependencies still have to be present in the selection.
+
 To save the run summary, source locations and replay selectors for tools, use
 [`--nextunit-json failures.json`](TEST_REPORTS.md) with a new file name (development builds after 4.2.0).
 

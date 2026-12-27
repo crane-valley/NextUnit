@@ -161,6 +161,57 @@ public sealed class DynamicDataFilteringIntegrationTests
     }
 
     [Test]
+    public void Replay_PrunesOnlyProvidersOutsideTheExactDeclarationAndSource()
+    {
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Line",
+            DisplayName = "same",
+            MethodName = "Line",
+            TestClass = typeof(ProbeTarget),
+            DataSourceType = typeof(string),
+            DataSourceName = "Rows"
+        };
+        const string uid = "Probe.Line:System.String.Rows[key-X]#1";
+        Assert.True(TestSelection.CanProvide(null, source));
+        Assert.True(TestSelection.CanProvide(uid, source));
+        Assert.False(TestSelection.CanProvide(uid, "Probe.Lin"));
+        Assert.False(TestSelection.CanProvide(uid, "Probe.line"));
+        Assert.False(TestSelection.CanProvide("Probe.Line", source));
+        Assert.False(TestSelection.CanProvide("Probe.Lines:System.String.Rows[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows2[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:Other.Rows[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows", source));
+    }
+
+    [Test]
+    public void Replay_RejectsStaleSourcesEvenWhenTheDeclarationIsUnchanged()
+    {
+        var classes = new ClassDataSourceDescriptor { BaseId = "Probe.Line", DataSourceTypes = [typeof(string), typeof(int)] };
+        var combined = new CombinedDataSourceDescriptor { BaseId = "Probe.Line" };
+        var group = new TestDataDescriptor
+        {
+            BaseId = "Probe.Line",
+            TestClass = typeof(string),
+            DataSourceName = "Rows",
+            DeferredEnumeration = true,
+            RepeatCount = 2
+        };
+
+        const string row = "Probe.Line:ClassData:String+Int32[key-X]#0";
+        const string product = "Probe.Line:Combined[0]#1";
+        const string deferred = "Probe.Line:System.String.Rows";
+        Assert.True(TestSelection.CanProvide(row, classes));
+        Assert.False(TestSelection.CanProvide("Probe.Line:ClassData:String[key-X]", classes));
+        Assert.False(TestSelection.CanProvide(product, classes));
+        Assert.True(TestSelection.CanProvide(product, combined));
+        Assert.False(TestSelection.CanProvide(row, combined));
+        Assert.False(TestSelection.CanProvide(deferred, combined));
+        Assert.True(TestSelection.CanProvide(deferred, group));
+        Assert.False(TestSelection.CanProvide(deferred + "[0]#1", group));
+    }
+
+    [Test]
     public async Task UidRun_PreservesEagerProviderAndEarlierRowSideEffectsAsync()
     {
         var original = GeneratedTestRegistryStore.Current!;

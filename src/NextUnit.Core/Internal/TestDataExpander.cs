@@ -337,7 +337,7 @@ internal static class TestDataExpander
     /// The data source type and member name are part of it so that two <c>[TestData]</c> attributes
     /// naming identically named members on different types cannot collide.
     /// </remarks>
-    private static string BuildRowIdPrefix(TestDataDescriptor descriptor)
+    internal static string BuildRowIdPrefix(TestDataDescriptor descriptor)
     {
         var dataSourceType = descriptor.DataSourceType ?? descriptor.TestClass;
         return $"{descriptor.BaseId}:{dataSourceType.FullName}.{descriptor.DataSourceName}";

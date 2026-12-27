@@ -23,6 +23,8 @@ namespace NextUnit.Internal;
 /// </remarks>
 internal static class CombinedDataSourceExpander
 {
+    internal const string RowSuffixStart = ":Combined[";
+
     /// <summary>
     /// Expands a collection of combined data source descriptors into test case descriptors.
     /// </summary>
@@ -141,7 +143,7 @@ internal static class CombinedDataSourceExpander
         var index = 0;
         foreach (var combination in combinations)
         {
-            var combinedId = $"{descriptor.BaseId}:Combined[{index}]";
+            var combinedId = $"{descriptor.BaseId}{RowSuffixStart}{index}]";
 
             for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
             {
