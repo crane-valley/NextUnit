@@ -549,14 +549,14 @@ internal sealed class NextUnitFramework :
 
         AddFilteredExpansion(
             generatedRegistry.ClassDataSourceDescriptors,
-            cd => TestSelection.CanProvide(_replayUid, cd.BaseId) &&
+            cd => TestSelection.CanProvide(_replayUid, cd) &&
                 _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
         AddFilteredExpansion(
             generatedRegistry.CombinedDataSourceDescriptors,
-            cd => TestSelection.CanProvide(_replayUid, cd.BaseId) &&
+            cd => TestSelection.CanProvide(_replayUid, cd) &&
                 _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);

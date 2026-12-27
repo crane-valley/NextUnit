@@ -20,6 +20,9 @@ namespace NextUnit.Internal;
 /// </remarks>
 internal static class ClassDataSourceExpander
 {
+    internal static string BuildRowIdPrefix(ClassDataSourceDescriptor descriptor) =>
+        $"{descriptor.BaseId}:ClassData:{string.Join("+", descriptor.DataSourceTypes.Select(type => type.Name))}";
+
     /// <summary>
     /// Expands a collection of class data source descriptors into test case descriptors.
     /// </summary>
@@ -127,10 +130,7 @@ internal static class ClassDataSourceExpander
         var seed = new TestCaseSeed(descriptor);
         var testMethod = seed.ResolveTestInvoker();
 
-        // Build unique test ID including all source type names
-        var combinedSourceTypesName = string.Join("+", descriptor.DataSourceTypes.Select(t => t.Name));
-        var idPrefix = $"{descriptor.BaseId}:ClassData:{combinedSourceTypesName}";
-
+        var idPrefix = BuildRowIdPrefix(descriptor);
         var repeatCount = descriptor.RepeatCount ?? 1;
         var index = 0;
         HashSet<string>? keys = null;

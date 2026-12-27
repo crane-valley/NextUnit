@@ -89,11 +89,19 @@ internal static class TestSelection
         }
 
         var prefix = TestDataExpander.BuildRowIdPrefix(source);
-        return source.DeferredEnumeration
-            ? replayUid == prefix
-            : replayUid.Length > prefix.Length && replayUid[prefix.Length] == '['
-                && replayUid.StartsWith(prefix, StringComparison.Ordinal);
+        return source.DeferredEnumeration ? replayUid == prefix : HasRowPrefix(replayUid, prefix);
     }
+
+    public static bool CanProvide(string? replayUid, ClassDataSourceDescriptor source) =>
+        replayUid is null || (CanProvide(replayUid, source.BaseId)
+            && HasRowPrefix(replayUid, ClassDataSourceExpander.BuildRowIdPrefix(source)));
+
+    public static bool CanProvide(string? replayUid, CombinedDataSourceDescriptor source) =>
+        replayUid is null || (CanProvide(replayUid, source.BaseId)
+            && replayUid.AsSpan(source.BaseId.Length).StartsWith(CombinedDataSourceExpander.RowSuffixStart, StringComparison.Ordinal));
+
+    private static bool HasRowPrefix(string uid, string prefix) =>
+        uid.Length > prefix.Length && uid[prefix.Length] == '[' && uid.StartsWith(prefix, StringComparison.Ordinal);
 
     public static TestCaseDescriptor RequireReplay(IReadOnlyList<TestCaseDescriptor> cases, string uid)
     {

@@ -292,10 +292,11 @@ public class Sale
         {
             yield return new TestDataRow<int>(1) { Key = "small" };
             yield return new TestDataRow<int>(2) { Key = "large" };
+            Mark("T");
         }
         finally { Mark("F"); }
     }
-    [Test, TestData(nameof(Items)), Repeat(2)]
+    [Test, TestData(nameof(Items)), TestData(nameof(Eager)), Repeat(2)]
     public void Line(int value) => Mark(value.ToString());
 
     public static IEnumerable<object[]> Eager()
@@ -306,6 +307,10 @@ public class Sale
         yield return new object[] { 1 };
     }
     [Test, TestData(nameof(Eager))] public void Lines(int value) { }
+
+    public static IEnumerable<object[]> Deferred() { Mark("Z"); yield return new object[] { 7 }; }
+    [Test, TestData(nameof(Deferred), DeferredEnumeration = true), Repeat(2)]
+    public void Group(int value) { }
 
     public class Source : IEnumerable<TestDataRow<int>>, IDisposable
     {
@@ -330,10 +335,22 @@ public class Sale
     events = binary / "events"
     listed = json.loads(dotnet(directory, *args, "--list-tests", "json"))["tests"]
     extra = next(case["uid"] for case in listed if "Extra:" in case["uid"])
-    if not set("IUCV").issubset(events.read_text()):
+    providers = events.read_text().split("S")[0]
+    if not set("IUTFVC").issubset(providers) or "Z" in providers or providers.count("U") != 2:
         raise RuntimeError(f"Missing providers in full discovery: {events.read_text()}")
+    events.write_text("")
+    dotnet(directory, *args, "--filter-uid", "Sale.Fast", "--minimum-expected-tests", "1")
+    if events.read_text() != providers + "SBPAEX":
+        raise RuntimeError(f"Ordinary UID filtering changed provider order: {events.read_text()!r}")
+    events.write_text("")
+    group = next(case["uid"] for case in listed if "Sale.Group:" in case["uid"])
+    dotnet(directory, *args, "--nextunit-replay", group, failure="stable test or row")
+    for stale in ["Sale.Extra:ClassData:Renamed[key-other]", "Sale.Combo:Sale.Old[key-X]", "Sale.Line:Sale.Old[key-X]"]:
+        dotnet(directory, *args, "--nextunit-replay", stale, failure="Replay UID is missing")
+    if events.read_text():
+        raise RuntimeError(f"Stale selection or deferred replay invoked providers: {events.read_text()!r}")
     (binary / "poison").touch()
-    for uid, expected in [("Sale.Fast", "SBPAE"), ("Sale.Line:Sale.Items[key-large]#1", "IFSB2AE"),
+    for uid, expected in [("Sale.Fast", "SBPAE"), ("Sale.Line:Sale.Items[key-large]#1", "ITFSB2AE"),
                           (extra, "CSB3AEX")]:
         events.write_text("")
         dotnet(directory, *args, "--nextunit-replay", uid, "--minimum-expected-tests", "1")
