@@ -9,11 +9,14 @@ dotnet run --no-build -- --nextunit-json failures.json
 
 Choose a **new** file in an existing, trusted directory for each test application and run.
 The path is relative to the test process's working directory unless absolute. The runner
-normally creates the file exclusively at session close and reports
-write errors as session failures. Listing tests does not create a report. Use a different path
-per session, including host retries that start another session. Do not share the destination
-between processes. Read it only after the process exits. On Windows choose a directory
-with appropriate inherited permissions.
+normally publishes at session close and reports write errors as session failures.
+Listing tests does not create a report. Use a different path per session, including
+host retries that start another session. The runner serializes to a temporary file and
+uses a new sibling `.lock` file during publication to exclude other NextUnit writers.
+
+Choose a private local directory. On Windows the files inherit directory permissions.
+Keep other writers out of that directory. After a process crash, use a fresh path in
+case a claim or temporary file remains. Read only after exit and reject malformed files.
 
 On cancellation the runner tries to save an incomplete snapshot before returning control
 to the host. Cancellation takes precedence over write errors. A later normal session close

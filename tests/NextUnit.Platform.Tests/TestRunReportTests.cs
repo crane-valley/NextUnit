@@ -95,7 +95,8 @@ public sealed class TestRunReportTests
             var token = new CancellationToken(canceled: true);
             await Assert.ThrowsAsync<TaskCanceledException>(() =>
                 report.ObserveAsync(() => Task.FromCanceled(token), token));
-            Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
+            var error = Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
+            Assert.True(error.InnerException is IOException);
             Assert.Equal("occupied", File.ReadAllText(path));
         }
         finally
@@ -205,6 +206,12 @@ public sealed class TestRunReportTests
                 throw new FormatException();
             }));
             Assert.Empty(directory.GetFiles());
+            var claim = path + ".lock";
+            File.WriteAllText(claim, "owned");
+            Assert.Throws<IOException>(() => ReportFile.Write(path, stream => stream.WriteByte(1)));
+            Assert.False(File.Exists(path));
+            Assert.Equal("owned", File.ReadAllText(claim));
+            File.Delete(claim);
             Assert.Throws<IOException>(() => ReportFile.Write(path, _ => File.WriteAllText(path, "other")));
             Assert.Equal("other", File.ReadAllText(path));
             Assert.Single(directory.GetFiles());

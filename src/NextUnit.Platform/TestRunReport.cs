@@ -11,7 +11,7 @@ internal sealed class TestRunReport(string jsonPath)
     private readonly Lock _publication = new();
     private readonly List<Failure> _failures = [];
     private bool _closed;
-    private bool _writeFailed;
+    private Exception? _writeError;
     private bool _started;
     private bool _interrupted;
     private int _active;
@@ -106,9 +106,9 @@ internal sealed class TestRunReport(string jsonPath)
     {
         lock (_publication)
         {
-            if (sessionFailed.HasValue && _writeFailed)
+            if (sessionFailed.HasValue && _writeError is not null)
             {
-                throw new IOException("A previous attempt to publish the report failed.");
+                throw new IOException("A previous attempt to publish the report failed.", _writeError);
             }
 
             lock (_gate)
@@ -126,9 +126,9 @@ internal sealed class TestRunReport(string jsonPath)
             {
                 ReportFile.Write(jsonPath, stream => WriteJson(stream, sessionFailed));
             }
-            catch
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                _writeFailed = true;
+                _writeError = ex;
                 throw;
             }
         }

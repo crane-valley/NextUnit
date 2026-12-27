@@ -23,7 +23,8 @@ internal static class ReportFile
             var fullPath = Path.GetFullPath(path);
             if (Path.GetFileName(fullPath).IndexOfAny(Path.GetInvalidFileNameChars()) < 0
                 && Directory.Exists(Path.GetDirectoryName(fullPath)) && !Path.Exists(fullPath)
-                && new FileInfo(fullPath).LinkTarget is null)
+                && new FileInfo(fullPath).LinkTarget is null
+                && !Path.Exists(fullPath + ".lock"))
             {
                 return fullPath;
             }
@@ -38,14 +39,13 @@ internal static class ReportFile
 
     public static void Write(string destination, Action<Stream> write)
     {
-        // Serialize before publishing. CreateNew reserves the final name exclusively even on
-        // platforms where a non-overwriting move can race another writer.
+        // Serialize into a sibling, then publish under a short-lived exclusive claim. On Unix
+        // two concurrent non-overwriting moves can otherwise both observe a missing target.
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            Options = FileOptions.DeleteOnClose
+            Access = FileAccess.Write,
+            Share = FileShare.None
         };
         if (!OperatingSystem.IsWindows())
         {
@@ -53,25 +53,23 @@ internal static class ReportFile
         }
 
         var temporary = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
-        using var buffer = new FileStream(temporary, options);
-        write(buffer);
-        buffer.Position = 0;
-
-        options.Access = FileAccess.Write;
-        options.Options = FileOptions.None;
-        var output = new FileStream(destination, options);
+        var file = new FileStream(temporary, options);
         try
         {
-            using (output)
+            using (file)
             {
-                buffer.CopyTo(output);
+                write(file);
             }
+
+            options.Options = FileOptions.DeleteOnClose;
+            using var claim = new FileStream(destination + ".lock", options);
+            File.Move(temporary, destination, overwrite: false);
         }
         catch
         {
             try
             {
-                File.Delete(destination);
+                File.Delete(temporary);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
