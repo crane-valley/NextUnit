@@ -13,8 +13,17 @@ internal class TestOutputCapture : ITestOutput
     private StringBuilder? _buffer;
 
     // Leave the quota fields off the default path, including attempts with no output.
-    public static TestOutputCapture Create(int limit) =>
-        limit == int.MaxValue ? new TestOutputCapture() : new LimitedOutput(limit);
+    public static TestOutputCapture Create(int limit) => Create(limit, DiagnosticPolicy.Shared);
+
+    internal static TestOutputCapture Create(int limit, bool shared)
+    {
+        if (shared)
+        {
+            return new DiscardedOutput();
+        }
+
+        return limit == int.MaxValue ? new TestOutputCapture() : new LimitedOutput(limit);
+    }
 
     public static int ResolveLimit()
     {
@@ -92,8 +101,14 @@ internal class TestOutputCapture : ITestOutput
         }
     }
 
-    // Retry diagnostics must survive even when the caller disables captured user output.
-    internal void WriteFrameworkLine(string message)
+    // Ordinary writes and retry summaries both reach this method. A zero quota alone
+    // would still keep the retry summary and allocate a buffer.
+    private sealed class DiscardedOutput : TestOutputCapture
+    {
+        internal override void WriteFrameworkLine(string message) { }
+    }
+
+    internal virtual void WriteFrameworkLine(string message)
     {
         var buffer = GetOrCreateBuffer();
         lock (buffer)

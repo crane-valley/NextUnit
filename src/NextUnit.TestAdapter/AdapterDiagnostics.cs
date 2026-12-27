@@ -28,7 +28,9 @@ internal static class AdapterDiagnostics
 
         logger.SendMessage(
             TestMessageLevel.Warning,
-            $"NextUnit: Could not load assembly {source} ({loadResult.ErrorCategory}): {loadResult.ErrorMessage}");
+            DiagnosticPolicy.Shared
+                ? "NextUnit: Could not load assembly. " + DiagnosticPolicy.Omitted
+                : $"NextUnit: Could not load assembly {source} ({loadResult.ErrorCategory}): {loadResult.ErrorMessage}");
     }
 
     /// <summary>
@@ -52,7 +54,9 @@ internal static class AdapterDiagnostics
     {
         logger.SendMessage(
             TestMessageLevel.Error,
-            $"NextUnit: Error {operation} in {source}: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
+            DiagnosticPolicy.Shared
+                ? $"NextUnit: Error {operation}. {DiagnosticPolicy.Omitted}"
+                : $"NextUnit: Error {operation} in {source}: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
     }
 
     /// <summary>
@@ -68,6 +72,8 @@ internal static class AdapterDiagnostics
     {
         logger.SendMessage(
             TestMessageLevel.Error,
-            $"NextUnit: Error disposing shared data source instances: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
+            DiagnosticPolicy.Shared
+                ? "NextUnit: Error disposing shared data source instances. " + DiagnosticPolicy.Omitted
+                : $"NextUnit: Error disposing shared data source instances: {exception.GetType().FullName}: {Diagnostics.Describe(exception)}");
     }
 }

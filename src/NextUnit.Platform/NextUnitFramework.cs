@@ -709,8 +709,13 @@ internal sealed class NextUnitFramework :
         SessionUid sessionUid,
         IMessageBus messageBus,
         CancellationToken cancellationToken,
-        ITestExecutionFilter filter) =>
-        report.ObserveAsync(() => ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter), cancellationToken);
+        ITestExecutionFilter filter)
+    {
+        // MTP can send a run after session creation failed, even with no tests to report.
+        TestRunReport.StartupFailure? startup = _discoveryError is not null ? TestRunReport.StartupFailure.Discovery
+            : _sessionHooks.SetupFailure is not null ? TestRunReport.StartupFailure.Setup : null;
+        return report.ObserveAsync(() => ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter), cancellationToken, startup);
+    }
 
     private async Task ExecuteTestsAsync(
         SessionUid sessionUid,
@@ -823,7 +828,7 @@ internal sealed class NextUnitFramework :
         public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             PublishStateAsync(
                 test,
-                new SkippedTestNodeStateProperty(test.SkipReason ?? "Test was skipped"),
+                new SkippedTestNodeStateProperty(DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : test.SkipReason ?? "Test was skipped"),
                 details);
 
         /// <summary>

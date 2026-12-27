@@ -235,6 +235,11 @@ argument cases and omit input values from built-in comparison previews. The defa
 detailed diagnostics. Explicit messages, logs, exceptions and data keys can still show values.
 See [Structural diagnostics](docs/GETTING_STARTED.md#structural-diagnostics) for setup and reruns.
 
+For CI logs or reports that others will read, set `NEXTUNIT_SHARED_DIAGNOSTICS=1` in the test
+process. This also hides private messages, stack traces, tags, captured output and attachments
+from NextUnit results. Public UIDs and direct console writes remain visible. See
+[Shared diagnostics](docs/GETTING_STARTED.md#shared-diagnostics) for scope and host setup.
+
 ## Independent data by key
 
 Use `[Test, KeyedData("us"), KeyedData("jp")]` on a test that takes a

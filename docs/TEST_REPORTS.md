@@ -36,7 +36,7 @@ dotnet run --no-build -- --nextunit-html run.html --nextunit-json run.json
 ```
 
 Open `run.html` after the test process exits. The summary distinguishes passing,
-failing, empty, fully skipped and interrupted runs. It also flags session teardown failures.
+failing, empty, fully skipped and interrupted runs. It also flags discovery, setup and teardown failures.
 Failures show the message, declaration location if available and selection guidance.
 HTML uses one-based line numbers for editors. Expand the passed and skipped results
 to see their IDs and timing when available.
@@ -49,6 +49,15 @@ For passed and skipped tests, UIDs longer than 4,096 UTF-16 code units are omitt
 Both file paths must pass validation before the run starts. After validation the runner
 attempts both formats even if writing one fails. Check the exit code for runner errors
 such as a write failure or an unmet minimum test count.
+
+## Share a report
+
+Set `NEXTUNIT_SHARED_DIAGNOSTICS=1` before starting the test process to omit custom
+messages, exception types and locations from these reports. JSON sets `exceptionType`
+to null, replaces `message` with a notice and omits `location`. A placeholder exception
+shown by the platform carries no original type or stack trace. Selection UIDs and public
+keys remain visible in both formats. Check the [scope of shared diagnostics](GETTING_STARTED.md#shared-diagnostics)
+before distributing any output.
 
 ## Read a failure
 
@@ -79,8 +88,10 @@ The following is an example of schema 1.
 }
 ```
 
-- Validate `schema` and ignore unknown fields. `completed` is false for interrupted run requests
-  and session teardown failures. A completed request may still have few, failing or no tests.
+- Validate `schema` and ignore unknown fields. `completed` is false when startup,
+  execution or teardown did not finish normally. A completed request may still have few, failing
+  or no tests. If the host sends a run after a startup error, `startupFailure` identifies
+  `discovery` or `setup`. A discovery failure can have zero test results.
   `sessionFailed` reports a teardown error. It is null if the teardown outcome was unknown.
 - The summary counts final results up to publication, including synthetic errors.
   `failed` counts assertion failures and `errors` counts other errors. A retry is part of a single result.

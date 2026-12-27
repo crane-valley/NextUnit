@@ -22,7 +22,7 @@ internal static class TestNodeFactory
 
             // JSON consumers know the project directory. An IDE may instead resolve a relative
             // file against its own working directory, which can point to the wrong source.
-            if (includeLocation && metadata is { FilePath: { Length: > 0 } path, LineNumber: > 0 })
+            if (includeLocation && !DiagnosticPolicy.Shared && metadata is { FilePath: { Length: > 0 } path, LineNumber: > 0 })
             {
                 var start = new LinePosition(metadata.LineNumber - 1, 0);
                 properties.Add(new TestFileLocationProperty(path, new LinePositionSpan(start, start)));
@@ -40,7 +40,7 @@ internal static class TestNodeFactory
         if (includeTrx)
         {
             properties.Add(new TrxFullyQualifiedTypeNameProperty(descriptor.TestClass.FullName ?? descriptor.TestClass.Name));
-            if (descriptor.Categories.Count > 0)
+            if (!DiagnosticPolicy.Shared && descriptor.Categories.Count > 0)
             {
                 properties.Add(new TrxCategoriesProperty([.. descriptor.Categories]));
             }
@@ -57,6 +57,21 @@ internal static class TestNodeFactory
             }
         }
 
+        if (!DiagnosticPolicy.Shared)
+        {
+            AddMetadata(properties, descriptor);
+        }
+
+        return new TestNode
+        {
+            Uid = new TestNodeUid(descriptor.Id.Value),
+            DisplayName = DiagnosticPolicy.Shared ? descriptor.Id.Value : descriptor.DisplayName,
+            Properties = new PropertyBag(properties)
+        };
+    }
+
+    private static void AddMetadata(List<IProperty> properties, TestCaseDescriptor descriptor)
+    {
         foreach (var category in descriptor.Categories)
         {
             properties.Add(new TestMetadataProperty("Category", category));
@@ -71,13 +86,6 @@ internal static class TestNodeFactory
         {
             properties.Add(new TestMetadataProperty("SkipReason", descriptor.SkipReason));
         }
-
-        return new TestNode
-        {
-            Uid = new TestNodeUid(descriptor.Id.Value),
-            DisplayName = descriptor.DisplayName,
-            Properties = new PropertyBag(properties)
-        };
     }
 
     private static TestMethodIdentifierProperty MethodIdentifier(
