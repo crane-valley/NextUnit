@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Give member and class data rows a public `TestDataRow<T>.Key` to preserve identity across reordering.
+  Use `--nextunit-replay` for a single stable test or keyed row. Position-based failures now explain
+  when to rediscover. Existing `--filter-uid` selections keep their current semantics.
+
 ## [4.2.0] - 2026-12-26
 
 ### Upgrading from 4.1.0

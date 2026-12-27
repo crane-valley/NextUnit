@@ -16,6 +16,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string TestNameOption = "test-name";
     public const string TestNameRegexOption = "test-name-regex";
     public const string ExplicitOption = "explicit";
+    public const string ReplayOption = "nextunit-replay";
 
     /// <summary>
     /// Gets the unique identifier for this extension.
@@ -86,6 +87,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                ReplayOption,
+                "Replay one test or keyed row by UID. Rejects positional rows and deferred groups.",
+                ArgumentArity.ExactlyOne,
+                isHidden: false),
+
+            new CommandLineOption(
                 ExplicitOption,
                 "Include tests marked with [Explicit] attribute in test execution",
                 ArgumentArity.Zero,
@@ -108,6 +115,20 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
+        if (commandLineOptions.IsOptionSet(ReplayOption))
+        {
+            if (commandLineOptions.IsOptionSet("filter-uid"))
+            {
+                return ValidationResult.InvalidTask("Choose either --nextunit-replay or --filter-uid.");
+            }
+
+            if (!commandLineOptions.TryGetOptionArgumentList(ReplayOption, out var values)
+                || values is not [var value] || string.IsNullOrWhiteSpace(value))
+            {
+                return ValidationResult.InvalidTask("--nextunit-replay requires exactly one non-empty UID.");
+            }
+        }
+
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
     }
 

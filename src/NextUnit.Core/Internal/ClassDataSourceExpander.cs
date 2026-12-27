@@ -133,9 +133,10 @@ internal static class ClassDataSourceExpander
 
         var repeatCount = descriptor.RepeatCount ?? 1;
         var index = 0;
+        HashSet<string>? keys = null;
         foreach (var row in allData)
         {
-            var rowId = $"{idPrefix}[{index}]";
+            var rowId = row.CreateId(idPrefix, index, ref keys);
 
             for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
             {

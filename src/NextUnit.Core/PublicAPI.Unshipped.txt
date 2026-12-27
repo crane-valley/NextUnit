@@ -1,1 +1,3 @@
 #nullable enable
+NextUnit.TestDataRow<T>.Key.get -> string?
+NextUnit.TestDataRow<T>.Key.init -> void

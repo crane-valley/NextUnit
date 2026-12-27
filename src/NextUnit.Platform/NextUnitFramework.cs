@@ -37,6 +37,7 @@ internal sealed class NextUnitFramework :
     // unfinished build be cancelled once its last waiter leaves without disturbing the others.
     private TestCaseBuild? _currentBuild;
     private readonly TestFilterConfiguration _filterConfig;
+    private readonly string? _replayUid;
     private readonly NextUnitTrxCapability? _trx;
 
     private readonly SessionLifecycleRunner _sessionHooks;
@@ -58,6 +59,12 @@ internal sealed class NextUnitFramework :
         _listJson = options is not null && options.IsOptionSet("list-tests")
             && options.TryGetOptionArgumentList("list-tests", out var arguments)
             && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+        if (options?.IsOptionSet(NextUnitCommandLineOptionsProvider.ReplayOption) == true)
+        {
+            _replayUid = options.TryGetOptionArgumentList(NextUnitCommandLineOptionsProvider.ReplayOption, out var ids)
+                && ids is [var id] ? id : throw new InvalidOperationException("Expected one replay UID.");
+        }
+
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
     }
@@ -545,6 +552,11 @@ internal sealed class NextUnitFramework :
                 allTestCases, deferredDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false);
         }
 
+        if (_replayUid is not null)
+        {
+            allTestCases = [TestSelection.RequireReplay(allTestCases, _replayUid)];
+        }
+
         // Get global lifecycle methods from the registry and set on engine (one-time).
         lock (_testCasesGate)
         {
@@ -743,6 +755,11 @@ internal sealed class NextUnitFramework :
                 || string.IsNullOrWhiteSpace(uid) || uid.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
             {
                 return message;
+            }
+
+            if (TestSelection.Kind(test) == SelectionKind.Position)
+            {
+                message += Environment.NewLine + "Position only: rediscover after reordering data. Use a public key for stable replay.";
             }
 
             var label = test.DeferredGroupUid is null ? "Test UID" : "Deferred group UID (all rows)";

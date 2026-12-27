@@ -56,7 +56,8 @@ public sealed class DynamicDataFilteringIntegrationTests
                 var node = update.TestNode;
                 var failure = Assert.Single(node.Properties.OfType<FailedTestNodeStateProperty>());
                 var hint = deferred ? $"Deferred group UID (all rows): {ids[0].Value}" : $"Test UID: {node.Uid.Value}";
-                Assert.Equal($"unexpected row{Environment.NewLine}{hint}", failure.Explanation);
+                var warning = deferred ? "" : "Position only: rediscover after reordering data. Use a public key for stable replay." + Environment.NewLine;
+                Assert.Equal($"unexpected row{Environment.NewLine}{warning}{hint}", failure.Explanation);
                 Assert.Equal(!deferred, ids.Contains(node.Uid));
             }
         }
@@ -64,6 +65,65 @@ public sealed class DynamicDataFilteringIntegrationTests
         {
             GeneratedTestRegistryStore.Register(original);
         }
+    }
+
+    [Test]
+    public void Replay_RejectsNonUniqueSkippedAndUnstableTargets()
+    {
+        const string uid = "Probe.Check";
+        var plain = new TestCaseDescriptor
+        {
+            Id = new TestCaseId(uid),
+            DisplayName = "same",
+            TestClass = typeof(ProbeTarget),
+            TestMethod = static (_, _) => Task.CompletedTask
+        };
+        Assert.Same(plain, TestSelection.RequireReplay([plain], uid));
+        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain, plain], uid));
+        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain.WithSkipReason("skipped")], uid));
+        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain], "probe.check"));
+
+        var source = new TestDataDescriptor
+        {
+            BaseId = uid,
+            DisplayName = "same",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Source",
+            ParameterTypes = [typeof(int)],
+            DeferredEnumeration = true,
+            DataSourceProvider = static () => throw new InvalidOperationException("Do not expand")
+        };
+        var group = TestDataExpander.ExpandSingle(source).Single();
+        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([group], group.Id.Value));
+    }
+
+    [Test]
+    public async Task Replay_AsyncRowsDistinguishKeysFromPositionsAsync()
+    {
+        static async IAsyncEnumerable<object?> Rows()
+        {
+            await Task.Yield();
+            yield return new TestDataRow<int>(1) { Key = "1" };
+            yield return new TestDataRow<int>(2);
+        }
+
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Check",
+            DisplayName = "same",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Source",
+            ParameterTypes = [typeof(int)],
+            RepeatCount = 1,
+            AsyncDataSourceProvider = _ => Rows(),
+            TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+        };
+        var cases = await TestDataExpander.ExpandAsync([source], CancellationToken.None);
+        Assert.Equal(2, cases.Count);
+        Assert.Same(cases[0], TestSelection.RequireReplay(cases, cases[0].Id.Value));
+        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay(cases, cases[1].Id.Value));
     }
 
     [Test]

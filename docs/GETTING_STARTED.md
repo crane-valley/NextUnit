@@ -515,6 +515,44 @@ no `global.json`, create one at the repository root with this content.
 Run `dotnet test` from the solution directory. To check the new project alone, run
 `dotnet test --project MyProject.Tests.csproj --minimum-expected-tests 1` in its directory.
 
+### Replay a stable row after reordering data
+
+In the development build, a member or class data source can give a `TestDataRow<T>` a public
+`Key`. Choose a stable label that identifies the same logical input every time. Never put secrets
+or customer data in a key. It appears in the UID even with structural diagnostics enabled.
+
+```csharp
+using NextUnit;
+
+public class Orders
+{
+    public static IEnumerable<TestDataRow<int>> Cases()
+    {
+        yield return new TestDataRow<int>(120) { Key = "small" };
+        yield return new TestDataRow<int>(240) { Key = "large" };
+    }
+
+    [Test, TestData(nameof(Cases))]
+    public void Amount(int amount) => Assert.True(amount > 0);
+}
+```
+
+```shell
+dotnet run --no-build -- --nextunit-replay 'Orders.Amount:Orders.Cases[key-small]' --minimum-expected-tests 1
+```
+
+Reversing the two rows leaves that UID unchanged. Keys use 1 to 64 ASCII letters, digits,
+underscores or hyphens and are case-sensitive. Duplicates within the same source fail discovery
+(or execution for deferred data). Class sources that feed one descriptor share a key space.
+Repeats add the usual `#0`, `#1` suffixes. Reusing a label for different data changes its meaning.
+
+`--nextunit-replay` requires one matching plain test or keyed row, including `[KeyedData]`.
+A missing, ambiguous, filtered, statically skipped, positional or deferred target fails selection.
+It does not add prerequisites or override runtime skips. Use it instead of `--filter-uid` when
+replaying a saved selection. For unkeyed data, rediscover and check the current row before using
+`--filter-uid`. That option continues to select by position, which can point to a different input
+after a reorder, even if the run passes and executes exactly one test.
+
 ### Discover tests and rerun a single case
 
 For repeated UID lookups, a trusted build can export an
