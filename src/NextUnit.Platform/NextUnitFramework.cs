@@ -528,7 +528,7 @@ internal sealed class NextUnitFramework :
         // token instead of going through the synchronous AddFilteredExpansion helper.
         var testDataDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
-            td => !td.DeferredEnumeration &&
+            td => !td.DeferredEnumeration && TestSelection.CanProvide(_replayUid, td) &&
                 _filterConfig.ShouldExpandDynamicTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
         if (testDataDescriptors.Count > 0)
         {
@@ -544,18 +544,20 @@ internal sealed class NextUnitFramework :
         // opted out of, exactly when they were trying to narrow the run.
         var deferredDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
-            td => td.DeferredEnumeration &&
+            td => td.DeferredEnumeration && TestSelection.CanProvide(_replayUid, td) &&
                 _filterConfig.ShouldIncludeTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
 
         AddFilteredExpansion(
             generatedRegistry.ClassDataSourceDescriptors,
-            cd => _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
+            cd => TestSelection.CanProvide(_replayUid, cd.BaseId) &&
+                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
         AddFilteredExpansion(
             generatedRegistry.CombinedDataSourceDescriptors,
-            cd => _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
+            cd => TestSelection.CanProvide(_replayUid, cd.BaseId) &&
+                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 

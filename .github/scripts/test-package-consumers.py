@@ -264,6 +264,88 @@ public class Cart
     dotnet(directory, *args, "--nextunit-replay", target, "--filter-uid", target, failure="Choose either")
 
 
+def check_isolated_replay(root):
+    source = """using NextUnit;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+
+public class Sale
+{
+    private static void Mark(string value) =>
+        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "events"), value);
+    [Before(LifecycleScope.Session)] public static void Start() => Mark("S");
+    [After(LifecycleScope.Session)] public static void End() => Mark("E");
+    [Before(LifecycleScope.Test)] public void SetUp() => Mark("B");
+    [After(LifecycleScope.Test)] public void TearDown() => Mark("A");
+
+    [Test] public void Fast() => Mark("P");
+    [Test, DependsOn(nameof(Fast))] public void Dependent() => Mark("D");
+
+    public static async IAsyncEnumerable<TestDataRow<int>> Items()
+    {
+        Mark("I");
+        await Task.Yield();
+        try
+        {
+            yield return new TestDataRow<int>(1) { Key = "small" };
+            yield return new TestDataRow<int>(2) { Key = "large" };
+        }
+        finally { Mark("F"); }
+    }
+    [Test, TestData(nameof(Items)), Repeat(2)]
+    public void Line(int value) => Mark(value.ToString());
+
+    public static IEnumerable<object[]> Eager()
+    {
+        Mark("U");
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "poison")))
+            throw new InvalidOperationException("Unrelated provider invoked");
+        yield return new object[] { 1 };
+    }
+    [Test, TestData(nameof(Eager))] public void Lines(int value) { }
+
+    public class Source : IEnumerable<TestDataRow<int>>, IDisposable
+    {
+        public Source() => Mark("C");
+        public IEnumerator<TestDataRow<int>> GetEnumerator()
+        {
+            yield return new TestDataRow<int>(3) { Key = "other" };
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public void Dispose() => Mark("X");
+    }
+    [Test, ClassDataSource<Source>] public void Extra(int value) => Mark(value.ToString());
+
+    public static IEnumerable<int> Values() { Mark("V"); yield return 1; }
+    [Test] public void Combo([ValuesFromMember(nameof(Values))] int number) { }
+}
+"""
+    directory = project(root, "IsolatedReplay", "NextUnit", source=source)
+    build(directory)
+    binary = directory / "bin/Debug/net10.0"
+    args = [binary / "IsolatedReplay.dll", "--progress", "off", "--no-ansi"]
+    events = binary / "events"
+    listed = json.loads(dotnet(directory, *args, "--list-tests", "json"))["tests"]
+    extra = next(case["uid"] for case in listed if "Extra:" in case["uid"])
+    if not set("IUCV").issubset(events.read_text()):
+        raise RuntimeError(f"Missing providers in full discovery: {events.read_text()}")
+    (binary / "poison").touch()
+    for uid, expected in [("Sale.Fast", "SBPAE"), ("Sale.Line:Sale.Items[key-large]#1", "IFSB2AE"),
+                          (extra, "CSB3AEX")]:
+        events.write_text("")
+        dotnet(directory, *args, "--nextunit-replay", uid, "--minimum-expected-tests", "1")
+        if events.read_text() != expected:
+            raise RuntimeError(f"Unexpected provider or lifecycle order for {uid}: {events.read_text()!r}")
+    events.write_text("")
+    dotnet(directory, *args, "--nextunit-replay", "Sale.Dependent", failure="Test UID: Sale.Dependent")
+    if events.read_text() != "SE":
+        raise RuntimeError(f"Prerequisite handling changed: {events.read_text()!r}")
+    dotnet(directory, *args, "--filter-uid", "Sale.Fast", failure="Unrelated provider invoked")
+
+
 def check_reports(root):
     source = """using NextUnit;
 using System;
@@ -587,6 +669,7 @@ def check(root):
     check_executable(root)
     check_discovery(root)
     check_replay(root)
+    check_isolated_replay(root)
     check_reports(root)
     check_source_limits(root)
     check_structural_diagnostics(root)

@@ -70,6 +70,31 @@ internal static class TestSelection
         return true;
     }
 
+    // Every runtime source appends a colon to the declaration ID. This is a necessary
+    // condition only: final selection still checks filters, ambiguity and row stability.
+    public static bool CanProvide(string? replayUid, string baseId) =>
+        replayUid is null || (replayUid.Length > baseId.Length && replayUid[baseId.Length] == ':'
+            && replayUid.StartsWith(baseId, StringComparison.Ordinal));
+
+    public static bool CanProvide(string? replayUid, TestDataDescriptor source)
+    {
+        if (replayUid is null)
+        {
+            return true;
+        }
+
+        if (!CanProvide(replayUid, source.BaseId))
+        {
+            return false;
+        }
+
+        var prefix = TestDataExpander.BuildRowIdPrefix(source);
+        return source.DeferredEnumeration
+            ? replayUid == prefix
+            : replayUid.Length > prefix.Length && replayUid[prefix.Length] == '['
+                && replayUid.StartsWith(prefix, StringComparison.Ordinal);
+    }
+
     public static TestCaseDescriptor RequireReplay(IReadOnlyList<TestCaseDescriptor> cases, string uid)
     {
         TestCaseDescriptor? match = null;

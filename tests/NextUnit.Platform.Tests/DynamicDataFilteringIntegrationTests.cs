@@ -161,6 +161,30 @@ public sealed class DynamicDataFilteringIntegrationTests
     }
 
     [Test]
+    public void Replay_PrunesOnlyProvidersOutsideTheExactDeclarationAndSource()
+    {
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Line",
+            DisplayName = "same",
+            MethodName = "Line",
+            TestClass = typeof(ProbeTarget),
+            DataSourceType = typeof(string),
+            DataSourceName = "Rows"
+        };
+        const string uid = "Probe.Line:System.String.Rows[key-X]#1";
+        Assert.True(TestSelection.CanProvide(null, source));
+        Assert.True(TestSelection.CanProvide(uid, source));
+        Assert.False(TestSelection.CanProvide(uid, "Probe.Lin"));
+        Assert.False(TestSelection.CanProvide(uid, "Probe.line"));
+        Assert.False(TestSelection.CanProvide("Probe.Line", source));
+        Assert.False(TestSelection.CanProvide("Probe.Lines:System.String.Rows[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows2[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:Other.Rows[0]", source));
+        Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows", source));
+    }
+
+    [Test]
     public async Task UidRun_PreservesEagerProviderAndEarlierRowSideEffectsAsync()
     {
         var original = GeneratedTestRegistryStore.Current!;
