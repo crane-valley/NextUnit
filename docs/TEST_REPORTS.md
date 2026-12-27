@@ -1,0 +1,94 @@
+# Test run reports
+
+This feature is available in development builds after 4.2.0. It requires the NextUnit
+Microsoft.Testing.Platform runner. Build the test project and run it from its directory.
+
+```sh
+dotnet run --no-build -- --nextunit-json failures.json
+```
+
+Choose a **new** file in an existing, trusted directory for each test application and run.
+The path is relative to the test process's working directory unless absolute. The runner
+normally publishes at session close and reports write errors as session failures.
+Listing tests does not create a report. Use a different path per session, including
+host retries that start another session. The runner serializes to a temporary file and
+uses a new sibling `.lock` file during publication to exclude other NextUnit writers.
+Leave room for this suffix. The file name including its extension is limited to 250 UTF-8
+bytes (250 UTF-16 code units on Windows). The file system can impose tighter limits.
+
+Choose a private local directory. On Windows the files inherit directory permissions.
+Keep other writers out of that directory. After a process crash, use a fresh path in
+case a claim or temporary file remains. Read only after exit and reject malformed files.
+
+On cancellation the runner tries to save an incomplete snapshot before returning control
+to the host. Cancellation takes precedence over write errors. A later normal session close
+still reports a failed write. The first cancelled request
+can end reporting before concurrent work or teardown finishes. No file is guaranteed
+if discovery or startup failed, execution never began or the host stopped the process.
+
+## Read a failure
+
+Read the file even when the test command fails. Always check the process exit status too.
+The following is an example of schema 1.
+
+```json
+{
+  "schema": 1,
+  "completed": true,
+  "sessionFailed": false,
+  "summary": { "total": 1, "passed": 0, "skipped": 0, "failed": 1, "errors": 0, "omittedFailures": 0 },
+  "failures": [
+    {
+      "outcome": "failed",
+      "resultUid": "Cart.Verify:Cart.Rows[key-small]",
+      "uid": "Cart.Verify:Cart.Rows[key-small]",
+      "selection": "keyed",
+      "replayable": true,
+      "positionDependent": false,
+      "exceptionType": "NextUnit.AssertionFailedException",
+      "message": "Expected: 1; Actual: 2",
+      "truncated": false,
+      "location": { "file": "Calc.cs", "lineStart": 7 },
+      "durationMs": 0.8
+    }
+  ]
+}
+```
+
+- Validate `schema` and ignore unknown fields. `completed` is false for interrupted run requests
+  and session teardown failures. A completed request may still have few, failing or no tests.
+  `sessionFailed` reports a teardown error. It is null if the teardown outcome was unknown.
+- The summary counts final results up to publication, including synthetic errors.
+  `failed` counts assertion failures and `errors` counts other errors. A retry is part of a single result.
+  The first 1,000 failures and errors are retained in reporting order. Check `omittedFailures`
+  before assuming the list is exhaustive. Parallel runs can change the order.
+- `exceptionType` names the exception reported to MTP, including a safe replacement when
+  an exception cannot be formatted. `message` is limited to 4,096 UTF-16 code units,
+  with `truncated` indicating any cut here.
+  `durationMs` is present for timed results. When available, `location` gives the project-relative
+  file and zero-based line of the test declaration, which may differ from the failing statement.
+- Invalid UTF-16 is replaced with U+FFFD. An invalid selector cannot be replayed. Do not
+  construct a selector by parsing a result ID or the message.
+- Messages can contain user data. The report omits separate output, stack trace and artifact
+  fields, but exception messages can contain any of these. Protect the file like a test log.
+
+## Choose what to rerun
+
+`resultUid` identifies the reported result. Use **`uid`** for selection. Pass it as a single process
+argument, never as shell code. `positionDependent` indicates a positional selector.
+
+| `selection` | `replayable` | How to proceed |
+| --- | --- | --- |
+| `test` | true | Use `--nextunit-replay` with the plain test UID. |
+| `keyed` | true | Use `--nextunit-replay` with the public row key in its UID. |
+| `position` | false | Rediscover, confirm the current row and use `--filter-uid` only for that order. |
+| `deferredGroup` | false | `--filter-uid` selects the entire group. Its individual rows cannot be selected. |
+| `unavailable` | false | No usable selector. `uid` is null, for example for synthetic teardown errors. |
+
+```sh
+dotnet run --no-build -- --nextunit-replay 'Cart.Verify:Cart.Rows[key-small]' --minimum-expected-tests 1
+```
+
+`replayable` describes the kind of selector. A changed build, key, filter or prerequisite can still
+prevent a run. Check the exit code and the executed test count. See
+[stable row keys](GETTING_STARTED.md#replay-a-stable-row-after-reordering-data) for selection details.

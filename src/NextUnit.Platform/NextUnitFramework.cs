@@ -38,6 +38,7 @@ internal sealed class NextUnitFramework :
     private TestCaseBuild? _currentBuild;
     private readonly TestFilterConfiguration _filterConfig;
     private readonly string? _replayUid;
+    private readonly TestRunReport? _report;
     private readonly NextUnitTrxCapability? _trx;
 
     private readonly SessionLifecycleRunner _sessionHooks;
@@ -60,6 +61,11 @@ internal sealed class NextUnitFramework :
             && options.TryGetOptionArgumentList("list-tests", out var arguments)
             && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
         _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
+        if (ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json") is { } jsonPath)
+        {
+            _report = new TestRunReport(jsonPath);
+        }
+
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
     }
@@ -205,7 +211,27 @@ internal sealed class NextUnitFramework :
     internal async Task<CloseTestSessionResult> CloseTestSessionAsync(CancellationToken cancellationToken)
     {
         // Execute session teardown methods
-        var error = await _sessionHooks.RunTeardownAsync(cancellationToken).ConfigureAwait(false);
+        string? error;
+        try
+        {
+            error = await _sessionHooks.RunTeardownAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_report is not null)
+        {
+            _report?.SavePartialReport();
+            throw;
+        }
+
+        try
+        {
+            _report?.Complete(sessionFailed: error is not null);
+        }
+        catch (Exception ex) when (!IsCriticalFailure(ex))
+        {
+            var failure = $"NextUnit could not save the test report: {Diagnostics.Describe(ex)}";
+            error = error is null ? failure : error + Environment.NewLine + failure;
+        }
+
 
         return error is null
             ? new CloseTestSessionResult { IsSuccess = true }
@@ -479,6 +505,9 @@ internal sealed class NextUnitFramework :
         {
             Diagnostics.SafeWriteError("Failed to dispose shared data sources", ex);
         }
+
+        // An interrupted host can dispose the framework without closing the session.
+        _report?.SavePartialReport();
     }
 
     private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(
@@ -660,14 +689,33 @@ internal sealed class NextUnitFramework :
         return cases.Where(test => ids.Contains(test.Id.Value)).ToArray();
     }
 
-    internal async Task RunAsync(
+    internal Task RunAsync(
+        SessionUid sessionUid,
+        IMessageBus messageBus,
+        CancellationToken cancellationToken,
+        ITestExecutionFilter filter)
+    {
+        return _report is null
+            ? ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter)
+            : RunWithReportAsync(_report, sessionUid, messageBus, cancellationToken, filter);
+    }
+
+    private Task RunWithReportAsync(
+        TestRunReport report,
+        SessionUid sessionUid,
+        IMessageBus messageBus,
+        CancellationToken cancellationToken,
+        ITestExecutionFilter filter) =>
+        report.ObserveAsync(() => ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter), cancellationToken);
+
+    private async Task ExecuteTestsAsync(
         SessionUid sessionUid,
         IMessageBus messageBus,
         CancellationToken cancellationToken,
         ITestExecutionFilter filter)
     {
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
-        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true);
+        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true, _report);
         if (_sessionHooks.SetupFailure is { } failure)
         {
             foreach (var test in testCases)
@@ -722,13 +770,15 @@ internal sealed class NextUnitFramework :
         private readonly SessionUid _sessionUid;
         private readonly IDataProducer _producer;
         private readonly bool _includeTrx;
+        private readonly TestRunReport? _report;
 
-        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, IDataProducer producer, bool includeTrx)
+        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, IDataProducer producer, bool includeTrx, TestRunReport? report)
         {
             _messageBus = messageBus;
             _sessionUid = sessionUid;
             _producer = producer;
             _includeTrx = includeTrx;
+            _report = report;
         }
 
         public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
@@ -737,27 +787,27 @@ internal sealed class NextUnitFramework :
         public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default)
         {
             var error = Diagnostics.ForReporting(ex);
-            return PublishStateAsync(test, new FailedTestNodeStateProperty(error, FailureDescription(test, error)), details);
+            var message = Diagnostics.Message(error);
+            return PublishStateAsync(test, new FailedTestNodeStateProperty(error, FailureDescription(test, message)), details, message);
         }
 
         public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
         {
             var error = Diagnostics.ForReporting(ex);
-            return PublishStateAsync(test, new ErrorTestNodeStateProperty(error, FailureDescription(test, error)), details);
+            var message = Diagnostics.Message(error);
+            return PublishStateAsync(test, new ErrorTestNodeStateProperty(error, FailureDescription(test, message)), details, message);
         }
 
-        private static string FailureDescription(TestCaseDescriptor test, Exception error)
+        private static string FailureDescription(TestCaseDescriptor test, string message)
         {
-            var message = Diagnostics.Message(error);
             var uid = test.DeferredGroupUid ?? test.Id.Value;
-            // Synthetic class and assembly failures have no corresponding discovery entry.
-            if ((test.DeferredGroupUid is null && test.TestMethod is null && test.TestMethodWithArguments is null)
-                || string.IsNullOrWhiteSpace(uid) || uid.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+            var kind = TestSelection.Kind(test);
+            if (kind == SelectionKind.Unavailable)
             {
                 return message;
             }
 
-            if (TestSelection.Kind(test) == SelectionKind.Position)
+            if (kind == SelectionKind.Position)
             {
                 message += Environment.NewLine + "Position only: rediscover after reordering data. Use a public key for stable replay.";
             }
@@ -782,7 +832,8 @@ internal sealed class NextUnitFramework :
         private async Task PublishStateAsync(
             TestCaseDescriptor test,
             IProperty state,
-            TestResultDetails details)
+            TestResultDetails details,
+            string? message = null)
         {
             var properties = new List<IProperty> { state };
             if (details.WasExecuted)
@@ -810,6 +861,7 @@ internal sealed class NextUnitFramework :
                 new TestNodeUpdateMessage(
                     _sessionUid,
                     testNode)).ConfigureAwait(false);
+            _report?.Record(test, state, details, message);
         }
 
         private static void AddArtifactProperties(List<IProperty> properties, IReadOnlyList<Artifact>? artifacts)

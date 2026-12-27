@@ -264,6 +264,65 @@ public class Cart
     dotnet(directory, *args, "--nextunit-replay", target, "--filter-uid", target, failure="Choose either")
 
 
+def check_reports(root):
+    source = """using NextUnit;
+using System;
+using System.Collections.Generic;
+public class Cart
+{
+    [Test] public void Success() { }
+    [Test, Skip("later")] public void Pending() { }
+    [Test] public void Plain() => Assert.Equal(1, 2);
+    [Test, Arguments(1)] public void Index(int id) => Assert.Equal(2, id);
+    [Test, KeyedData("a")] public void Known(string key)
+    {
+        NextUnit.Core.TestContext.Current!.Output.WriteLine("output-only-marker");
+        throw new InvalidOperationException("<script>alert(1)</script> & " + key);
+    }
+    public static IEnumerable<object[]> Rows() => new[] { new object[] { 1 } };
+    [Test, TestData(nameof(Rows), DeferredEnumeration = true)]
+    public void Later(int id) => Assert.Equal(2, id);
+}
+"""
+    directory = project(root, "Reports", "NextUnit", source=source)
+    build(directory)
+    args = [directory / "bin/Debug/net10.0/Reports.dll", "--progress", "off", "--no-ansi"]
+    report = directory / "failures.json"
+    cases = json.loads(dotnet(directory, *args, "--list-tests", "json", "--nextunit-json", report))["tests"]
+    if report.exists():
+        raise RuntimeError("Discovery created an execution report")
+    dotnet(directory, *args, "--nextunit-json", report, failure="Test UID: Cart.Plain")
+    raw = report.read_text(encoding="utf-8")
+    data = json.loads(raw)
+    if (data["schema"] != 1 or not data["completed"] or data["sessionFailed"] is not False
+            or data["summary"] != dict(total=6, passed=1, skipped=1, failed=3, errors=1, omittedFailures=0)
+            or len(data["failures"]) != 4 or "output-only-marker" in raw):
+        raise RuntimeError(f"Unexpected run report: {data!r}")
+    kinds = {row["selection"]: row for row in data["failures"]}
+    for kind, uid in [("test", "Cart.Plain"), ("keyed", "Cart.Known[key-a]"), ("position", "Cart.Index[0]"),
+                      ("deferredGroup", next(t["uid"] for t in cases if "Cart.Later" in t["uid"]))]:
+        row = kinds[kind]
+        if (row["uid"] != uid or (row["resultUid"] == uid) != (kind != "deferredGroup")
+                or row["replayable"] != (kind in ("test", "keyed")) or row["positionDependent"] != (kind == "position")
+                or row["location"]["file"] != "Calc.cs" or row["durationMs"] < 0
+                or not row["message"] or not row["exceptionType"]):
+            raise RuntimeError(f"Incorrect failure record: {row!r}")
+    selected = kinds["keyed"]
+    if ("void Known(" not in source.splitlines()[selected["location"]["lineStart"]]
+            or selected["exceptionType"] != "System.InvalidOperationException"
+            or selected["message"] != "<script>alert(1)</script> & a"):
+        raise RuntimeError(f"Incorrect keyed failure: {selected!r}")
+    dotnet(directory, *args, "--nextunit-replay", selected["uid"], failure="Test UID: " + selected["uid"])
+    dotnet(directory, *args, "--nextunit-json", report, failure="requires a new file")
+    if report.read_text(encoding="utf-8") != raw:
+        raise RuntimeError("Existing report overwritten")
+    clean = directory / "clean.json"
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Success", "--nextunit-json", clean)
+    result = json.loads(clean.read_text(encoding="utf-8"))
+    if result["failures"] or result["summary"]["passed"] != 1 or result["summary"]["total"] != 1:
+        raise RuntimeError(f"Unexpected passing run report: {result!r}")
+
+
 def check_source_limits(root):
     directory = project(root, "SourceLimits", "NextUnit", source="""using NextUnit;
 using System;
@@ -528,6 +587,7 @@ def check(root):
     check_executable(root)
     check_discovery(root)
     check_replay(root)
+    check_reports(root)
     check_source_limits(root)
     check_structural_diagnostics(root)
     check_index(root, "Indexed", "NextUnit")

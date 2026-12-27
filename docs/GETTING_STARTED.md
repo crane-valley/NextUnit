@@ -553,6 +553,9 @@ replaying a saved selection. For unkeyed data, rediscover and check the current 
 `--filter-uid`. That option continues to select by position, which can point to a different input
 after a reorder, even if the run passes and executes exactly one test.
 
+To save the run summary, source locations and replay selectors for tools, use
+[`--nextunit-json failures.json`](TEST_REPORTS.md) with a new file name (development builds after 4.2.0).
+
 ### Discover tests and rerun a single case
 
 For repeated UID lookups, a trusted build can export an
