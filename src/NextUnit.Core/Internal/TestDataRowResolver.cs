@@ -8,7 +8,24 @@ internal readonly record struct ResolvedTestDataRow(
     string? DisplayName,
     IReadOnlyList<string> Categories,
     IReadOnlyList<string> Tags,
-    string? SkipReason);
+    string? SkipReason,
+    string? Key = null)
+{
+    internal string CreateId(string prefix, int index, ref HashSet<string>? keys)
+    {
+        if (Key is null)
+        {
+            return $"{prefix}[{index}]";
+        }
+
+        if (!(keys ??= new(StringComparer.Ordinal)).Add(Key))
+        {
+            throw new InvalidOperationException($"Duplicate test data key '{Key}' in source '{prefix}'.");
+        }
+
+        return $"{prefix}[key-{Key}]";
+    }
+}
 
 internal static class TestDataRowResolver
 {
@@ -29,7 +46,8 @@ internal static class TestDataRowResolver
             DiagnosticPolicy.Structural ? null : typedRow.DisplayName,
             typedRow.Categories,
             typedRow.Tags,
-            typedRow.SkipReason);
+            typedRow.SkipReason,
+            (typedRow as IKeyedTestDataRow)?.Key);
     }
 
     public static IReadOnlyList<string> MergeLabels(

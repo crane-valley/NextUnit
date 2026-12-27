@@ -1,1 +1,5 @@
 #nullable enable
+NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.get -> bool
+NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.init -> void
+NextUnit.TestDataRow<T>.Key.get -> string?
+NextUnit.TestDataRow<T>.Key.init -> void

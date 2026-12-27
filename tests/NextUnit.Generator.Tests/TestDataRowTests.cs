@@ -93,6 +93,98 @@ public sealed class TestDataRowTests
     }
 
     [Fact]
+    public void KeyedRows_PreserveTheSameIdAcrossRotationsAndRepeat()
+    {
+        TestDataDescriptor Source(params int[] order) => new()
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceName = "Rows",
+            DataSourceProvider = () => order.Select(id =>
+                new TestDataRow<(int, int, int)>((id, 1, id + 1), displayName: "identical") { Key = $"parcel-{id}" }),
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)],
+            RepeatCount = 2
+        };
+
+        var token = TestContext.Current.CancellationToken;
+        var first = TestDataExpander.ExpandSingle(Source(1, 2, 3), token).ToArray();
+        var rotated = TestDataExpander.ExpandSingle(Source(2, 3, 1), token).ToDictionary(test => test.Id);
+        Assert.Equal(6, first.Length);
+        Assert.Equal(6, rotated.Count);
+        Assert.EndsWith("[key-parcel-2]#1", first[3].Id.Value);
+        foreach (var test in first)
+        {
+            Assert.Equal(test.Arguments, rotated[test.Id].Arguments);
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            TestDataExpander.ExpandSingle(Source(2, 1, 2), token).ToArray());
+        Assert.Contains("Duplicate test data key", error.Message);
+    }
+
+    [Fact]
+    public void ClassRows_KeysAreOrdinalAndIndependentOfPositions()
+    {
+        var source = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceTypes = [typeof(KeyedSource)],
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)]
+        };
+        var ids = ClassDataSourceExpander.ExpandSingle(source).Select(test => test.Id.Value).ToArray();
+
+        Assert.Equal(new[]
+        {
+            "Tests.Add:ClassData:KeyedSource[key-A]",
+            "Tests.Add:ClassData:KeyedSource[1]",
+            "Tests.Add:ClassData:KeyedSource[key-a]"
+        }, ids);
+    }
+
+    [Fact]
+    public void ClassRows_DuplicateKeysAcrossSourcesAreRejected()
+    {
+        var source = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceTypes = [typeof(KeyedSource), typeof(KeyedSource)],
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)]
+        };
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ClassDataSourceExpander.ExpandSingle(source).ToArray());
+        Assert.Contains("Duplicate test data key", error.Message);
+    }
+
+    [Fact]
+    public void TestDataRow_KeyRejectsInvalidLabelsBeforeTheyReachAnId()
+    {
+        foreach (var key in new[] { "", " ", "x]", "x#1", "a/b", "a\nb", "é", "１", "\0", " a", "a ", new string('a', 65) })
+        {
+            Assert.Throws<ArgumentException>(() => new TestDataRow<int>(1) { Key = key });
+        }
+
+        Assert.Null(new TestDataRow<int>(1).Key);
+        Assert.Equal(64, new TestDataRow<int>(1) { Key = new string('_', 64) }.Key!.Length);
+    }
+
+    private sealed class KeyedSource : IEnumerable<TestDataRow<(int, int, int)>>
+    {
+        public IEnumerator<TestDataRow<(int, int, int)>> GetEnumerator()
+        {
+            yield return new((1, 1, 2)) { Key = "A" };
+            yield return new((2, 2, 4));
+            yield return new((3, 3, 6)) { Key = "a" };
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public void TestDataRow_InvalidMetadata_Throws()
     {
         Assert.Throws<ArgumentException>(

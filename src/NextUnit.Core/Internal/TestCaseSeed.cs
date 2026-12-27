@@ -240,6 +240,7 @@ internal sealed class TestCaseSeed
             IsExplicit = IsExplicit,
             ExplicitReason = ExplicitReason,
             Arguments = arguments,
+            IsKeyedRow = row?.Key is not null,
             Categories = row is null ? Categories : TestDataRowResolver.MergeLabels(Categories, row.Value.Categories),
             Tags = row is null ? Tags : TestDataRowResolver.MergeLabels(Tags, row.Value.Tags),
             RequiresTestOutput = RequiresTestOutput,

@@ -213,6 +213,57 @@ public sealed class Calc
         raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
 
 
+def check_replay(root):
+    source = """
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NextUnit;
+
+public class Cart
+{
+    public static IEnumerable<TestDataRow<int>> Rows()
+    {
+        var rotate = File.Exists(Path.Combine(AppContext.BaseDirectory, "rotate"));
+        foreach (int id in rotate ? new[] { 2, 3, 1 } : new[] { 1, 2, 3 })
+            yield return new TestDataRow<int>(id, displayName: "same") { Key = "parcel-" + id };
+    }
+
+    [Test, TestData(nameof(Rows)), Repeat(2)]
+    public void Verify(int id)
+    {
+        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "observed"), id.ToString());
+        Assert.NotEqual(2, id);
+    }
+
+    [Test, Arguments(1)]
+    public void Indexed(int id) => throw new Exception("Positional row ran");
+
+    [Test, KeyedData("one")]
+    public void Known(string key) => Assert.Equal("one", key);
+}
+"""
+    directory = project(root, "Replay", "NextUnit", source=source)
+    build(directory)
+    binary = directory / "bin/Debug/net10.0"
+    args = [binary / "Replay.dll", "--progress", "off", "--no-ansi"]
+    cases = json.loads(dotnet(directory, *args, "--list-tests", "json"))["tests"]
+    target = "Cart.Verify:Cart.Rows[key-parcel-2]#1"
+    if len(cases) != 8 or sum(row["uid"] == target for row in cases) != 1:
+        raise RuntimeError(f"Unexpected replay listing: {cases!r}")
+    for expected in ["2", "22"]:
+        output = dotnet(directory, *args, "--nextunit-replay", target, failure="Test UID: " + target)
+        if ((binary / "observed").read_text() != expected or "failed: 1" not in output
+                or "Position only:" in output):
+            raise RuntimeError(f"Replay selected a different row: {output}")
+        (binary / "rotate").touch()
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Known[key-one]", "--minimum-expected-tests", "1")
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Indexed[0]", failure="stable test or row")
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Missing", failure="Replay UID is missing")
+    dotnet(directory, *args, "--nextunit-replay", target, "--test-name", "Other", failure="filtered out")
+    dotnet(directory, *args, "--nextunit-replay", target, "--filter-uid", target, failure="Choose either")
+
+
 def check_source_limits(root):
     directory = project(root, "SourceLimits", "NextUnit", source="""using NextUnit;
 using System;
@@ -476,6 +527,7 @@ public class Calc
 def check(root):
     check_executable(root)
     check_discovery(root)
+    check_replay(root)
     check_source_limits(root)
     check_structural_diagnostics(root)
     check_index(root, "Indexed", "NextUnit")

@@ -1,3 +1,5 @@
+using NextUnit.Shared;
+
 namespace NextUnit;
 
 /// <summary>
@@ -31,12 +33,19 @@ public interface ITestDataRow
     public string? SkipReason { get; }
 }
 
+internal interface IKeyedTestDataRow
+{
+    public string? Key { get; }
+}
+
 /// <summary>
 /// Provides strongly typed data and optional metadata for one test case.
 /// </summary>
 /// <typeparam name="T">The data type. Tuples are expanded across test method parameters.</typeparam>
-public sealed class TestDataRow<T> : ITestDataRow
+public sealed class TestDataRow<T> : ITestDataRow, IKeyedTestDataRow
 {
+    private readonly string? _key;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TestDataRow{T}"/> class.
     /// </summary>
@@ -63,6 +72,28 @@ public sealed class TestDataRow<T> : ITestDataRow
     /// Gets the strongly typed data supplied to the test method.
     /// </summary>
     public T Data { get; }
+
+    /// <summary>
+    /// Gets or initializes the stable, case-sensitive key used instead of the row position in the test UID.
+    /// </summary>
+    /// <remarks>
+    /// Keys must be unique in the source and public. They appear in reports even when values are hidden.
+    /// Leave this unset for positional selection.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A non-null key is not 1 to 64 ASCII letters, digits, underscores or hyphens.</exception>
+    public string? Key
+    {
+        get => _key;
+        init
+        {
+            if (value is not null && !TestDataKey.IsValid(value))
+            {
+                throw new ArgumentException("Use 1 to 64 ASCII letters, digits, underscores or hyphens.", nameof(value));
+            }
+
+            _key = value;
+        }
+    }
 
     /// <inheritdoc />
     public string? DisplayName { get; }

@@ -383,6 +383,7 @@ internal static class TestDataExpander
         private readonly TestCaseSeed _seed;
         private readonly TestMethodWithArgumentsDelegate? _testMethod;
         private readonly string _idPrefix;
+        private HashSet<string>? _keys;
         private readonly int? _repeatCount;
 
         private readonly CancellationToken _cancellationToken;
@@ -414,7 +415,7 @@ internal static class TestDataExpander
         public void ProjectInto(List<TestCaseDescriptor> testCases, object? dataRow, int index)
         {
             var row = TestDataRowResolver.Resolve(dataRow);
-            var rowId = $"{_idPrefix}[{index}]";
+            var rowId = row.CreateId(_idPrefix, index, ref _keys);
 
             if (_repeatCount is not { } repeatCount)
             {

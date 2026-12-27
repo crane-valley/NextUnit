@@ -383,6 +383,7 @@ public sealed class TestCaseDescriptor
         IsExplicit = other.IsExplicit;
         ExplicitReason = other.ExplicitReason;
         Arguments = other.Arguments;
+        IsKeyedRow = other.IsKeyedRow;
         Categories = other.Categories;
         Tags = other.Tags;
         RequiresTestOutput = other.RequiresTestOutput;
@@ -499,6 +500,11 @@ public sealed class TestCaseDescriptor
     /// This will be <c>null</c> for non-parameterized tests, or an array of arguments for parameterized tests.
     /// </remarks>
     public object?[]? Arguments { get; init; }
+
+    /// <summary>
+    /// Gets whether the source assigned a stable public key rather than a row position.
+    /// </summary>
+    public bool IsKeyedRow { get; init; }
 
     /// <summary>
     /// Gets or initializes the categories assigned to the test.

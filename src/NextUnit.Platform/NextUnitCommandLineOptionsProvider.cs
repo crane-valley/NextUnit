@@ -16,6 +16,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string TestNameOption = "test-name";
     public const string TestNameRegexOption = "test-name-regex";
     public const string ExplicitOption = "explicit";
+    public const string ReplayOption = "nextunit-replay";
 
     /// <summary>
     /// Gets the unique identifier for this extension.
@@ -86,6 +87,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                ReplayOption,
+                "Replay one test or keyed row by UID. Rejects positional rows and deferred groups.",
+                ArgumentArity.ExactlyOne,
+                isHidden: false),
+
+            new CommandLineOption(
                 ExplicitOption,
                 "Include tests marked with [Explicit] attribute in test execution",
                 ArgumentArity.Zero,
@@ -108,7 +115,37 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
+        try
+        {
+            _ = GetReplayUid(commandLineOptions);
+        }
+        catch (ArgumentException ex)
+        {
+            return ValidationResult.InvalidTask(ex.Message);
+        }
+
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    internal static string? GetReplayUid(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet(ReplayOption) != true)
+        {
+            return null;
+        }
+
+        if (options.IsOptionSet("filter-uid"))
+        {
+            throw new ArgumentException("Choose either --nextunit-replay or --filter-uid.");
+        }
+
+        if (!options.TryGetOptionArgumentList(ReplayOption, out var values)
+            || values is not [var value] || string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException("--nextunit-replay requires exactly one non-empty UID.");
+        }
+
+        return value;
     }
 
     private static Task<ValidationResult> ValidatePatterns(IReadOnlyList<string> patterns)
