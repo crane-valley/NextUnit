@@ -363,6 +363,161 @@ public class Sale
     dotnet(directory, *args, "--filter-uid", "Sale.Fast", failure="Unrelated provider invoked")
 
 
+def check_descriptor_defaults(root):
+    directory = project(root, "DescriptorDefaults", "NextUnit", source="""using System.Linq;
+using NextUnit;
+using NextUnit.Generated;
+using NextUnit.Internal;
+public class Options
+{
+    [Test]
+    public void Plain()
+    {
+        var cases = GeneratedTestRegistry.TestCases;
+        var plain = cases.Single(t => t.MethodName == nameof(Plain));
+        static void CheckDefaults(LifecycleInfo hooks, ParallelInfo parallel, RetryInfo retry)
+        {
+            Assert.Null(hooks.ClassInstanceFactory);
+            Assert.Empty(hooks.BeforeTestMethods);
+            Assert.Empty(hooks.AfterTestMethods);
+            Assert.Empty(hooks.BeforeClassMethods);
+            Assert.Empty(hooks.AfterClassMethods);
+            Assert.Empty(hooks.BeforeAssemblyMethods);
+            Assert.Empty(hooks.AfterAssemblyMethods);
+            Assert.Empty(hooks.BeforeSessionMethods);
+            Assert.Empty(hooks.AfterSessionMethods);
+            Assert.False(parallel.NotInParallel);
+            Assert.Empty(parallel.ConstraintKeys);
+            Assert.Null(parallel.ParallelLimit);
+            Assert.Null(parallel.ParallelGroup);
+            Assert.Null(retry.Count);
+            Assert.Equal(0, retry.DelayMs);
+            Assert.Null(retry.PolicyFactory);
+            Assert.False(retry.IsFlaky);
+            Assert.Null(retry.FlakyReason);
+        }
+
+        CheckDefaults(plain.Lifecycle, plain.Parallel, plain.Retry);
+        var defaults = new TestCaseDescriptor();
+        Assert.Same(defaults.Parallel, plain.Parallel);
+        Assert.Same(defaults.Lifecycle, plain.Lifecycle);
+        Assert.Same(defaults.Retry, plain.Retry);
+        Assert.Null(plain.Arguments);
+        Assert.Null(plain.RepeatIndex);
+        Assert.Empty(plain.Categories);
+        Assert.Empty(plain.Tags);
+        Assert.False(plain.IsSkipped);
+        Assert.False(plain.IsExplicit);
+        Assert.False(plain.RequiresTestContext);
+        Assert.False(plain.RequiresTestOutput);
+        Assert.Empty(plain.Dependencies);
+        Assert.Empty(plain.DependencyInfos);
+        Assert.Null(plain.SkipReason);
+        Assert.Null(plain.ExplicitReason);
+        Assert.Null(plain.TimeoutMs);
+        Assert.Null(plain.CustomDisplayNameTemplate);
+        Assert.Null(plain.DisplayNameFormatterType);
+        Assert.Equal(0, plain.Priority);
+
+        var source = GeneratedTestRegistry.TestDataDescriptors.Single();
+        CheckDefaults(source.Lifecycle, source.Parallel, source.Retry);
+        Assert.Null(source.TimeoutMs);
+        Assert.Empty(source.Categories);
+        Assert.Empty(source.Dependencies);
+        Assert.Empty(source.DependencyInfos);
+        Assert.Empty(source.Tags);
+        Assert.False(source.IsSkipped);
+        Assert.False(source.IsExplicit);
+        Assert.False(source.RequiresTestContext);
+        Assert.False(source.RequiresTestOutput);
+        Assert.Null(source.SkipReason);
+        Assert.Null(source.ExplicitReason);
+        Assert.Null(source.RepeatCount);
+        Assert.Null(source.CustomDisplayNameTemplate);
+        Assert.Null(source.DisplayNameFormatterType);
+        Assert.Equal(0, source.Priority);
+
+        var fromClass = GeneratedTestRegistry.ClassDataSourceDescriptors.Single();
+        CheckDefaults(fromClass.Lifecycle, fromClass.Parallel, fromClass.Retry);
+        Assert.Null(fromClass.TimeoutMs);
+        Assert.Empty(fromClass.Categories);
+        Assert.Empty(fromClass.Dependencies);
+        Assert.Empty(fromClass.DependencyInfos);
+        Assert.Empty(fromClass.Tags);
+        Assert.False(fromClass.IsSkipped);
+        Assert.False(fromClass.IsExplicit);
+        Assert.False(fromClass.RequiresTestContext);
+        Assert.False(fromClass.RequiresTestOutput);
+        Assert.Null(fromClass.SkipReason);
+        Assert.Null(fromClass.ExplicitReason);
+        Assert.Null(fromClass.RepeatCount);
+        Assert.Null(fromClass.CustomDisplayNameTemplate);
+        Assert.Null(fromClass.DisplayNameFormatterType);
+        Assert.Equal(0, fromClass.Priority);
+
+        var combined = GeneratedTestRegistry.CombinedDataSourceDescriptors.Single();
+        CheckDefaults(combined.Lifecycle, combined.Parallel, combined.Retry);
+        Assert.Null(combined.TimeoutMs);
+        Assert.Empty(combined.Categories);
+        Assert.Empty(combined.Dependencies);
+        Assert.Empty(combined.DependencyInfos);
+        Assert.Empty(combined.Tags);
+        Assert.False(combined.IsSkipped);
+        Assert.False(combined.IsExplicit);
+        Assert.False(combined.RequiresTestContext);
+        Assert.False(combined.RequiresTestOutput);
+        Assert.Null(combined.SkipReason);
+        Assert.Null(combined.ExplicitReason);
+        Assert.Null(combined.RepeatCount);
+        Assert.Null(combined.CustomDisplayNameTemplate);
+        Assert.Null(combined.DisplayNameFormatterType);
+        Assert.Equal(0, combined.Priority);
+
+        var decorated = cases.Where(t => t.MethodName == nameof(Custom)).OrderBy(t => t.RepeatIndex).ToArray();
+        Assert.Equal(2, decorated.Length);
+        for (int i = 0; i < decorated.Length; i++)
+        {
+            var row = decorated[i];
+            Assert.Equal(i, row.RepeatIndex!.Value);
+            Assert.Equal(17, (int)row.Arguments!.Single()!);
+            Assert.True(row.Parallel.NotInParallel);
+            Assert.Equal("group", row.Parallel.ConstraintKeys.Single());
+            Assert.Equal("important", row.Categories.Single());
+            Assert.Equal("tag", row.Tags.Single());
+            Assert.Equal(5, row.Priority);
+            Assert.Equal(30000, row.TimeoutMs!.Value);
+            Assert.Equal(1, row.Retry.Count!.Value);
+            Assert.Equal(50, row.Retry.DelayMs);
+        }
+    }
+
+    public static object[][] Data() => new[] { new object[] { 23 } };
+    [Test, TestData(nameof(Data))]
+    public void Dynamic(int argument) => Assert.Equal(23, argument);
+
+    public class Rows : System.Collections.Generic.List<object[]>
+    {
+        public Rows() => Add(new object[] { 7 });
+    }
+
+    [Test, ClassDataSource<Rows>]
+    public void FromClass(int value) => Assert.Equal(7, value);
+
+    public static int[] Numbers() => new[] { 11 };
+
+    [Test]
+    public void Combined([ValuesFromMember(nameof(Numbers))] int value, [Values(2)] int factor)
+        => Assert.Equal(22, value * factor);
+
+    [Test, Arguments(17), Repeat(2), ExecutionPriority(5), Category("important"), Tag("tag")]
+    [Retry(1, 50), NotInParallel("group"), Timeout(30000)]
+    public void Custom(int argument) => Assert.Equal(17, argument);
+}
+""")
+    build(directory)
+    dotnet(directory, directory / "bin/Debug/net10.0/DescriptorDefaults.dll", "--minimum-expected-tests", "6")
+
+
 def check_reports(root):
     source = """using NextUnit;
 using System;
@@ -686,6 +841,7 @@ def check(root):
     check_executable(root)
     check_discovery(root)
     check_replay(root)
+    check_descriptor_defaults(root)
     check_isolated_replay(root)
     check_reports(root)
     check_source_limits(root)

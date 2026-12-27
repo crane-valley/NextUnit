@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `--nextunit-replay` for a single stable test or keyed row. Position-based failures now explain
   when to rediscover. Existing `--filter-uid` selections keep their current semantics.
 
+### Performance
+
+- Skip redundant initializers in generated test registries to reduce compilation and startup work.
+
 ### Changed
 
 - Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery and normal

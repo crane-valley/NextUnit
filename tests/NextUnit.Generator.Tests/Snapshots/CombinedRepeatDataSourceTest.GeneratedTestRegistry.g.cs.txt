@@ -12,8 +12,6 @@ internal static class GeneratedTestRegistry
 {
     private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];
     private static readonly string[] EmptyStrings = [];
-    private static readonly global::NextUnit.Internal.TestCaseId[] EmptyTestCaseIds = [];
-    private static readonly global::NextUnit.Internal.DependencyInfo[] EmptyDependencyInfos = [];
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
@@ -45,45 +43,6 @@ internal static class GeneratedTestRegistry
                 ParameterSources = new global::NextUnit.Internal.ParameterDataSource[] { new global::NextUnit.Internal.ParameterDataSource { ParameterIndex = 0, ParameterName = "number", Kind = global::NextUnit.Internal.ParameterDataSourceKind.Member, InlineValues = null, MemberName = "Numbers", MemberType = typeof(global::TestProject.CombinedTests), MemberProvider = static () => (object?)global::TestProject.CombinedTests.Numbers(), ClassDataSourceType = null, ClassDataSourceFactory = null, SharedType = global::NextUnit.SharedType.None, SharedKey = null }, new global::NextUnit.Internal.ParameterDataSource { ParameterIndex = 1, ParameterName = "label", Kind = global::NextUnit.Internal.ParameterDataSourceKind.Inline, InlineValues = new object?[] { "a", "b" }, MemberName = null, MemberType = null, MemberProvider = null, ClassDataSourceType = null, ClassDataSourceFactory = null, SharedType = global::NextUnit.SharedType.None, SharedKey = null } },
                 ParameterTypes = new global::System.Type[] { typeof(int), typeof(string) },
                 RepeatCount = 3,
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
         };
 

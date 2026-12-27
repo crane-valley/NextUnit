@@ -34,7 +34,7 @@ internal static class TestCaseEmitter
                 test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)
             : CodeBuilder.BuildTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
                 test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken);
-        var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : "null";
+        var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : null;
 
         var count = test.RepeatCount ?? 1;
         if (compact && count > 1)
@@ -59,10 +59,11 @@ internal static class TestCaseEmitter
             int? repeatIndex = test.RepeatCount.HasValue ? i : null;
             var id = repeatIndex.HasValue ? $"{baseId}#{i}" : baseId;
             var displayName = repeatIndex.HasValue ? $"{baseDisplayName} (Repeat #{i + 1})" : baseDisplayName;
-            EmitDescriptor(AttributeHelper.ToLiteral(id), AttributeHelper.ToLiteral(displayName), LiteralFormatter.NullableInt(repeatIndex));
+            EmitDescriptor(AttributeHelper.ToLiteral(id), AttributeHelper.ToLiteral(displayName),
+                repeatIndex.HasValue ? LiteralFormatter.Int(i) : null);
         }
 
-        void EmitDescriptor(string id, string displayName, string repeatIndex)
+        void EmitDescriptor(string id, string displayName, string? repeatIndex)
         {
             if (compact)
             {
@@ -76,14 +77,22 @@ internal static class TestCaseEmitter
             writer.WriteLine($"TestMethod = {invocation},");
             EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
             EmitDependencyAndSkipBlock(writer, test);
-            writer.WriteLine($"Arguments = {argumentLiteral},");
+            if (argumentLiteral is not null)
+            {
+                writer.WriteLine($"Arguments = {argumentLiteral},");
+            }
+
             if (test.HasKeyedData)
             {
                 writer.WriteLine("IsKeyedRow = true,");
             }
 
             EmitLabelBlock(writer, test);
-            writer.WriteLine($"RepeatIndex = {repeatIndex},");
+            if (repeatIndex is not null)
+            {
+                writer.WriteLine($"RepeatIndex = {repeatIndex},");
+            }
+
             EmitRetryBlock(writer, test);
             EmitCultureBlock(writer, test);
             EmitDisplayNameAndPriorityBlock(writer, test);
@@ -301,9 +310,15 @@ internal static class TestCaseEmitter
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods)
     {
-        writer.Write("Lifecycle = ");
+        // The core descriptors already carry the empty defaults. Repeating the initializers
+        // in every row increases both Roslyn's input and the JIT work to start a test app.
         LifecycleEmitter.EmitLifecycleInfo(writer, test, lifecycleMethods);
-        writer.WriteLine(",");
+
+        if (!test.NotInParallel && test.ConstraintKeys.IsDefaultOrEmpty
+            && test.ParallelGroup is null && test.ParallelLimit is null)
+        {
+            return;
+        }
 
         writer.WriteLine("Parallel = new global::NextUnit.Internal.ParallelInfo");
         writer.WriteLine("{");
@@ -318,25 +333,65 @@ internal static class TestCaseEmitter
 
     private static void EmitDependencyAndSkipBlock(CodeWriter writer, TestMethodDescriptor test)
     {
-        writer.WriteLine($"Dependencies = {CodeBuilder.BuildDependenciesLiteral(test.Dependencies)},");
-        writer.WriteLine($"DependencyInfos = {CodeBuilder.BuildDependencyInfosLiteral(test.DependencyInfos)},");
-        writer.WriteLine($"IsSkipped = {LiteralFormatter.Bool(test.IsSkipped)},");
-        writer.WriteLine($"SkipReason = {LiteralFormatter.NullableString(test.SkipReason)},");
-        writer.WriteLine($"IsExplicit = {LiteralFormatter.Bool(test.IsExplicit)},");
-        writer.WriteLine($"ExplicitReason = {LiteralFormatter.NullableString(test.ExplicitReason)},");
+        if (!test.Dependencies.IsDefaultOrEmpty)
+        {
+            writer.WriteLine($"Dependencies = {CodeBuilder.BuildDependenciesLiteral(test.Dependencies)},");
+        }
+
+        if (!test.DependencyInfos.IsDefaultOrEmpty)
+        {
+            writer.WriteLine($"DependencyInfos = {CodeBuilder.BuildDependencyInfosLiteral(test.DependencyInfos)},");
+        }
+
+        if (test.IsSkipped || test.SkipReason is not null)
+        {
+            writer.WriteLine($"IsSkipped = {LiteralFormatter.Bool(test.IsSkipped)},");
+            writer.WriteLine($"SkipReason = {LiteralFormatter.NullableString(test.SkipReason)},");
+        }
+
+        if (test.IsExplicit || test.ExplicitReason is not null)
+        {
+            writer.WriteLine($"IsExplicit = {LiteralFormatter.Bool(test.IsExplicit)},");
+            writer.WriteLine($"ExplicitReason = {LiteralFormatter.NullableString(test.ExplicitReason)},");
+        }
     }
 
     private static void EmitLabelBlock(CodeWriter writer, TestMethodDescriptor test)
     {
-        writer.WriteLine($"Categories = {CodeBuilder.BuildStringArrayLiteral(test.Categories)},");
-        writer.WriteLine($"Tags = {CodeBuilder.BuildStringArrayLiteral(test.Tags)},");
-        writer.WriteLine($"RequiresTestOutput = {LiteralFormatter.Bool(test.RequiresTestOutput)},");
-        writer.WriteLine($"RequiresTestContext = {LiteralFormatter.Bool(test.RequiresTestContext)},");
-        writer.WriteLine($"TimeoutMs = {LiteralFormatter.NullableInt(test.TimeoutMs)},");
+        if (!test.Categories.IsDefaultOrEmpty)
+        {
+            writer.WriteLine($"Categories = {CodeBuilder.BuildStringArrayLiteral(test.Categories)},");
+        }
+
+        if (!test.Tags.IsDefaultOrEmpty)
+        {
+            writer.WriteLine($"Tags = {CodeBuilder.BuildStringArrayLiteral(test.Tags)},");
+        }
+
+        if (test.RequiresTestOutput)
+        {
+            writer.WriteLine("RequiresTestOutput = true,");
+        }
+
+        if (test.RequiresTestContext)
+        {
+            writer.WriteLine("RequiresTestContext = true,");
+        }
+
+        if (test.TimeoutMs.HasValue)
+        {
+            writer.WriteLine($"TimeoutMs = {LiteralFormatter.NullableInt(test.TimeoutMs)},");
+        }
     }
 
     private static void EmitRetryBlock(CodeWriter writer, TestMethodDescriptor test)
     {
+        if (test.RetryCount is null && test.RetryDelayMs == 0 && string.IsNullOrEmpty(test.RetryPolicyTypeName)
+            && !test.IsFlaky && test.FlakyReason is null)
+        {
+            return;
+        }
+
         writer.WriteLine("Retry = new global::NextUnit.Internal.RetryInfo");
         writer.WriteLine("{");
         writer.Indent();
@@ -384,9 +439,20 @@ internal static class TestCaseEmitter
 
     private static void EmitDisplayNameAndPriorityBlock(CodeWriter writer, TestMethodDescriptor test)
     {
-        writer.WriteLine($"CustomDisplayNameTemplate = {LiteralFormatter.NullableString(test.CustomDisplayName)},");
-        writer.WriteLine($"DisplayNameFormatterType = {LiteralFormatter.NullableTypeof(test.DisplayNameFormatterType)},");
-        writer.WriteLine($"Priority = {LiteralFormatter.Int(test.Priority)}");
+        if (test.CustomDisplayName is not null)
+        {
+            writer.WriteLine($"CustomDisplayNameTemplate = {LiteralFormatter.NullableString(test.CustomDisplayName)},");
+        }
+
+        if (test.DisplayNameFormatterType is not null)
+        {
+            writer.WriteLine($"DisplayNameFormatterType = {LiteralFormatter.NullableTypeof(test.DisplayNameFormatterType)},");
+        }
+
+        if (test.Priority != 0)
+        {
+            writer.WriteLine($"Priority = {LiteralFormatter.Int(test.Priority)},");
+        }
     }
 
     private static string BuildSharedTypeLiteral(int sharedType) => sharedType switch

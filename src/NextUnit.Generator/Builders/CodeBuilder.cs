@@ -447,7 +447,7 @@ internal static class CodeBuilder
     {
         if (dependencies.IsDefaultOrEmpty)
         {
-            return "EmptyTestCaseIds";
+            return "global::System.Array.Empty<global::NextUnit.Internal.TestCaseId>()";
         }
 
         var builder = new StringBuilder();
@@ -528,7 +528,7 @@ internal static class CodeBuilder
     {
         if (dependencyInfos.IsDefaultOrEmpty)
         {
-            return "EmptyDependencyInfos";
+            return "global::System.Array.Empty<global::NextUnit.Internal.DependencyInfo>()";
         }
 
         var builder = new StringBuilder();

@@ -12,8 +12,6 @@ internal static class GeneratedTestRegistry
 {
     private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];
     private static readonly string[] EmptyStrings = [];
-    private static readonly global::NextUnit.Internal.TestCaseId[] EmptyTestCaseIds = [];
-    private static readonly global::NextUnit.Internal.DependencyInfo[] EmptyDependencyInfos = [];
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
@@ -27,47 +25,8 @@ internal static class GeneratedTestRegistry
                 MethodName = "Dependent",
                 TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
                 TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).Dependent(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
                 Dependencies = new global::NextUnit.Internal.TestCaseId[] { new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Second"), new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), new global::NextUnit.Internal.TestCaseId("TestProject.ExternalTests.External") },
                 DependencyInfos = new global::NextUnit.Internal.DependencyInfo[] { new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), ProceedOnFailure = false }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Second"), ProceedOnFailure = false }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), ProceedOnFailure = true }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.ExternalTests.External"), ProceedOnFailure = true } },
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Arguments = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                RepeatIndex = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
             new global::NextUnit.Internal.TestCaseDescriptor
             {
@@ -77,47 +36,6 @@ internal static class GeneratedTestRegistry
                 MethodName = "First",
                 TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
                 TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).First(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Arguments = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                RepeatIndex = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
             new global::NextUnit.Internal.TestCaseDescriptor
             {
@@ -127,47 +45,6 @@ internal static class GeneratedTestRegistry
                 MethodName = "Second",
                 TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
                 TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).Second(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Arguments = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                RepeatIndex = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
             new global::NextUnit.Internal.TestCaseDescriptor
             {
@@ -177,47 +54,6 @@ internal static class GeneratedTestRegistry
                 MethodName = "External",
                 TestClassFactory = static (output, context) => new global::TestProject.ExternalTests(),
                 TestMethod = static (instance, ct) => { ((global::TestProject.ExternalTests)instance).External(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Arguments = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                RepeatIndex = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
         };
 

@@ -12,8 +12,6 @@ internal static class GeneratedTestRegistry
 {
     private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];
     private static readonly string[] EmptyStrings = [];
-    private static readonly global::NextUnit.Internal.TestCaseId[] EmptyTestCaseIds = [];
-    private static readonly global::NextUnit.Internal.DependencyInfo[] EmptyDependencyInfos = [];
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
@@ -37,45 +35,6 @@ internal static class GeneratedTestRegistry
                 DataSourceProvider = static () => (object?)global::TestProject.DeferredTestDataTests.Rows(),
                 DeferredEnumeration = true,
                 ParameterTypes = new global::System.Type[] { typeof(int), typeof(int) },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
             new global::NextUnit.Internal.TestDataDescriptor
             {
@@ -91,45 +50,6 @@ internal static class GeneratedTestRegistry
                 AsyncDataSourceProvider = static ct => global::NextUnit.Internal.AsyncDataSourceAdapter.FromAsyncEnumerableAsync(global::TestProject.DeferredTestDataTests.StreamedRows(ct), ct),
                 DeferredEnumeration = true,
                 ParameterTypes = new global::System.Type[] { typeof(int), typeof(int) },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
             new global::NextUnit.Internal.TestDataDescriptor
             {
@@ -143,45 +63,6 @@ internal static class GeneratedTestRegistry
                 DataSourceType = typeof(global::TestProject.DeferredTestDataTests),
                 DataSourceProvider = static () => (object?)global::TestProject.DeferredTestDataTests.EagerRows(),
                 ParameterTypes = new global::System.Type[] { typeof(int), typeof(int) },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    BeforeTestMethods = EmptyLifecycleMethods,
-                    AfterTestMethods = EmptyLifecycleMethods,
-                    BeforeClassMethods = EmptyLifecycleMethods,
-                    AfterClassMethods = EmptyLifecycleMethods,
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
         };
 

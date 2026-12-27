@@ -116,13 +116,11 @@ internal static class RegistryEmitter
     }
 
     // Shared empty arrays keep the generated file smaller and avoid repeating the type resolution
-    // for every descriptor that has no lifecycle methods, categories, dependencies, or parameters.
+    // for every descriptor that has no lifecycle methods, categories or parameters.
     private static void EmitEmptyArrayFields(CodeWriter writer)
     {
         writer.WriteLine("private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];");
         writer.WriteLine("private static readonly string[] EmptyStrings = [];");
-        writer.WriteLine("private static readonly global::NextUnit.Internal.TestCaseId[] EmptyTestCaseIds = [];");
-        writer.WriteLine("private static readonly global::NextUnit.Internal.DependencyInfo[] EmptyDependencyInfos = [];");
         writer.WriteLine("private static readonly global::System.Type[] EmptyTypes = [];");
         writer.WriteLine();
     }
