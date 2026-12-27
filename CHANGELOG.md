@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   details from NextUnit reports while keeping outcomes and public UIDs.
 - Use `--nextunit-html` for a self-contained [browser report](docs/TEST_REPORTS.md). Standalone
   projects can opt in to a local MTP runner configuration with `dotnet new nextunit --use-mtp`.
+  The CLI template records the active SDK version and allows newer feature bands within the same major and minor.
 - Save an opt-in [JSON test report](docs/TEST_REPORTS.md) with `--nextunit-json`. Reports
   identify startup failures even when the host sends an empty run after discovery fails.
 - Give member and class data rows a public `TestDataRow<T>.Key` to preserve identity across reordering.

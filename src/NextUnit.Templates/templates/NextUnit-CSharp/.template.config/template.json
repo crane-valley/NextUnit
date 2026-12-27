@@ -67,6 +67,20 @@
       "type": "bind",
       "binding": "host:HostIdentifier"
     },
+    "CreatingSdk": {
+      "type": "bind",
+      "binding": "host:dotnet-cli-version",
+      "replaces": "NextUnitCreatingSdkVersion"
+    },
+    "HasSupportedSdk": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "CreatingSdk",
+        "pattern": "^[1-9][0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$"
+      }
+    },
     "skipRestore": {
       "type": "parameter",
       "datatype": "bool",
@@ -76,7 +90,7 @@
     "useMtp": {
       "type": "parameter",
       "datatype": "bool",
-      "description": "Create a project-local global.json for dotnet test with Microsoft.Testing.Platform. Use only for standalone projects. It hides inherited SDK and runner settings.",
+      "description": "For standalone projects with .NET SDK 10 or later, configure dotnet test with Microsoft.Testing.Platform and the creating SDK version in a local global.json. Omit this option to inherit repository settings.",
       "defaultValue": "false"
     }
   },
@@ -103,7 +117,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (!useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor dotnet test (.NET 10 SDK or later), set test.runner to Microsoft.Testing.Platform in global.json.\nThis setting affects all projects using that file." }
+        { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor a new standalone project with dotnet test, use --use-mtp at creation time.\nIn a repository, check the existing global.json before changing the runner." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true
@@ -113,7 +127,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nThe project-local global.json selects Microsoft.Testing.Platform. It takes precedence over parent SDK and runner settings." }
+        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nRun dotnet --version to check the selected SDK.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nParent settings do not apply. Omit --use-mtp to inherit them." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true

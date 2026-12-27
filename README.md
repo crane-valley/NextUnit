@@ -51,14 +51,18 @@ To [rerun just that case](docs/GETTING_STARTED.md#discover-tests-and-rerun-a-sin
 open the project directory and use its test ID.
 
 In templates after 4.2.0, [`--use-mtp`](docs/GETTING_STARTED.md#standalone-project-with-dotnet-test)
-adds a local `global.json` for `dotnet test` in standalone projects. Omit this option in repositories
-that manage SDK versions centrally. The default template leaves your SDK and runner settings alone.
+creates a standalone `global.json` for `dotnet test` with the SDK version running `dotnet new`.
+Omit this option to inherit a repository's SDK and runner settings.
 
 ### Existing Project
 
 ```bash
 dotnet add package NextUnit
 ```
+
+When migrating tests, [enable the NU0025 warning](docs/GETTING_STARTED.md#collection-assertions)
+for array and list comparisons. Check whether [exception assertions](docs/GETTING_STARTED.md#exception-assertions)
+should allow subclasses.
 
 ### Project Configuration
 

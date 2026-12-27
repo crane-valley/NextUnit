@@ -1,4 +1,10 @@
 {
+  //#if (HasSupportedSdk)
+  "sdk": {
+    "version": "NextUnitCreatingSdkVersion",
+    "rollForward": "feature"
+  },
+  //#endif
   "test": {
     "runner": "Microsoft.Testing.Platform"
   }
