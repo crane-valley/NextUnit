@@ -253,12 +253,14 @@ public class Cart
         raise RuntimeError(f"Unexpected replay listing: {cases!r}")
     for expected in ["2", "22"]:
         output = dotnet(directory, *args, "--nextunit-replay", target, failure="Test UID: " + target)
-        if (binary / "observed").read_text() != expected or "failed: 1" not in output:
+        if ((binary / "observed").read_text() != expected or "failed: 1" not in output
+                or "Position only:" in output):
             raise RuntimeError(f"Replay selected a different row: {output}")
         (binary / "rotate").touch()
     dotnet(directory, *args, "--nextunit-replay", "Cart.Known[key-one]", "--minimum-expected-tests", "1")
     dotnet(directory, *args, "--nextunit-replay", "Cart.Indexed[0]", failure="stable test or row")
     dotnet(directory, *args, "--nextunit-replay", "Cart.Missing", failure="Replay UID is missing")
+    dotnet(directory, *args, "--nextunit-replay", target, "--test-name", "Other", failure="filtered out")
     dotnet(directory, *args, "--nextunit-replay", target, "--filter-uid", target, failure="Choose either")
 
 

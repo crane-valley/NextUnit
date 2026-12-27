@@ -77,6 +77,11 @@ internal static class TestCaseEmitter
             EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
             EmitDependencyAndSkipBlock(writer, test);
             writer.WriteLine($"Arguments = {argumentLiteral},");
+            if (test.HasKeyedData)
+            {
+                writer.WriteLine("IsKeyedRow = true,");
+            }
+
             EmitLabelBlock(writer, test);
             writer.WriteLine($"RepeatIndex = {repeatIndex},");
             EmitRetryBlock(writer, test);

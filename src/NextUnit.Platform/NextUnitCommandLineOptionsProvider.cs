@@ -115,21 +115,37 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
-        if (commandLineOptions.IsOptionSet(ReplayOption))
+        try
         {
-            if (commandLineOptions.IsOptionSet("filter-uid"))
-            {
-                return ValidationResult.InvalidTask("Choose either --nextunit-replay or --filter-uid.");
-            }
-
-            if (!commandLineOptions.TryGetOptionArgumentList(ReplayOption, out var values)
-                || values is not [var value] || string.IsNullOrWhiteSpace(value))
-            {
-                return ValidationResult.InvalidTask("--nextunit-replay requires exactly one non-empty UID.");
-            }
+            _ = GetReplayUid(commandLineOptions);
+        }
+        catch (ArgumentException ex)
+        {
+            return ValidationResult.InvalidTask(ex.Message);
         }
 
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    internal static string? GetReplayUid(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet(ReplayOption) != true)
+        {
+            return null;
+        }
+
+        if (options.IsOptionSet("filter-uid"))
+        {
+            throw new ArgumentException("Choose either --nextunit-replay or --filter-uid.");
+        }
+
+        if (!options.TryGetOptionArgumentList(ReplayOption, out var values)
+            || values is not [var value] || string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException("--nextunit-replay requires exactly one non-empty UID.");
+        }
+
+        return value;
     }
 
     private static Task<ValidationResult> ValidatePatterns(IReadOnlyList<string> patterns)

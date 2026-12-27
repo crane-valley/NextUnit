@@ -1,5 +1,4 @@
 using NextUnit.Internal;
-using NextUnit.Shared;
 
 namespace NextUnit.Platform;
 
@@ -26,22 +25,13 @@ internal static class TestSelection
             return SelectionKind.Unavailable;
         }
 
-        if (test.Arguments is null)
+        if (test.IsKeyedRow)
         {
-            return SelectionKind.Test;
+            return SelectionKind.KeyedRow;
         }
 
-        // The generator and runtime expanders put the public key immediately before an optional repeat.
-        var id = test.Id.Value.AsSpan();
-        if (test.RepeatIndex is not null && id.LastIndexOf('#') is var repeat && repeat >= 0)
-        {
-            id = id[..repeat];
-        }
-
-        var bracket = id.LastIndexOf('[');
-        return bracket >= 0 && id[bracket..].StartsWith("[key-", StringComparison.Ordinal)
-            && id[^1] == ']' && TestDataKey.IsValid(id[(bracket + 5)..^1].ToString())
-            ? SelectionKind.KeyedRow
+        return test.Arguments is null && test.TestMethodWithArguments is null
+            ? SelectionKind.Test
             : SelectionKind.Position;
     }
 
@@ -63,12 +53,23 @@ internal static class TestSelection
             match = candidate;
         }
 
-        if (match is null || match.IsSkipped)
+        if (match is null)
         {
-            throw new InvalidOperationException("Replay UID is missing, filtered out or skipped. Rediscover the test.");
+            throw new InvalidOperationException("Replay UID is missing or filtered out. Rediscover the test.");
         }
 
-        if (Kind(match) is not (SelectionKind.Test or SelectionKind.KeyedRow))
+        if (match.IsSkipped)
+        {
+            throw new InvalidOperationException("Replay target is statically skipped. Check its skip conditions.");
+        }
+
+        var kind = Kind(match);
+        if (kind == SelectionKind.Unavailable)
+        {
+            throw new InvalidOperationException("Replay target has no test invoker. Check the test registration.");
+        }
+
+        if (kind is SelectionKind.Position or SelectionKind.DeferredGroup)
         {
             throw new InvalidOperationException(
                 "Replay needs one stable test or row. Use TestDataRow.Key or [KeyedData], or rediscover and select the current position or group with --filter-uid.");

@@ -80,7 +80,12 @@ public sealed class DynamicDataFilteringIntegrationTests
         };
         Assert.Same(plain, TestSelection.RequireReplay([plain], uid));
         Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain, plain], uid));
-        Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain.WithSkipReason("skipped")], uid));
+        var skipped = Assert.Throws<InvalidOperationException>(() =>
+            TestSelection.RequireReplay([plain.WithSkipReason("skipped")], uid));
+        Assert.Contains("statically skipped", skipped.Message);
+        var unavailable = new TestCaseDescriptor { Id = new TestCaseId(uid) };
+        var missing = Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([unavailable], uid));
+        Assert.Contains("no test invoker", missing.Message);
         Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([plain], "probe.check"));
 
         var source = new TestDataDescriptor
@@ -123,7 +128,36 @@ public sealed class DynamicDataFilteringIntegrationTests
         var cases = await TestDataExpander.ExpandAsync([source], CancellationToken.None);
         Assert.Equal(2, cases.Count);
         Assert.Same(cases[0], TestSelection.RequireReplay(cases, cases[0].Id.Value));
+        Assert.True(cases[0].WithSkipReason("skipped").IsKeyedRow);
+        Assert.False(cases[1].IsKeyedRow);
         Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay(cases, cases[1].Id.Value));
+    }
+
+    [Test]
+    public async Task DeferredReplay_DuplicateKeysFailEachExpansionAsync()
+    {
+        static async IAsyncEnumerable<object?> Rows()
+        {
+            yield return new TestDataRow<int>(1) { Key = "parcel" };
+            await Task.Yield();
+            yield return new TestDataRow<int>(2) { Key = "parcel" };
+        }
+
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Check",
+            DisplayName = "same",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Source",
+            DeferredEnumeration = true,
+            ParameterTypes = [typeof(int)],
+            AsyncDataSourceProvider = _ => Rows(),
+            TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+        };
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await TestDataExpander.ExpandDeferredAsync(source, CancellationToken.None));
+        Assert.Contains("Duplicate test data key", failure.Message);
     }
 
     [Test]

@@ -145,9 +145,25 @@ public sealed class TestDataRowTests
     }
 
     [Fact]
+    public void ClassRows_DuplicateKeysAcrossSourcesAreRejected()
+    {
+        var source = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceTypes = [typeof(KeyedSource), typeof(KeyedSource)],
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)]
+        };
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ClassDataSourceExpander.ExpandSingle(source).ToArray());
+        Assert.Contains("Duplicate test data key", error.Message);
+    }
+
+    [Fact]
     public void TestDataRow_KeyRejectsInvalidLabelsBeforeTheyReachAnId()
     {
-        foreach (var key in new[] { "", " ", "x]", "x#1", "a/b", "a\nb", new string('a', 65) })
+        foreach (var key in new[] { "", " ", "x]", "x#1", "a/b", "a\nb", "é", "１", "\0", " a", "a ", new string('a', 65) })
         {
             Assert.Throws<ArgumentException>(() => new TestDataRow<int>(1) { Key = key });
         }

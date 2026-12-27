@@ -59,12 +59,7 @@ internal sealed class NextUnitFramework :
         _listJson = options is not null && options.IsOptionSet("list-tests")
             && options.TryGetOptionArgumentList("list-tests", out var arguments)
             && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
-        if (options?.IsOptionSet(NextUnitCommandLineOptionsProvider.ReplayOption) == true)
-        {
-            _replayUid = options.TryGetOptionArgumentList(NextUnitCommandLineOptionsProvider.ReplayOption, out var ids)
-                && ids is [var id] ? id : throw new InvalidOperationException("Expected one replay UID.");
-        }
-
+        _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
         _filterConfig = TestFilterConfigurationLoader.Load(services);
     }
@@ -657,6 +652,11 @@ internal sealed class NextUnitFramework :
 
         // The cached discovery set serves multiple requests, each with its own selection.
         var ids = selected.TestNodeUids.Select(uid => uid.Value).ToHashSet(StringComparer.Ordinal);
+        if (_replayUid is not null && !ids.Contains(_replayUid))
+        {
+            throw new InvalidOperationException("The request filter excludes the replay target.");
+        }
+
         return cases.Where(test => ids.Contains(test.Id.Value)).ToArray();
     }
 
