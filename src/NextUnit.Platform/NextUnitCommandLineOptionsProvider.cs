@@ -18,6 +18,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string ExplicitOption = "explicit";
     public const string ReplayOption = "nextunit-replay";
     public const string JsonOption = "nextunit-json";
+    public const string HtmlOption = "nextunit-html";
 
     /// <summary>
     /// Gets the unique identifier for this extension.
@@ -100,6 +101,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                HtmlOption,
+                "Save the run summary and test results to a new standalone .html file.",
+                ArgumentArity.ExactlyOne,
+                isHidden: false),
+
+            new CommandLineOption(
                 ExplicitOption,
                 "Include tests marked with [Explicit] attribute in test execution",
                 ArgumentArity.Zero,
@@ -126,6 +133,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         {
             _ = GetReplayUid(commandLineOptions);
             _ = ReportFile.GetPath(commandLineOptions, JsonOption, ".json");
+            _ = ReportFile.GetPath(commandLineOptions, HtmlOption, ".html");
         }
         catch (ArgumentException ex)
         {

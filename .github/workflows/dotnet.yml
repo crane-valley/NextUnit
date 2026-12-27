@@ -484,6 +484,38 @@ jobs:
         dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
         if ($LASTEXITCODE) { throw "Rerun failed" }
 
+    - name: Test standalone MTP onboarding without changing parent settings
+      shell: bash
+      run: |
+        set -euo pipefail
+        parent="$TEMPLATE_OUTPUT_DIR/standalone"
+        mkdir -p "$parent"
+        printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$(dotnet --version)" > "$parent/global.json"
+        cp "$parent/global.json" "$parent/original"
+        cd "$parent"
+        dotnet new nextunit --name DefaultApp --output DefaultApp --no-restore
+        test ! -e DefaultApp/global.json
+        test ! -e DefaultApp/global.json.template
+        mkdir Conflict
+        cp original Conflict/global.json
+        if dotnet new nextunit --name Conflict --use-mtp --no-restore > conflict.log 2>&1; then
+          echo "The template unexpectedly accepted an existing global.json."
+          exit 1
+        fi
+        grep -F 'global.json' conflict.log
+        test "$(ls -A Conflict)" = "global.json"
+        cmp original Conflict/global.json
+        dotnet new nextunit --name Standalone --use-mtp --no-restore | tee create.log
+        grep -F 'dotnet test --minimum-expected-tests 1' create.log
+        cmp original global.json
+        cd Standalone
+        test ! -e global.json.template
+        python3 -c 'import json; assert json.load(open("global.json")) == {"test":{"runner":"Microsoft.Testing.Platform"}}'
+        cp "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" .
+        dotnet restore
+        dotnet test --no-restore --minimum-expected-tests 1
+        cmp ../original ../global.json
+
     - name: Verify the template warns about collection reference comparisons
       shell: bash
       run: |

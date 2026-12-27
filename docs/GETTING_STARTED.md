@@ -43,13 +43,45 @@ Expect one passing test, `AddsTwoNumbers`. The minimum count prevents a run with
 looking successful. If you tried `dotnet test` and saw a VSTest error, use the last command above
 or [configure the test runner](#using-dotnet-test) for the repository.
 
+To save a [browser report or JSON summary](TEST_REPORTS.md) in a development build, add
+`--nextunit-html run.html` or `--nextunit-json run.json` after the `--` separator. Use new file
+names for each run.
+
 To try the failure output, change the expected value in `UnitTest1.cs` from `4` to `5` and run the
 last command again. The message should identify the expected value (5), the actual value (4),
 and the failing line. Restore `4` and [rerun the case](#discover-tests-and-rerun-a-single-case).
 
 `dotnet new nextunit` produces the project described below, so you can skip straight to
-[Writing Your First Test](#writing-your-first-test). The remaining steps in this section cover the
-manual setup for an existing project.
+[Writing Your First Test](#writing-your-first-test). To use `dotnet test` in a new standalone
+project, see the [template option](#standalone-project-with-dotnet-test). For an existing class
+library, continue with [Add NextUnit Packages](#add-nextunit-packages).
+
+### Standalone project with dotnet test
+
+In development builds after 4.2.0, add `--use-mtp` when creating a **standalone** project
+with a .NET 10 or later SDK. Run the commands from a new directory outside a repository
+that manages SDK versions centrally.
+
+```sh
+dotnet new nextunit --name Checkout.Tests --use-mtp
+cd Checkout.Tests
+dotnet test --minimum-expected-tests 1
+```
+
+Expect one passing test named `AddsTwoNumbers`. This option creates a project-local
+`global.json` containing only the Microsoft.Testing.Platform runner setting. Running the
+command **inside** the generated directory matters. The SDK uses the nearest configuration,
+so this file can hide an inherited SDK pin or other parent settings.
+
+For an existing repository use the default template. It leaves the parent configuration
+intact and creates no local `global.json`. Review the repository's runner settings before
+changing them. Use `dotnet run -- --minimum-expected-tests 1` without changing the SDK
+configuration. Existing projects can also enable the
+[collection comparison warning](#collection-assertions) provided by new templates.
+
+### Manual project setup
+
+To create a test project without the template, start with a class library.
 
 ```bash
 # Create a new class library

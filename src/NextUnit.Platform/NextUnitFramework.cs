@@ -61,9 +61,11 @@ internal sealed class NextUnitFramework :
             && options.TryGetOptionArgumentList("list-tests", out var arguments)
             && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
         _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
-        if (ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json") is { } jsonPath)
+        var jsonPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json");
+        var htmlPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.HtmlOption, ".html");
+        if (jsonPath is not null || htmlPath is not null)
         {
-            _report = new TestRunReport(jsonPath);
+            _report = new TestRunReport(jsonPath, htmlPath);
         }
 
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();

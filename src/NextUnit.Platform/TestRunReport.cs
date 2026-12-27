@@ -4,7 +4,7 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform;
 
-internal sealed class TestRunReport(string jsonPath)
+internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath = null)
 {
     private const int MaxFailures = 1000;
     private readonly Lock _gate = new();
@@ -86,11 +86,23 @@ internal sealed class TestRunReport(string jsonPath)
                     break;
                 case SkippedTestNodeStateProperty:
                     _skipped++;
+                    CaptureOther(test, details, skipped: true);
                     break;
                 case PassedTestNodeStateProperty:
                     _passed++;
+                    CaptureOther(test, details, skipped: false);
                     break;
             }
+        }
+    }
+
+    private void CaptureOther(TestCaseDescriptor test, TestResultDetails details, bool skipped)
+    {
+        if (_others is { Count: < MaxOtherResults })
+        {
+            // Never present a truncated UID that could accidentally select a different test.
+            var id = test.Id.Value is { Length: <= MaxOtherUidLength } value ? value : null;
+            _others.Add(new OtherResult(id, skipped, details.WasExecuted ? details.Duration.TotalMilliseconds : null));
         }
     }
 
@@ -124,13 +136,46 @@ internal sealed class TestRunReport(string jsonPath)
 
             try
             {
-                ReportFile.Write(jsonPath, stream => WriteJson(stream, sessionFailed));
+                Publish(sessionFailed);
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
                 _writeError = ex;
                 throw;
             }
+        }
+    }
+
+    private void Publish(bool? sessionFailed)
+    {
+        Exception? first = null;
+        if (jsonPath is not null)
+        {
+            try
+            {
+                ReportFile.Write(jsonPath, stream => WriteJson(stream, sessionFailed));
+            }
+            catch (Exception ex) when (htmlPath is not null && !ExceptionHelper.IsCriticalFailure(ex))
+            {
+                first = ex;
+            }
+        }
+
+        if (htmlPath is not null)
+        {
+            try
+            {
+                ReportFile.Write(htmlPath, stream => WriteHtml(stream, sessionFailed));
+            }
+            catch (Exception ex) when (first is not null && !ExceptionHelper.IsCriticalFailure(ex))
+            {
+                throw new AggregateException(first, ex);
+            }
+        }
+
+        if (first is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
         }
     }
 
