@@ -27,8 +27,6 @@ public sealed class TestExecutionEngineReuseTests
         var firstSink = new RecordingSink();
         await engine.RunAsync([BuildTest("engine.reuse.first")], firstSink, CancellationToken.None);
 
-        // The second run previously threw ObjectDisposedException: cleanup after the first run
-        // disposed the engine-scoped assembly setup lock that this run has to wait on.
         var secondSink = new RecordingSink();
         await engine.RunAsync([BuildTest("engine.reuse.second")], secondSink, CancellationToken.None);
 
@@ -69,9 +67,69 @@ public sealed class TestExecutionEngineReuseTests
         await engine.RunAsync([test], new RecordingSink(), CancellationToken.None);
         await engine.RunAsync([test], new RecordingSink(), CancellationToken.None);
 
-        // Teardown is unguarded and runs at the end of every run, so setup must not stay latched from
-        // the first run: a reused engine would otherwise tear down assembly state it never set up.
         Assert.Equal("setup,teardown,setup,teardown", string.Join(",", calls));
+    }
+
+    [Test]
+    public async Task RunAsync_AfterOnlyHooksRunOnlyForEnteredScopesAsync()
+    {
+        var calls = new List<string>();
+        var engine = new TestExecutionEngine();
+        engine.SetGlobalAssemblyLifecycle(null, [(_, _) =>
+        {
+            calls.Add("assembly");
+            return Task.CompletedTask;
+        }]);
+        var test = TestCaseDescriptorBuilder.For<SampleTestClass>("after.only")
+            .WithAfterClass((_, _) =>
+            {
+                calls.Add("class");
+                return Task.CompletedTask;
+            })
+            .Build();
+
+        await engine.RunAsync([], new RecordingSink(), CancellationToken.None);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            engine.RunAsync([test], new RecordingSink(), new CancellationToken(canceled: true)));
+        Assert.Empty(calls);
+
+        var sink = new RecordingSink();
+        await engine.RunAsync([test], sink, CancellationToken.None);
+        Assert.Single(sink.Passed);
+        Assert.Equal("class,assembly", string.Join(",", calls));
+
+        var plain = TestCaseDescriptorBuilder.For<SampleTestClass>("plain").Build();
+        await engine.RunAsync([plain], sink, CancellationToken.None);
+        Assert.Equal(2, sink.Passed.Count);
+        Assert.Equal("class,assembly,assembly", string.Join(",", calls));
+    }
+
+    [Test]
+    public async Task RunAsync_FailedAssemblySetupStillUnwindsAndCanBeRetriedAsync()
+    {
+        var engine = new TestExecutionEngine();
+        var setUps = 0;
+        var tearDowns = 0;
+        engine.SetGlobalAssemblyLifecycle(
+            [(_, _) => ++setUps == 1 ? throw new InvalidOperationException("setup failed") : Task.CompletedTask],
+            [(_, _) =>
+            {
+                tearDowns++;
+                return Task.CompletedTask;
+            }]);
+
+        var test = TestCaseDescriptorBuilder.For<SampleTestClass>("setup.retry").Build();
+        var failed = new RecordingSink();
+        await engine.RunAsync([test], failed, CancellationToken.None);
+        Assert.Equal("setup failed", Assert.Single(failed.Errors).Exception.Message);
+        Assert.Empty(failed.Passed);
+        Assert.Equal(1, tearDowns);
+
+        var passed = new RecordingSink();
+        await engine.RunAsync([test], passed, CancellationToken.None);
+        Assert.Single(passed.Passed);
+        Assert.Empty(passed.Errors);
+        Assert.Equal(2, tearDowns);
     }
 
     [Test]

@@ -55,15 +55,11 @@ internal sealed class TestExecutionEngine
 {
     private static readonly ConditionalWeakTable<Assembly, string> _assemblyNames = new();
     private readonly ConcurrentDictionary<Type, ClassExecutionContext> _classContexts = new();
-    private readonly SemaphoreSlim _assemblySetupLock = new(1, 1);
 
-    // Claimed for the whole of RunAsync. Deliberately not _assemblySetupLock: that lock is held only
-    // for the brief windows that touch the assembly flags, and holding it for a whole run would make
-    // every setup and reset wait on the run it is part of.
+    // RunAsync owns setup through cleanup. Only the workers within a run share the class fixtures.
     private int _runInProgress;
     // A run owns the engine until cleanup completes. All attempts use the same snapshot.
     private int _outputLimit;
-    private bool _assemblySetupEntered;
     private string? _assemblySkipReason;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
@@ -101,12 +97,8 @@ internal sealed class TestExecutionEngine
     /// Thrown when another run is already in progress on this engine instance.
     /// </exception>
     /// <remarks>
-    /// One engine supports many sequential runs, but not overlapping ones: assembly setup state is
-    /// shared across the instance, so a run starting while another is still executing would see setup
-    /// already done and then tear the assembly down a second time. Callers must await a run before
-    /// starting the next on the same engine; this is enforced, not merely documented, and an
-    /// overlapping call fails fast instead of corrupting the assembly scope of both runs. Parallelism
-    /// within a single run is unaffected.
+    /// The engine owns class and assembly state through cleanup. Await the previous run on this
+    /// instance before starting another, or use a separate engine. Tests within a run can overlap.
     /// </remarks>
     public async Task RunAsync(
         IEnumerable<TestCaseDescriptor> testCases,
@@ -150,13 +142,16 @@ internal sealed class TestExecutionEngine
         // before that -- which is why the ordering is documented as differing between the two modes
         // rather than claimed to match. Being outside the try is safe precisely because nothing has
         // been set up yet: there is no cleanup for an escaping exception to skip.
-        var expansion = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
-        testCasesList = expansion.Cases;
+        HashSet<TestCaseId>? unsuccessfulMethods = null;
+        if (testCasesList.Exists(RequiresDeferredExpansion))
+        {
+            (testCasesList, unsuccessfulMethods) = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
+        }
 
         // Note: Assembly lifecycle methods should be set via SetGlobalAssemblyLifecycle before calling RunAsync.
         // This ensures global lifecycle methods from all test classes are properly collected.
 
-        var plan = ParallelScheduler.Plan(testCasesList, expansion.UnsuccessfulMethods, cancellationToken);
+        var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
         var trackingSink = plan.Tracker is null ? sink : new OutcomeTrackingSink(sink, plan.Tracker);
 
         // Capture the run-body exception rather than letting it propagate directly, so cleanup failures
@@ -165,11 +160,23 @@ internal sealed class TestExecutionEngine
         ExceptionDispatchInfo? bodyFailure = null;
         ExceptionDispatchInfo? cleanupCritical = null;
         OperationCanceledException? cleanupCancellation = null;
-        var cleanupFailures = new List<Exception>();
+        List<Exception>? cleanupFailures = null;
+        var assemblyEntered = false;
 
         try
         {
-            var setupFailure = await ExecuteAssemblySetupAsync(testCasesList, cancellationToken).ConfigureAwait(false);
+            Exception? setupFailure = null;
+            if (testCasesList.Count != 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // An after-only scope still needs teardown, as does a setup that fails partway.
+                assemblyEntered = true;
+                if (_assemblyBeforeMethods.Count != 0)
+                {
+                    setupFailure = await ExecuteAssemblySetupAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             if (setupFailure is not null)
             {
                 // Only expanded cases remain here. Failed or empty deferred sources already
@@ -217,9 +224,10 @@ internal sealed class TestExecutionEngine
             // not skip the next, nor mask a critical run-body exception (resolved after the finally).
             try
             {
-                var (classCancellation, classFailures) = await CleanupClassInstancesAsync(trackingSink, cancellationToken).ConfigureAwait(false);
-                cleanupCancellation = classCancellation;
-                cleanupFailures.AddRange(classFailures);
+                if (!_classContexts.IsEmpty)
+                {
+                    (cleanupCancellation, cleanupFailures) = await CleanupClassInstancesAsync(trackingSink, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
@@ -228,9 +236,12 @@ internal sealed class TestExecutionEngine
 
             try
             {
-                var (assemblyCancellation, assemblyFailures) = await ExecuteAssemblyTeardownAsync(testCasesList, trackingSink, cancellationToken).ConfigureAwait(false);
-                cleanupCancellation ??= assemblyCancellation;
-                cleanupFailures.AddRange(assemblyFailures);
+                if (assemblyEntered && _assemblyAfterMethods.Count != 0)
+                {
+                    var (assemblyCancellation, assemblyFailures) = await ExecuteAssemblyTeardownAsync(testCasesList, trackingSink, cancellationToken).ConfigureAwait(false);
+                    cleanupCancellation ??= assemblyCancellation;
+                    (cleanupFailures ??= []).AddRange(assemblyFailures);
+                }
             }
             catch (Exception ex)
             {
@@ -238,9 +249,7 @@ internal sealed class TestExecutionEngine
             }
 
             _classContexts.Clear();
-
-            // Reset even after a teardown failure so a reused engine starts outside assembly scope.
-            await ResetAssemblyScopeStateAsync().ConfigureAwait(false);
+            _assemblySkipReason = null;
         }
 
         // A critical run-body exception (OOM, stack overflow, ...) must propagate alone and unmasked.
@@ -262,7 +271,10 @@ internal sealed class TestExecutionEngine
             cleanupCancellation = new OperationCanceledException(cancellationToken);
         }
 
-        ThrowCombinedFailure(bodyFailure?.SourceException, cleanupCancellation, cleanupFailures, cancellationToken);
+        if (bodyFailure is not null || cleanupCancellation is not null || cleanupFailures is { Count: > 0 })
+        {
+            ThrowCombinedFailure(bodyFailure?.SourceException, cleanupCancellation, cleanupFailures ?? [], cancellationToken);
+        }
     }
 
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
@@ -298,11 +310,6 @@ internal sealed class TestExecutionEngine
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
-        if (!testCases.Any(RequiresDeferredExpansion))
-        {
-            return (testCases, null);
-        }
-
         var expanded = new List<TestCaseDescriptor>(testCases.Count);
         HashSet<TestCaseId>? unsuccessfulMethods = null;
 
@@ -523,69 +530,31 @@ internal sealed class TestExecutionEngine
     /// <summary>
     /// Executes assembly-level setup methods.
     /// </summary>
-    private async Task<Exception?> ExecuteAssemblySetupAsync(List<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
+    private async Task<Exception?> ExecuteAssemblySetupAsync(CancellationToken cancellationToken)
     {
-        if (testCases.Count == 0)
-        {
-            return null;
-        }
-
-        // Use semaphore to ensure assembly setup runs only once even in parallel execution
-        await _assemblySetupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _assemblySetupEntered = true;
-
-            try
+            // Assembly lifecycle methods are always static (enforced by generator),
+            // so the instance parameter is unused. We pass null for efficiency.
+            foreach (var beforeMethod in _assemblyBeforeMethods)
             {
-                // Assembly lifecycle methods are always static (enforced by generator),
-                // so the instance parameter is unused. We pass null for efficiency.
-                foreach (var beforeMethod in _assemblyBeforeMethods)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await ExceptionHelper.ObserveAsync(beforeMethod(null!, cancellationToken)).ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                await ExceptionHelper.ObserveAsync(beforeMethod(null!, cancellationToken)).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
-            {
-                _assemblySkipReason = ex.Message;
-            }
-            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex) &&
-                !(ex is OperationCanceledException canceled && IsRunCancellation(canceled, cancellationToken)))
-            {
-                return RunCancellationClassifier.ToFailure(ex,
-                    "Assembly setup threw OperationCanceledException that does not represent run cancellation.");
-            }
+        }
+        catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            _assemblySkipReason = ex.Message;
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex) &&
+            !(ex is OperationCanceledException canceled && IsRunCancellation(canceled, cancellationToken)))
+        {
+            return RunCancellationClassifier.ToFailure(ex,
+                "Assembly setup threw OperationCanceledException that does not represent run cancellation.");
+        }
 
-            return null;
-        }
-        finally
-        {
-            _assemblySetupLock.Release();
-        }
-    }
-
-    /// <summary>
-    /// Clears the assembly-scope state that belongs to a single run, so the next run on a reused engine
-    /// starts from the same state a fresh engine would have.
-    /// </summary>
-    /// <remarks>
-    /// Taken under the setup lock because that is where the flag is written; the run's own token is not
-    /// used, since a cancelled run must still hand a clean engine to the next one.
-    /// </remarks>
-    private async Task ResetAssemblyScopeStateAsync()
-    {
-        await _assemblySetupLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-        try
-        {
-            _assemblySetupEntered = false;
-            _assemblySkipReason = null;
-        }
-        finally
-        {
-            _assemblySetupLock.Release();
-        }
+        return null;
     }
 
     /// <summary>
@@ -598,11 +567,6 @@ internal sealed class TestExecutionEngine
     private async Task<(OperationCanceledException? Cancellation, List<Exception> Failures)> ExecuteAssemblyTeardownAsync(
         List<TestCaseDescriptor> testCases, ITestExecutionSink sink, CancellationToken cancellationToken)
     {
-        if (!_assemblySetupEntered || _assemblyAfterMethods.Count == 0 || testCases.Count == 0)
-        {
-            return (null, new List<Exception>());
-        }
-
         OperationCanceledException? cancellation = null;
         var failures = new List<Exception>();
 
@@ -745,8 +709,10 @@ internal sealed class TestExecutionEngine
             return SkipCheckResult.Skip;
         }
 
-        // Execute class-level setup if not already done
-        await EnsureClassSetupAsync(testCase, cancellationToken).ConfigureAwait(false);
+        if (testCase.Lifecycle.BeforeClassMethods.Count != 0 || testCase.Lifecycle.AfterClassMethods.Count != 0)
+        {
+            await EnsureClassSetupAsync(testCase, cancellationToken).ConfigureAwait(false);
+        }
         cancellationToken.ThrowIfCancellationRequested();
 
         if (_classContexts.TryGetValue(testCase.TestClass, out var classContext))
@@ -1716,12 +1682,6 @@ internal sealed class TestExecutionEngine
     /// </summary>
     private async Task EnsureClassSetupAsync(TestCaseDescriptor testCase, CancellationToken cancellationToken)
     {
-        if (testCase.Lifecycle.BeforeClassMethods.Count == 0 &&
-            testCase.Lifecycle.AfterClassMethods.Count == 0)
-        {
-            return;
-        }
-
         var testClass = testCase.TestClass;
 
         var context = _classContexts.GetOrAdd(testClass, static (_, test) => new ClassExecutionContext
@@ -1896,12 +1856,6 @@ internal sealed class TestExecutionEngine
 
             critical?.Throw();
         }
-
-        // _assemblySetupLock is deliberately NOT disposed here. Its lifetime is the engine's, not a
-        // single run's: NextUnitFramework holds one engine in a readonly field and reuses it for every
-        // request the platform issues, so disposing the lock at the end of a run would make the next
-        // run throw ObjectDisposedException on the assembly-setup gate. Per-class SetupLock instances
-        // above are different - they belong to the class contexts this cleanup discards.
 
         // Report only after all cleanup is complete; guard each report so a sink failure does not
         // prevent the remaining failures from being surfaced. A sink failure is collected (not merely

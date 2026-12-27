@@ -23,6 +23,30 @@ Round-robin mode is the source of the table in `docs/PERFORMANCE.md`. It:
 
 The round count must be a positive multiple of seven. The default is 21.
 
+### Short NextUnit runs
+
+From the checkout root, run the following command with a round count from 1 to 100.
+
+```sh
+dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --startup 5
+```
+
+The speed comparison workflow records medians and individual samples in a separate job.
+A missing or invalid measurement fails that job without blocking the comparison or its history.
+Each command starts a new process. One warm-up per command is excluded.
+
+- A one-test project measures startup with minimal user code.
+- The shared 127-test suite measures host help, discovery with JSON output, one selected test
+  and the full run. These are independent end-to-end timings. They include common startup
+  work and different output costs, so adding or subtracting them does not isolate a phase.
+- A 128th test checks a revision that changes on every edit. The build uses `--no-restore`.
+  The rerun selects the edited UID and fails on a stale binary. The combined value is the
+  sum of the two process times in each round, excluding the file write.
+
+Only a disposable copy under `artifacts` is edited. Missing UIDs, failed tests, unexpected
+counts or a timeout invalidate the run. These measurements do not enter the cross-framework
+regression baseline. Use `TestExecutionBenchmarks` for in-process execution and allocations.
+
 ### Reading the comparison
 
 The GitHub Actions summary and eligible pull-request comments show the regression verdict first.
