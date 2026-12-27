@@ -13,6 +13,8 @@ normally publishes at session close and reports write errors as session failures
 Listing tests does not create a report. Use a different path per session, including
 host retries that start another session. The runner serializes to a temporary file and
 uses a new sibling `.lock` file during publication to exclude other NextUnit writers.
+Leave room for this suffix. The file name including its extension is limited to 250 UTF-8
+bytes (250 UTF-16 code units on Windows). The file system can impose tighter limits.
 
 Choose a private local directory. On Windows the files inherit directory permissions.
 Keep other writers out of that directory. After a process crash, use a fresh path in

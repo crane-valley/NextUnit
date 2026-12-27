@@ -421,6 +421,21 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public void ReportName_ReservesRoomForThePublicationClaim()
+    {
+        var name = new string('a', 246) + ".json";
+        var option = NextUnitCommandLineOptionsProvider.JsonOption;
+        var error = Assert.Throws<ArgumentException>(() =>
+            ReportFile.GetPath(new ReportOptions(name), option, ".json"));
+        Assert.Contains(".lock", error.Message);
+        if (!OperatingSystem.IsWindows())
+        {
+            var wide = new string('\u3042', 82) + ".json";
+            Assert.Throws<ArgumentException>(() => ReportFile.GetPath(new ReportOptions(wide), option, ".json"));
+        }
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task InterruptedSession_PublishesIncompleteResultsAsync(bool close)

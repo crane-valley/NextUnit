@@ -21,7 +21,14 @@ internal static class ReportFile
         try
         {
             var fullPath = Path.GetFullPath(path);
-            if (Path.GetFileName(fullPath).IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+            var fileName = Path.GetFileName(fullPath);
+            var length = OperatingSystem.IsWindows() ? fileName.Length : System.Text.Encoding.UTF8.GetByteCount(fileName);
+            if (length + ".lock".Length > 255)
+            {
+                throw new ArgumentException($"--{name} requires a shorter file name to leave room for .lock.");
+            }
+
+            if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
                 && Directory.Exists(Path.GetDirectoryName(fullPath)) && !Path.Exists(fullPath)
                 && new FileInfo(fullPath).LinkTarget is null
                 && !Path.Exists(fullPath + ".lock"))
