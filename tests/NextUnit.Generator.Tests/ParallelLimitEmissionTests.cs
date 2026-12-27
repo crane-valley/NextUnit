@@ -127,8 +127,9 @@ public class ParallelLimitEmissionTests
             }
             """);
 
+        Assert.Contains("TestProject.PlainTests.Unbounded", registry);
         Assert.Contains("ParallelLimit = 2", registry);
-        Assert.Contains("ParallelLimit = null", registry);
+        Assert.Equal(1, registry.Split(["ParallelLimit = "], StringSplitOptions.None).Length - 1);
     }
 
     /// <summary>
@@ -159,7 +160,8 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = null", registry);
+        Assert.Contains("TestProject.ThrottledTests.Unbounded", registry);
+        Xunit.Assert.DoesNotContain("ParallelLimit = ", registry);
     }
 
     /// <summary>

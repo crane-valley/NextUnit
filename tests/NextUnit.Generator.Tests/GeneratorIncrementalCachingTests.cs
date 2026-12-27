@@ -53,7 +53,7 @@ public class GeneratorIncrementalCachingTests
         const string originalId = "TestProject.CachingTests.SimpleTest";
         const string updatedId = "TestProject.CachingTests.RenamedTest";
         Assert.Contains(originalId, Registry(driver));
-        Assert.Contains("TimeoutMs = null", Registry(driver));
+        Xunit.Assert.DoesNotContain("TimeoutMs = ", Registry(driver));
 
         var timed = OriginalSource.Replace("[Test]", "[Test, Timeout(1234)]", StringComparison.Ordinal);
         var updated = Regenerate(timed);
@@ -64,6 +64,10 @@ public class GeneratorIncrementalCachingTests
         Xunit.Assert.DoesNotContain(originalId, renamed);
         Assert.Contains(updatedId, renamed);
         Assert.Contains("TimeoutMs = 1234", renamed);
+
+        var reset = Regenerate(OriginalSource);
+        Assert.Contains(originalId, reset);
+        Xunit.Assert.DoesNotContain("TimeoutMs = ", reset);
 
         string Regenerate(string source)
         {

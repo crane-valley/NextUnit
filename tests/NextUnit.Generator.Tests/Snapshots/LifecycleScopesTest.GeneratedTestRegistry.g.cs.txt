@@ -12,8 +12,6 @@ internal static class GeneratedTestRegistry
 {
     private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];
     private static readonly string[] EmptyStrings = [];
-    private static readonly global::NextUnit.Internal.TestCaseId[] EmptyTestCaseIds = [];
-    private static readonly global::NextUnit.Internal.DependencyInfo[] EmptyDependencyInfos = [];
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
@@ -51,36 +49,6 @@ internal static class GeneratedTestRegistry
                     BeforeSessionMethods = EmptyLifecycleMethods,
                     AfterSessionMethods = EmptyLifecycleMethods
                 },
-                Parallel = new global::NextUnit.Internal.ParallelInfo
-                {
-                    NotInParallel = false,
-                    ConstraintKeys = EmptyStrings,
-                    ParallelGroup = null,
-                    ParallelLimit = null
-                },
-                Dependencies = EmptyTestCaseIds,
-                DependencyInfos = EmptyDependencyInfos,
-                IsSkipped = false,
-                SkipReason = null,
-                IsExplicit = false,
-                ExplicitReason = null,
-                Arguments = null,
-                Categories = EmptyStrings,
-                Tags = EmptyStrings,
-                RequiresTestOutput = false,
-                RequiresTestContext = false,
-                TimeoutMs = null,
-                RepeatIndex = null,
-                Retry = new global::NextUnit.Internal.RetryInfo
-                {
-                    Count = null,
-                    DelayMs = 0,
-                    IsFlaky = false,
-                    FlakyReason = null
-                },
-                CustomDisplayNameTemplate = null,
-                DisplayNameFormatterType = null,
-                Priority = 0
             },
         };
 

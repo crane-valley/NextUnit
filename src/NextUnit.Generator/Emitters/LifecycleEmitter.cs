@@ -5,13 +5,12 @@ using NextUnit.Generator.Models;
 namespace NextUnit.Generator.Emitters;
 
 /// <summary>
-/// Emits the <c>LifecycleInfo</c> initializer attached to every descriptor.
+/// Emits a nonempty <c>LifecycleInfo</c> initializer.
 /// </summary>
 internal static class LifecycleEmitter
 {
     /// <summary>
-    /// Emits a lifecycle info initializer, continuing the line the caller has open and leaving the
-    /// closing brace unterminated so the caller can append its own separator.
+    /// Writes the property assignment only when the class or its ancestors declare hooks.
     /// </summary>
     /// <remarks>
     /// Only the Test and Class scopes are emitted per descriptor. Assembly and Session scoped
@@ -22,7 +21,14 @@ internal static class LifecycleEmitter
     /// </remarks>
     public static void EmitLifecycleInfo(CodeWriter writer, TestMethodDescriptor test, TestLifecycleMethods lifecycleMethods)
     {
-        writer.WriteLine("new global::NextUnit.Internal.LifecycleInfo");
+        // Both traversal orders are built from the same levels. The descriptor default
+        // already has empty hook arrays and no class instance factory.
+        if (lifecycleMethods.BaseToDerived.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteLine("Lifecycle = new global::NextUnit.Internal.LifecycleInfo");
         writer.WriteLine("{");
         writer.Indent();
 
@@ -51,7 +57,7 @@ internal static class LifecycleEmitter
         writer.WriteLine("AfterSessionMethods = EmptyLifecycleMethods");
 
         writer.Unindent();
-        writer.Write("}");
+        writer.WriteLine("},");
     }
 
     /// <summary>
