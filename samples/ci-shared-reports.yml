@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           reports=$(mktemp -d "$RUNNER_TEMP/nextunit.XXXXXXXX")
           printf 'directory=%s\n' "$reports" >> "$GITHUB_OUTPUT"
-          dotnet run --project "$PROJECT" -c Release --no-build -- \
+          dotnet run --project "$PROJECT" -c Release --no-build --no-launch-profile -- \
             --minimum-expected-tests 1 \
             --nextunit-json "$reports/run.json" \
             --nextunit-html "$reports/run.html" > /dev/null 2>&1

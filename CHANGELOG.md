@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opt into [shared diagnostics](docs/GETTING_STARTED.md#shared-diagnostics) to withhold private
   details from NextUnit reports while keeping outcomes and public UIDs.
   JSON and HTML now record the sharing mode. The [CI example](docs/CI_CD_INTEGRATION.md#share-only-json-and-html)
-  checks both files before uploading them.
+  checks the mode and matching report pair IDs before uploading either file.
 - Use `--nextunit-html` for a self-contained [browser report](docs/TEST_REPORTS.md). Standalone
   projects can opt in to a local MTP runner configuration with `dotnet new nextunit --use-mtp`.
   The CLI template records the active SDK version and allows newer feature bands within the same major and minor.

@@ -61,8 +61,10 @@ before distributing any output.
 
 The [GitHub Actions example](CI_CD_INTEGRATION.md#share-only-json-and-html) checks for
 `"sharedDiagnostics": true` in JSON and a `nextunit-shared-diagnostics` HTML meta tag with
-`content="true"`. These indicate the writer's mode. They do not authenticate the files or
-inspect the contents of public identifiers. Treat missing or false markers as private.
+`content="true"`. Treat missing or false markers as private. When you request **both** formats
+in shared mode, NextUnit also writes a random `reportPairId` in JSON and the same value in the
+`nextunit-report-pair` HTML meta tag. The check uses it to reject files from different runs.
+These markers do not authenticate the files or inspect the contents of public identifiers.
 
 Inspect a local copy in a private environment before handing off the files.
 

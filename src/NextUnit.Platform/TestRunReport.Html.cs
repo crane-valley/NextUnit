@@ -37,12 +37,14 @@ internal sealed partial class TestRunReport
             verdict += " (run interrupted)";
         }
 
+        var pairMarker = _reportPairId is null ? "" : $"<meta name=\"nextunit-report-pair\" content=\"{_reportPairId}\">";
         output.WriteLine($$"""
             <!doctype html>
             <html lang="en">
             <head>
               <meta charset="utf-8">
               <meta name="nextunit-shared-diagnostics" content="{{(DiagnosticPolicy.Shared ? "true" : "false")}}">
+              {{pairMarker}}
               <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <title>{{verdict}} · NextUnit</title>

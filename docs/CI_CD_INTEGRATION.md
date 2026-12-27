@@ -70,11 +70,15 @@ with its [upload check](../samples/check-shared-reports.py). To try it on truste
 the YAML into `.github/workflows/`, keep the Python file in `samples/` and set `PROJECT` to one NextUnit
 MTP test project. The sample targets .NET 10 and uses Python 3 on the Ubuntu runner.
 
-The test step sets `NEXTUNIT_SHARED_DIAGNOSTICS=1`, creates a new directory under `RUNNER_TEMP` and
-discards the test command's stdout and stderr. A test failure still fails the job. The next step checks
-both reports, even on failure. Only `run.json` and `run.html` are uploaded, with three days of retention.
-Missing, interrupted, empty and detailed reports block upload. Build logs are still visible to job readers.
-Reproduce failures privately when you need detailed diagnostics.
+The test step sets `NEXTUNIT_SHARED_DIAGNOSTICS=1` and ignores local launch profiles that might override it.
+It discards the test command's stdout and stderr. A test failure still fails the job. Build logs remain
+visible to job readers. Reproduce failures privately when you need detailed diagnostics.
+
+Always create a new, empty directory for each test run, as the example does under `RUNNER_TEMP`.
+The next step checks both reports, even on failure. It rejects missing, incomplete, empty, mismatched
+or detailed reports. Only `run.json` and `run.html` are uploaded, with three days of retention.
+The check accepts only known JSON fields and the expected HTML header. Review format changes before
+updating the script to accept a new writer.
 
 Use this only for reviewed code. A test can write its own files or forge the markers. Anyone with
 access to the artifact can see public names and keys. Review them before enabling uploads and
