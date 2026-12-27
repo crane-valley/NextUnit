@@ -9,9 +9,15 @@ dotnet run --no-build -- --nextunit-json failures.json
 
 Choose a **new** file in an existing, trusted directory for each test application and run.
 The path is relative to the test process's working directory unless absolute. The runner
-publishes the report at session close, never overwrites an existing file and reports write
-errors as session failures. Listing tests does not create a report. There may be no file
-if discovery or startup failed, execution never began or the process was killed.
+normally publishes at session close with a non-overwriting file move and reports
+write errors as session failures. Listing tests does not create a report. Use a different path
+per session, including host retries that start another session. Do not share the destination
+between processes. On Windows choose a directory with appropriate inherited permissions.
+
+On cancellation the runner tries to save an incomplete snapshot before returning control
+to the host. Cancellation takes precedence over write errors. The first cancelled request
+can end reporting before concurrent work or teardown finishes. No file is guaranteed
+if discovery or startup failed, execution never began or the host stopped the process.
 
 ## Read a failure
 
@@ -43,13 +49,15 @@ The following is an example of schema 1.
 ```
 
 - Validate `schema` and ignore unknown fields. `completed` is false for interrupted run requests
-  and session teardown failures. A completed run can have failing tests or no tests.
-  `sessionFailed` reports a teardown error. It is independent of test outcomes.
-- The summary counts final results from all run requests, including synthetic errors.
+  and session teardown failures. A completed request may still have few, failing or no tests.
+  `sessionFailed` reports a teardown error. It is null if the teardown outcome was unknown.
+- The summary counts final results up to publication, including synthetic errors.
   `failed` counts assertion failures and `errors` counts other errors. A retry is part of a single result.
   The first 1,000 failures and errors are retained in reporting order. Check `omittedFailures`
   before assuming the list is exhaustive. Parallel runs can change the order.
-- `message` is limited to 4,096 UTF-16 code units, with `truncated` indicating any cut here.
+- `exceptionType` names the exception reported to MTP, including a safe replacement when
+  an exception cannot be formatted. `message` is limited to 4,096 UTF-16 code units,
+  with `truncated` indicating any cut here.
   `durationMs` is present for timed results. When available, `location` gives the project-relative
   file and zero-based line of the test declaration, which may differ from the failing statement.
 - Messages can contain user data. The report omits separate output, stack trace and artifact

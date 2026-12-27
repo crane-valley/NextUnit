@@ -21,7 +21,7 @@ public sealed class TestRunReportTests
             };
             var longMessage = new string('a', 4095) + "\U0001F681";
             var error = new ErrorTestNodeStateProperty(new FormatException(longMessage));
-            await report.ObserveAsync(Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            await report.ObserveAsync(() => Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
             {
                 for (var i = 0; i < 251; i++)
                 {
@@ -63,9 +63,9 @@ public sealed class TestRunReportTests
             if (!sessionFailure)
             {
                 await Assert.ThrowsAsync<FormatException>(() =>
-                    report.ObserveAsync(Task.FromException(new FormatException()), CancellationToken.None));
+                    report.ObserveAsync(() => Task.FromException(new FormatException()), CancellationToken.None));
             }
-            await report.ObserveAsync(Task.CompletedTask, CancellationToken.None);
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
             var test = new TestCaseDescriptor { Id = new TestCaseId("Synthetic") };
             report.Record(test, new ErrorTestNodeStateProperty(new InvalidOperationException()), default, "failure");
             report.Complete(sessionFailure);
@@ -77,6 +77,93 @@ public sealed class TestRunReportTests
             Assert.False(error.GetProperty("replayable").GetBoolean());
             Assert.Equal("unavailable", error.GetProperty("selection").GetString());
             Assert.Equal(JsonValueKind.Null, error.GetProperty("uid").ValueKind);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task CancelledRequest_ReportsEvenWhenHostDoesNotCloseSessionAsync()
+    {
+        var path = NewPath();
+        var token = new CancellationToken(canceled: true);
+        try
+        {
+            var report = new TestRunReport(path);
+            var error = await Assert.ThrowsAsync<TaskCanceledException>(() =>
+                report.ObserveAsync(() => Task.FromCanceled(token), token));
+            Assert.Equal(token, error.CancellationToken);
+            using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(json.RootElement.GetProperty("completed").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("sessionFailed").ValueKind);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task EarlyClose_PublishesOnlyFinishedResultsWithoutAliasingMalformedUidsAsync()
+    {
+        var path = NewPath();
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var report = new TestRunReport(path);
+            var test = new TestCaseDescriptor
+            {
+                Id = new TestCaseId("Case\ud800"),
+                TestMethod = static (_, _) => Task.CompletedTask
+            };
+            var error = new ErrorTestNodeStateProperty(new FormatException());
+            var run = report.ObserveAsync(() =>
+            {
+                report.Record(test, error, default, "\udc00 message");
+                report.Complete(sessionFailed: false);
+                return pending.Task;
+            }, CancellationToken.None);
+            report.Record(test, error, default, "late");
+            pending.SetResult();
+            await run;
+
+            using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(json.RootElement.GetProperty("completed").GetBoolean());
+            var failures = json.RootElement.GetProperty("failures");
+            Assert.Equal(1, failures.GetArrayLength());
+            Assert.Equal(JsonValueKind.Null, failures[0].GetProperty("uid").ValueKind);
+            Assert.Equal("\ufffd message", failures[0].GetProperty("message").GetString());
+        }
+        finally
+        {
+            pending.TrySetResult();
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task ConcurrentPublication_OneWriterWinsAsync()
+    {
+        var path = NewPath();
+        try
+        {
+            var outcomes = await Task.WhenAll(Enumerable.Range(1, 8).Select(value => Task.Run(() =>
+            {
+                try
+                {
+                    ReportFile.Write(path, stream => stream.WriteByte((byte)value));
+                    return value;
+                }
+                catch (IOException)
+                {
+                    return 0;
+                }
+            })));
+
+            var winner = Assert.Single(outcomes.Where(value => value != 0));
+            Assert.Equal((byte)winner, Assert.Single(File.ReadAllBytes(path)));
         }
         finally
         {
@@ -103,8 +190,7 @@ public sealed class TestRunReportTests
         }
         finally
         {
-            File.Delete(path);
-            directory.Delete();
+            directory.Delete(recursive: true);
         }
     }
 

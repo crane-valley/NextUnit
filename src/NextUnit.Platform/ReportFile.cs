@@ -1,4 +1,5 @@
 using Microsoft.Testing.Platform.CommandLine;
+using NextUnit.Internal;
 
 namespace NextUnit.Platform;
 
@@ -17,20 +18,28 @@ internal static class ReportFile
             throw new ArgumentException($"--{name} requires one new {extension} file path.");
         }
 
-        var fullPath = Path.GetFullPath(path);
-        if (Path.GetFileName(fullPath).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || !Directory.Exists(Path.GetDirectoryName(fullPath)) || File.Exists(fullPath) || Directory.Exists(fullPath))
+        try
         {
-            throw new ArgumentException($"--{name} requires a new file in an existing directory.");
+            var fullPath = Path.GetFullPath(path);
+            if (Path.GetFileName(fullPath).IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+                && Directory.Exists(Path.GetDirectoryName(fullPath)) && !Path.Exists(fullPath)
+                && new FileInfo(fullPath).LinkTarget is null)
+            {
+                return fullPath;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new ArgumentException($"--{name} could not validate the report path.", ex);
         }
 
-        return fullPath;
+        throw new ArgumentException($"--{name} requires a new file in an existing directory.");
     }
 
     public static void Write(string destination, Action<Stream> write)
     {
-        // Keep partial reports private. Publishing in the same directory also protects against
-        // another process creating the requested name after option validation.
+        // Write beside the destination so a failed serializer never exposes a partial report
+        // at the requested name. On Windows, use the permissions of the trusted parent directory.
         var temporary = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
@@ -46,11 +55,19 @@ internal static class ReportFile
                 write(file);
             }
 
-            File.Move(temporary, destination);
+            File.Move(temporary, destination, overwrite: false);
         }
         catch
         {
-            File.Delete(temporary);
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Diagnostics.SafeWriteError("Could not remove the incomplete report", ex);
+            }
+
             throw;
         }
     }

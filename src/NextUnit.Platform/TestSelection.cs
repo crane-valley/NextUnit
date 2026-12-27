@@ -16,7 +16,7 @@ internal static class TestSelection
     public static SelectionKind Kind(TestCaseDescriptor test)
     {
         var uid = test.DeferredGroupUid ?? test.Id.Value;
-        if (string.IsNullOrWhiteSpace(uid) || uid.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+        if (!IsUsableUid(uid))
         {
             return SelectionKind.Unavailable;
         }
@@ -39,6 +39,35 @@ internal static class TestSelection
         return test.Arguments is null && test.TestMethodWithArguments is null
             ? SelectionKind.Test
             : SelectionKind.Position;
+    }
+
+    private static bool IsUsableUid(string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < uid.Length; i++)
+        {
+            if (char.IsControl(uid[i]) || uid[i] is '\u2028' or '\u2029')
+            {
+                return false;
+            }
+
+            // JSON replaces unpaired surrogates. That must never produce a different selector.
+            if (char.IsSurrogate(uid[i]))
+            {
+                if (!char.IsSurrogatePair(uid, i))
+                {
+                    return false;
+                }
+
+                i++;
+            }
+        }
+
+        return true;
     }
 
     public static TestCaseDescriptor RequireReplay(IReadOnlyList<TestCaseDescriptor> cases, string uid)

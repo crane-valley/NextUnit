@@ -8,30 +8,59 @@ internal sealed class TestRunReport(string jsonPath)
 {
     private const int MaxFailures = 1000;
     private readonly Lock _gate = new();
+    private readonly Lock _publication = new();
     private readonly List<Failure> _failures = [];
     private bool _closed;
     private bool _started;
     private bool _interrupted;
+    private int _active;
     private int _passed;
     private int _skipped;
     private int _failed;
     private int _errors;
 
-    public async Task ObserveAsync(Task run, CancellationToken token)
+    public async Task ObserveAsync(Func<Task> run, CancellationToken token)
     {
+        lock (_gate)
+        {
+            _started = true;
+            _active++;
+        }
+
         var completed = false;
         try
         {
-            await run.ConfigureAwait(false);
+            await run().ConfigureAwait(false);
             completed = !token.IsCancellationRequested;
         }
         finally
         {
             lock (_gate)
             {
-                _started = true;
-                _interrupted |= !completed;
+                _active--;
+                if (!_closed)
+                {
+                    _interrupted |= !completed;
+                }
             }
+
+            // An MTP timeout can exit without closing or disposing the framework.
+            if (token.IsCancellationRequested)
+            {
+                SavePartialReport();
+            }
+        }
+    }
+
+    public void SavePartialReport()
+    {
+        try
+        {
+            Complete(sessionFailed: null);
+        }
+        catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+        {
+            Diagnostics.SafeWriteError("Could not save the interrupted test report", ex);
         }
     }
 
@@ -39,7 +68,11 @@ internal sealed class TestRunReport(string jsonPath)
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_closed, this);
+            if (_closed)
+            {
+                return;
+            }
+
             switch (state)
             {
                 case FailedTestNodeStateProperty failed:
@@ -68,28 +101,40 @@ internal sealed class TestRunReport(string jsonPath)
         }
     }
 
-    public void Complete(bool sessionFailed)
+    public void Complete(bool? sessionFailed)
     {
-        lock (_gate)
+        lock (_publication)
         {
-            if (_closed || !_started)
+            lock (_gate)
             {
-                return;
+                if (_closed || !_started)
+                {
+                    return;
+                }
+
+                _closed = true;
+                _interrupted |= _active != 0;
             }
 
-            _closed = true;
+            ReportFile.Write(jsonPath, stream => WriteJson(stream, sessionFailed));
         }
-
-        ReportFile.Write(jsonPath, stream => WriteJson(stream, sessionFailed));
     }
 
-    private void WriteJson(Stream stream, bool sessionFailed)
+    private void WriteJson(Stream stream, bool? sessionFailed)
     {
         using var writer = new Utf8JsonWriter(stream);
         writer.WriteStartObject();
         writer.WriteNumber("schema", 1);
-        writer.WriteBoolean("completed", !_interrupted && !sessionFailed);
-        writer.WriteBoolean("sessionFailed", sessionFailed);
+        writer.WriteBoolean("completed", !_interrupted && sessionFailed == false);
+        if (sessionFailed is { } failed)
+        {
+            writer.WriteBoolean("sessionFailed", failed);
+        }
+        else
+        {
+            writer.WriteNull("sessionFailed");
+        }
+
         writer.WriteStartObject("summary");
         writer.WriteNumber("total", _passed + _skipped + _failed + _errors);
         writer.WriteNumber("passed", _passed);

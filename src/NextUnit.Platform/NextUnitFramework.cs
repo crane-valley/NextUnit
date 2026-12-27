@@ -211,7 +211,17 @@ internal sealed class NextUnitFramework :
     internal async Task<CloseTestSessionResult> CloseTestSessionAsync(CancellationToken cancellationToken)
     {
         // Execute session teardown methods
-        var error = await _sessionHooks.RunTeardownAsync(cancellationToken).ConfigureAwait(false);
+        string? error;
+        try
+        {
+            error = await _sessionHooks.RunTeardownAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_report is not null)
+        {
+            _report?.SavePartialReport();
+            throw;
+        }
+
         try
         {
             _report?.Complete(sessionFailed: error is not null);
@@ -495,6 +505,9 @@ internal sealed class NextUnitFramework :
         {
             Diagnostics.SafeWriteError("Failed to dispose shared data sources", ex);
         }
+
+        // An interrupted host can dispose the framework without closing the session.
+        _report?.SavePartialReport();
     }
 
     private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(
@@ -682,9 +695,18 @@ internal sealed class NextUnitFramework :
         CancellationToken cancellationToken,
         ITestExecutionFilter filter)
     {
-        var run = ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter);
-        return _report?.ObserveAsync(run, cancellationToken) ?? run;
+        return _report is null
+            ? ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter)
+            : RunWithReportAsync(_report, sessionUid, messageBus, cancellationToken, filter);
     }
+
+    private Task RunWithReportAsync(
+        TestRunReport report,
+        SessionUid sessionUid,
+        IMessageBus messageBus,
+        CancellationToken cancellationToken,
+        ITestExecutionFilter filter) =>
+        report.ObserveAsync(() => ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter), cancellationToken);
 
     private async Task ExecuteTestsAsync(
         SessionUid sessionUid,
@@ -813,7 +835,6 @@ internal sealed class NextUnitFramework :
             TestResultDetails details,
             string? message = null)
         {
-            _report?.Record(test, state, details, message);
             var properties = new List<IProperty> { state };
             if (details.WasExecuted)
             {
@@ -840,6 +861,7 @@ internal sealed class NextUnitFramework :
                 new TestNodeUpdateMessage(
                     _sessionUid,
                     testNode)).ConfigureAwait(false);
+            _report?.Record(test, state, details, message);
         }
 
         private static void AddArtifactProperties(List<IProperty> properties, IReadOnlyList<Artifact>? artifacts)

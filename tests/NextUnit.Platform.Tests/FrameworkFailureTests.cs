@@ -420,6 +420,54 @@ public sealed class FrameworkFailureTests
         Assert.False(compiled[13].IsMatch("B"));
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task InterruptedSession_PublishesIncompleteResultsAsync(bool close)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            var test = Case("Failure", () => throw new FormatException("bad input"));
+            using var scope = new RegistryScope(new Registry { TestCases = [test] });
+            using var framework = new NextUnitFramework(new NextUnitFrameworkCapabilities(), new ReportOptions(path));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            await framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, new NopFilter());
+            if (close)
+            {
+                var cancelled = new CancellationToken(canceled: true);
+                var exception = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                    framework.CloseTestSessionAsync(cancelled));
+                Assert.Equal(cancelled, exception.CancellationToken);
+            }
+            else
+            {
+                framework.Dispose();
+            }
+
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
+            Assert.Equal("bad input", report.RootElement.GetProperty("failures")[0].GetProperty("message").GetString());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class ReportOptions(string path) : IServiceProvider, ICommandLineOptions
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(ICommandLineOptions) ? this : null;
+
+        public bool IsOptionSet(string optionName) => optionName == NextUnitCommandLineOptionsProvider.JsonOption;
+
+        public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
+        {
+            arguments = IsOptionSet(optionName) ? [path] : [];
+            return IsOptionSet(optionName);
+        }
+    }
+
     private sealed class Options(string[]? patterns) : ICommandLineOptions
     {
         public bool IsOptionSet(string optionName) =>

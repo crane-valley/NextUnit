@@ -294,7 +294,7 @@ public class Cart
     dotnet(directory, *args, "--nextunit-json", report, failure="Test UID: Cart.Plain")
     raw = report.read_text(encoding="utf-8")
     data = json.loads(raw)
-    if (data["schema"] != 1 or not data["completed"] or data["sessionFailed"]
+    if (data["schema"] != 1 or not data["completed"] or data["sessionFailed"] is not False
             or data["summary"] != dict(total=6, passed=1, skipped=1, failed=3, errors=1, omittedFailures=0)
             or len(data["failures"]) != 4 or "output-only-marker" in raw):
         raise RuntimeError(f"Unexpected run report: {data!r}")
@@ -309,6 +309,7 @@ public class Cart
             raise RuntimeError(f"Incorrect failure record: {row!r}")
     selected = kinds["keyed"]
     if ("void Known(" not in source.splitlines()[selected["location"]["lineStart"]]
+            or selected["exceptionType"] != "System.InvalidOperationException"
             or selected["message"] != "<script>alert(1)</script> & a"):
         raise RuntimeError(f"Incorrect keyed failure: {selected!r}")
     dotnet(directory, *args, "--nextunit-replay", selected["uid"], failure="Test UID: " + selected["uid"])
