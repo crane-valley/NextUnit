@@ -72,6 +72,15 @@
       "binding": "host:dotnet-cli-version",
       "replaces": "NextUnitCreatingSdkVersion"
     },
+    "HasSupportedSdk": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "CreatingSdk",
+        "pattern": "^[1-9][0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$"
+      }
+    },
     "skipRestore": {
       "type": "parameter",
       "datatype": "bool",
@@ -81,7 +90,7 @@
     "useMtp": {
       "type": "parameter",
       "datatype": "bool",
-      "description": "For standalone projects, configure dotnet test with Microsoft.Testing.Platform and the creating SDK version in a local global.json. Omit this option to inherit repository settings.",
+      "description": "For standalone projects with .NET SDK 10 or later, configure dotnet test with Microsoft.Testing.Platform and the creating SDK version in a local global.json. Omit this option to inherit repository settings.",
       "defaultValue": "false"
     }
   },
@@ -118,7 +127,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nRun dotnet --version to check the selected SDK.\nThe local global.json records the creating SDK version and selects Microsoft.Testing.Platform.\nParent settings such as rollForward do not apply. Omit --use-mtp to inherit them." }
+        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nRun dotnet --version to check the selected SDK.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nParent settings do not apply. Omit --use-mtp to inherit them." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true

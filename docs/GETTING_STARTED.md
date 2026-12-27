@@ -70,16 +70,18 @@ dotnet --version
 dotnet test --minimum-expected-tests 1
 ```
 
-The two SDK versions should match. Expect one passing test named `AddsTwoNumbers`.
+Expect one passing test named `AddsTwoNumbers`. Compare the SDK versions before and after creation.
 The .NET CLI template records the SDK running `dotnet new` as `sdk.version` in the generated
 `global.json` alongside the Microsoft.Testing.Platform runner. For example, creating the project
-with SDK 10 on a machine that also has SDK 11 keeps the project on SDK 10.
+with SDK 10 on a machine that also has SDK 11 keeps the project on SDK 10. The local
+`rollForward` policy is `feature`, so a newer patch or the next available feature band
+within the same major and minor can be selected.
 
 Run `dotnet test` **inside** the generated directory. The local file takes precedence there.
 It does not copy parent settings such as `rollForward`, `allowPrerelease` or custom SDK paths.
 On another machine, install a compatible SDK or review the
 [SDK selection rules](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json).
-If a template host supplies no SDK version, the file selects only the runner.
+If the host supplies no recognizable SDK version of 10 or later, the file selects only the runner.
 
 For an existing repository use the default template. It leaves the parent configuration
 intact and creates no local `global.json`. Review the repository's runner settings before

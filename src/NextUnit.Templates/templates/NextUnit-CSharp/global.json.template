@@ -1,7 +1,8 @@
 {
-  //#if (CreatingSdk != null && CreatingSdk != "")
+  //#if (HasSupportedSdk)
   "sdk": {
-    "version": "NextUnitCreatingSdkVersion"
+    "version": "NextUnitCreatingSdkVersion",
+    "rollForward": "feature"
   },
   //#endif
   "test": {

@@ -532,7 +532,7 @@ jobs:
         python3 - "$sdk" <<'PY'
         import json, sys
         with open("global.json", encoding="utf-8-sig") as f:
-            assert json.load(f) == {"sdk": {"version": sys.argv[1]}, "test": {"runner": "Microsoft.Testing.Platform"}}
+            assert json.load(f) == {"sdk": {"version": sys.argv[1], "rollForward": "feature"}, "test": {"runner": "Microsoft.Testing.Platform"}}
         PY
         test "$(dotnet --version)" = "$sdk"
         cp "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" .
