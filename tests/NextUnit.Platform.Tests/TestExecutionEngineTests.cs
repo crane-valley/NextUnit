@@ -80,16 +80,24 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task ExpiredTimeout_OrdinaryFailurePreservesTheCauseAsync()
     {
+        var original = new InvalidOperationException("original error");
         var test = TestCaseDescriptorBuilder.For<SampleTestClass>("late-failure")
-            .WithTimeout(10)
-            .WithMethod(static (_, _) =>
+            .WithTimeout(500)
+            .WithMethod(async (_, token) =>
             {
-                Thread.Sleep(40);
-                throw new InvalidOperationException("original error");
+                // Setup shares the deadline. Wait for the actual timeout before raising the error.
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw original;
+                }
             }).Build();
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
-        Assert.Equal("original error", Assert.Single(sink.Errors).Exception.Message);
+        Assert.Same(original, Assert.Single(sink.Errors).Exception);
     }
 
     [Test]

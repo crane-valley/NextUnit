@@ -1003,6 +1003,17 @@ def check_shared_diagnostics(root):
             total=1, passed=1, skipped=0, failed=0, errors=0, omittedFailures=0):
         raise RuntimeError("Unexpected shared category JSON.")
 
+    for extension in ("json", "html"):
+        path = directory / f"single.{extension}"
+        invoke("--category", marker + "category", f"--nextunit-{extension}", path, code=0)
+        content = path.read_text(encoding="utf-8")
+        if marker in content or "reportPairId" in content or "nextunit-report-pair" in content:
+            raise RuntimeError("Unexpected details or pair ID in a single report.")
+        if extension == "json" and json.loads(content).get("sharedDiagnostics") is not True:
+            raise RuntimeError("Missing shared mode in a single JSON report.")
+        if extension == "html" and '<meta name="nextunit-shared-diagnostics" content="true">' not in content:
+            raise RuntimeError("Missing shared mode in a single HTML report.")
+
     for phase, status in (("provider", "Test discovery failed"), ("setup", "Session setup failed"),
                           ("teardown", "Session teardown failed")):
         for private in (True, False):
@@ -1067,6 +1078,9 @@ def check_report_upload(directory):
     verify(payload, page.replace(shared, f"<!--{shared}-->"))
     verify(payload, page.replace(shared, shared + shared.replace("true", "false")))
     verify(payload, page.replace(shared, "").replace("</head>", "</head>" + shared))
+    for tag in ("Content-Security-Policy", "nextunit-report-pair", "<body>", "</head>", "Tests failed"):
+        verify(payload, page.replace(tag, "other"))
+    verify(payload, page.replace("</head>", "<link></head>"))
     verify(private, page)
     verify(None, page)
     verify(payload, None)
@@ -1080,7 +1094,7 @@ def check_report_upload(directory):
     verify(payload.replace('"schema":1', '"schema":1,"schema":1'), page)
     for field, value in (("schema", True), ("schema", 2), ("sharedDiagnostics", 1),
                          ("sharedDiagnostics", "true"), ("sessionFailed", True), ("startupFailure", "setup"),
-                         ("output", "sample-private-output")):
+                         ("reportPairId", None), ("reportPairId", "bad"), ("output", "sample-private-output")):
         verify(json.dumps({**data, field: value}), page)
     counts = data["summary"]
     for field, value in (("total", 8), ("passed", -1), ("skipped", True), ("output", "sample-private-output")):
@@ -1090,7 +1104,9 @@ def check_report_upload(directory):
     verify(json.dumps(dict(data, completed=False)), page)
     verify(json.dumps(dict(data, failures=[], summary=dict.fromkeys(data["summary"], 0))), page)
     for key, value in (("message", "sample-private-message"), ("location", {}), ("exceptionType", "Error"),
-                       ("stackTrace", "sample-private-stack"), ("uid", {"output": "sample-private-output"})):
+                       ("stackTrace", "sample-private-stack"), ("uid", {"output": "sample-private-output"}),
+                       ("durationMs", -1), ("durationMs", float("nan")), ("durationMs", float("inf")),
+                       ("outcome", data["failures"][1]["outcome"])):
         changed = dict(data, failures=[{**data["failures"][0], key: value}, *data["failures"][1:]])
         verify(json.dumps(changed), page)
 
@@ -1102,9 +1118,15 @@ def check_report_upload(directory):
         check(folder, "")
         check(folder, folder, folder)
         if os.name == "posix":
-            (folder / "run.html").rename(folder / "other.html")
-            (folder / "run.html").symlink_to("other.html")
-            check(folder, folder)
+            (folder / "link").symlink_to(".", target_is_directory=True)
+            check(folder, folder / "link")
+            for ext in ("html", "json"):
+                path = folder / f"run.{ext}"
+                other = path.rename(folder / f"other.{ext}")
+                path.symlink_to(other.name)
+                check(folder, folder)
+                path.unlink()
+                other.rename(path)
 
 
 def check_assertions(root):

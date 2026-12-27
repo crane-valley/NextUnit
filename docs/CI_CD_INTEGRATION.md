@@ -77,11 +77,12 @@ visible to job readers. Reproduce failures privately when you need detailed diag
 Always create a new, empty directory for each test run, as the example does under `RUNNER_TEMP`.
 The next step checks both reports, even on failure. It rejects missing, incomplete, empty, mismatched
 or detailed reports. Only `run.json` and `run.html` are uploaded, with three days of retention.
-The check accepts only known JSON fields and the expected HTML header. Review format changes before
+The check accepts only known JSON fields and the expected HTML metadata. Review format changes before
 updating the script to accept a new writer.
 
-Use this only for reviewed code. A test can write its own files or forge the markers. Anyone with
-access to the artifact can see public names and keys. Review them before enabling uploads and
+Use this only for reviewed code on an isolated runner. A test can write its own files, replace reports
+or forge the markers. Anyone with access to the artifact can see public names and keys.
+Review them before enabling uploads and
 [inspect both files](TEST_REPORTS.md#share-a-report) before forwarding them outside the repository.
 
 ### Keep TRX for internal use

@@ -1,7 +1,6 @@
 """Check one trusted test run in a directory that was empty before the run."""
 
 import json
-import math
 from pathlib import Path
 import re
 import sys
@@ -25,7 +24,7 @@ def shared_failure(row):
             and row["exceptionType"] is None and row["truncated"] is False
             and row["message"] == "Details omitted by NextUnit.SharedDiagnostics."
             and ("durationMs" not in row or (type(row["durationMs"]) in (int, float)
-                                            and math.isfinite(row["durationMs"]))))
+                                            and 0 <= row["durationMs"] <= sys.float_info.max)))
 
 
 def valid(directory):
@@ -40,6 +39,7 @@ def valid(directory):
     if (not isinstance(data, dict) or data.keys() != fields
             or type(data["schema"]) is not int or data["schema"] != 1 or data["sharedDiagnostics"] is not True
             or data["completed"] is not True or data["sessionFailed"] is not False
+            or not isinstance(data["reportPairId"], str)
             or not re.fullmatch("[0-9a-f]{32}", data["reportPairId"])):
         return False
 
@@ -52,11 +52,14 @@ def valid(directory):
     failed = counts["failed"] + counts["errors"]
     if (counts["total"] == 0 or counts["total"] != counts["passed"] + counts["skipped"] + failed
             or not isinstance(failures, list) or len(failures) + counts["omittedFailures"] != failed
-            or not all(shared_failure(row) for row in failures)):
+            or not all(shared_failure(row) for row in failures)
+            or sum(row["outcome"] == "failed" for row in failures) > counts["failed"]
+            or sum(row["outcome"] == "error" for row in failures) > counts["errors"]):
         return False
 
     # Match the writer's exact opening tags. Comments and body text cannot supply a missing marker.
     html = page.read_text(encoding="utf-8")
+    verdict = "Tests failed" if failed else "Tests passed" if counts["passed"] else "All tests skipped"
     head, end, body = html.partition("</head>")
     prefix = f"""<!doctype html>
 <html lang="en">
@@ -64,10 +67,14 @@ def valid(directory):
   <meta charset="utf-8">
   <meta name="nextunit-shared-diagnostics" content="true">
   <meta name="nextunit-report-pair" content="{data['reportPairId']}">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{verdict} · NextUnit</title>
+  <style>
 """
-    return (head.startswith(prefix) and bool(end) and "</head>" not in body
-            and head.lower().count("nextunit-shared-diagnostics") == 1
-            and head.lower().count("nextunit-report-pair") == 1
+    return (head.startswith(prefix) and head.endswith("  </style>\n")
+            and "<" not in head[len(prefix):].removesuffix("  </style>\n")
+            and bool(end) and body.startswith("\n<body><main>\n") and "</head>" not in body.lower()
             and body.rstrip().endswith("</main></body></html>"))
 
 
