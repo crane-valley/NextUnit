@@ -9,6 +9,12 @@ internal static class Diagnostics
     // Never attach a broken exception to the replacement: reporters also walk inner exceptions.
     internal static Exception ForReporting(Exception error)
     {
+        if (DiagnosticPolicy.Shared)
+        {
+            // Reporters can inspect exceptions after publication, including inner exceptions and Data.
+            return new InvalidOperationException(DiagnosticPolicy.Omitted);
+        }
+
         try
         {
             _ = error.Message;
@@ -50,6 +56,11 @@ internal static class Diagnostics
 
     internal static string Describe(Exception error)
     {
+        if (DiagnosticPolicy.Shared)
+        {
+            return DiagnosticPolicy.Omitted;
+        }
+
         try
         {
             return error.ToString();
@@ -62,6 +73,11 @@ internal static class Diagnostics
 
     internal static string? StackTrace(Exception error)
     {
+        if (DiagnosticPolicy.Shared)
+        {
+            return null;
+        }
+
         try
         {
             return error.InnerException is not null || error is System.Reflection.ReflectionTypeLoadException
@@ -82,31 +98,25 @@ internal static class Diagnostics
     /// Diagnostic output must never turn into a discovery/cleanup failure or mask the original exception,
     /// so writer failures are ignored here.
     /// </remarks>
-    public static void SafeWriteError(string message)
-    {
-        try
-        {
-            Console.Error.WriteLine(message);
-        }
-        catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
-        {
-            // Intentionally ignored: diagnostics must not throw.
-        }
-    }
+    public static void SafeWriteError(string message) => WriteError(message, null);
 
     /// <summary>
     /// Writes a diagnostic prefix and an exception to standard error, stringifying the exception inside
     /// the guard so that a custom exception whose <see cref="object.ToString"/> throws cannot escape.
     /// </summary>
-    public static void SafeWriteError(string prefix, Exception exception)
+    public static void SafeWriteError(string prefix, Exception exception) => WriteError(prefix, exception);
+
+    private static void WriteError(string message, Exception? exception)
     {
         try
         {
-            Console.Error.WriteLine($"{prefix}: {Describe(exception)}");
+            Console.Error.WriteLine(DiagnosticPolicy.Shared
+                ? "[NextUnit] " + DiagnosticPolicy.Omitted
+                : exception is null ? message : $"{message}: {Describe(exception)}");
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalException(ex))
         {
-            // Intentionally ignored: diagnostics must not throw, even if exception.ToString() throws.
+            // Diagnostic output must not mask the original error.
         }
     }
 }

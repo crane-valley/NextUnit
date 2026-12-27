@@ -794,6 +794,57 @@ dotnet run --no-build -- --list-tests json
 dotnet run --no-build -- --filter-uid '<uid>' --minimum-expected-tests 1
 ```
 
+### Shared diagnostics
+
+Use this opt-in mode when NextUnit results will be read outside the development
+environment. It is available in development builds after 4.2.0. For a single
+Microsoft.Testing.Platform run in a POSIX shell, set the environment variable in the test process.
+
+```sh
+NEXTUNIT_SHARED_DIAGNOSTICS=1 dotnet run --no-build -- --nextunit-json run.json --nextunit-html run.html
+```
+
+For a project-wide setting, add this inside the test project's `<Project>` and
+rebuild the test executable.
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="NextUnit.SharedDiagnostics" Value="true" />
+</ItemGroup>
+```
+
+A custom host can set `AppContext.SetSwitch("NextUnit.SharedDiagnostics", true)` before
+loading NextUnit. Either setting enables this mode. Each loaded copy of NextUnit.Core
+reads its settings once. The environment variable accepts `1` or `true` (case-insensitive).
+Use the test application's own runtime configuration or an inherited environment variable.
+A temporary `dotnet exec --runtimeconfig` override can be lost if TRX starts another process.
+Restart long-lived discovery and execution hosts after a change.
+For VSTest, set the environment variable in **both** hosts before starting them.
+A library's runtime configuration need not be loaded by the test host.
+
+| Data | NextUnit output in shared mode |
+| --- | --- |
+| Outcomes, counts, timing, selection guidance and UIDs | Kept, including public data keys |
+| Display names, argument values, tags, categories and skip reasons | UIDs replace display names. Other details are withheld |
+| Assertion and exception text, stack traces, file and line information | Details are withheld. Reported failures retain their outcome |
+| Captured output, retry messages, artifact descriptions and attachments | Omitted from results |
+
+Shared mode includes [structural diagnostics](#structural-diagnostics). NextUnit category
+and tag filters and the VSTest adapter's filter still evaluate the original traits.
+A display name filter can stop matching. Tools that group or filter published results
+cannot see the omitted traits. The host filter itself can read the values it requests.
+
+The platform may show a placeholder `InvalidOperationException` to carry the omission
+notice. It does not identify the original exception type. To investigate, use a stable UID
+to rerun the case in a private environment with a fresh host and both shared settings disabled.
+
+Keep class, method, assembly and data source names and row keys public. Metadata needed
+for discovery can include type names. The setting controls NextUnit's runtime reporting.
+It cannot filter direct console writes by tests, build logs, third-party loggers or data
+added by a runner (such as machine names and test assembly paths). It does not remove
+files written by tests or change generated code, binaries or static test indexes.
+Review the complete log and artifacts before sharing them.
+
 ### Numeric Assertions
 
 ```csharp

@@ -6,6 +6,30 @@ namespace NextUnit.TestAdapter.Tests;
 public sealed class VSTestCaseFactoryTests
 {
     [Fact]
+    public void MissingRegistry_PreservesHostIdentityWithoutCopyingPrivateMetadata()
+    {
+        var selected = new Microsoft.VisualStudio.TestPlatform.ObjectModel.TestCase(
+            "Group.Test", new Uri(NextUnitTestExecutor.ExecutorUri), "test.dll")
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "private name",
+            CodeFilePath = "private.cs",
+            LineNumber = 7
+        };
+        selected.Traits.Add("Category", "private group");
+
+        var result = VSTestCaseFactory.ForMissingRegistry(selected);
+
+        Assert.Equal(selected.Id, result.Id);
+        Assert.Equal(selected.FullyQualifiedName, result.FullyQualifiedName);
+        Assert.Equal(selected.FullyQualifiedName, result.DisplayName);
+        Assert.Equal(selected.Source, result.Source);
+        Assert.Empty(result.Traits);
+        Assert.Null(result.CodeFilePath);
+        Assert.Equal(0, result.LineNumber);
+    }
+
+    [Fact]
     public void Create_TypedRow_PreservesIdentityDisplayNameAndTraits()
     {
         var descriptor = Assert.Single(TestDataExpander.ExpandSingle(new TestDataDescriptor

@@ -52,6 +52,37 @@ public sealed class TestRunReportTests
     }
 
     [Test]
+    [Arguments(true, true, "Test discovery and session teardown failed")]
+    [Arguments(false, true, "Session setup and session teardown failed")]
+    [Arguments(true, false, "Test discovery failed (run interrupted)")]
+    [Arguments(false, false, "Session setup failed (run interrupted)")]
+    public async Task StartupFailures_PreserveOtherErrorsAsync(bool discovery, bool teardownFailed, string title)
+    {
+        var path = NewPath();
+        var html = Path.ChangeExtension(path, ".html");
+        try
+        {
+            var report = new TestRunReport(path, html);
+            var phase = discovery ? TestRunReport.StartupFailure.Discovery : TestRunReport.StartupFailure.Setup;
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None, phase);
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
+            report.Complete(teardownFailed ? true : null);
+
+            using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(json.RootElement.GetProperty("completed").GetBoolean());
+            Assert.Equal(discovery ? "discovery" : "setup", json.RootElement.GetProperty("startupFailure").GetString());
+            Assert.Equal(teardownFailed ? JsonValueKind.True : JsonValueKind.Null,
+                json.RootElement.GetProperty("sessionFailed").ValueKind);
+            Assert.Contains($"<title>{title} · NextUnit</title>", File.ReadAllText(html));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(html);
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task InterruptedRuns_NeverLookCompleteAsync(bool sessionFailure)

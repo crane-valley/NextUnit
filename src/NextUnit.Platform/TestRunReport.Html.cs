@@ -17,15 +17,21 @@ internal sealed partial class TestRunReport
         using var output = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true);
         var total = _passed + _failed + _errors + _skipped;
         var interrupted = _interrupted || sessionFailed is null;
-        var failed = _failed + _errors > 0;
+        var failure = _startupFailure switch
+        {
+            StartupFailure.Discovery => "Test discovery",
+            StartupFailure.Setup => "Session setup",
+            _ when _failed + _errors > 0 => "Tests",
+            _ => null
+        };
         var (style, verdict) = sessionFailed == true
-            ? ("bad", failed ? "Tests and session teardown failed" : "Session teardown failed")
-            : failed ? ("bad", "Tests failed")
+            ? ("bad", failure is null ? "Session teardown failed" : $"{failure} and session teardown failed")
+            : failure is not null ? ("bad", $"{failure} failed")
             : interrupted ? ("warn", "Run interrupted")
             : total == 0 ? ("warn", "No results")
             : _passed == 0 ? ("warn", "All tests skipped")
             : ("good", "Tests passed");
-        if (interrupted && (failed || sessionFailed == true))
+        if (interrupted && (failure is not null || sessionFailed == true))
         {
             verdict += " (run interrupted)";
         }
@@ -142,7 +148,8 @@ internal sealed partial class TestRunReport
             output.WriteLine($"<p><code><bdi>{Escape(result.File)}</bdi> · line {line + 1}</code></p>");
         }
 
-        output.WriteLine($"<pre dir=\"auto\">{Escape(result.ExceptionType)}\n{Escape(result.Message)}</pre>");
+        var type = result.ExceptionType is { } name ? Escape(name) + "\n" : "";
+        output.WriteLine($"<pre dir=\"auto\">{type}{Escape(result.Message)}</pre>");
         if (result.Truncated)
         {
             output.WriteLine("<p>Message truncated.</p>");

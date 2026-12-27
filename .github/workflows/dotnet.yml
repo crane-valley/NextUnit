@@ -89,6 +89,13 @@ jobs:
         NEXTUNIT_MAX_OUTPUT_CHARS: '65536'
       run: dotnet test --solution NextUnit.slnx --configuration Release --no-restore
 
+    - name: Test VSTest adapter diagnostics in a separate shared process
+      env:
+        NEXTUNIT_SHARED_DIAGNOSTICS: '1'
+      run: >-
+        dotnet test --project tests/NextUnit.TestAdapter.Tests --configuration Release --no-build
+        --filter-class NextUnit.TestAdapter.Tests.AdapterDiagnosticsTests --minimum-expected-tests 4
+
     - name: Verify the full sample workload used by Nightly
       run: dotnet run -c Release --no-restore --project benchmarks/NextUnit.Benchmarks -- --sample-suite jit
 

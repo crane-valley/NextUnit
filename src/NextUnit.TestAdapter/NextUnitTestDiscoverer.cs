@@ -73,7 +73,9 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
             return;
         }
 
-        logger.SendMessage(TestMessageLevel.Informational, $"NextUnit: Found test registry in {Path.GetFileName(source)}");
+        logger.SendMessage(TestMessageLevel.Informational, DiagnosticPolicy.Shared
+            ? "NextUnit: Found test registry."
+            : $"NextUnit: Found test registry in {Path.GetFileName(source)}");
 
         // Get TestCases property
         var testCases = RegistryDescriptorReader.ReadDescriptors<TestCaseDescriptor>(registryType, "TestCases");

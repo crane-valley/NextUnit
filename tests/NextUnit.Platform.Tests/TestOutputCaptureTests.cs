@@ -49,6 +49,21 @@ public sealed class TestOutputCaptureTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(int.MaxValue)]
+    public void SharedOutput_DiscardsUserAndRetryTextWithoutChangingFormattingErrors(int limit)
+    {
+        var output = TestOutputCapture.Create(limit, shared: true);
+        ITestOutput writer = output;
+        writer.WriteLine("private");
+        writer.WriteLine("formatted {0}", "private");
+        output.WriteFrameworkLine("retry summary");
+        Assert.Throws<FormatException>(() => writer.WriteLine("{1}", 42));
+        Assert.Equal(string.Empty, output.GetOutput());
+    }
+
+    [Test]
     public void ConcurrentWriters_ShareOneBudgetAndMarker()
     {
         var line = "line" + _newline;

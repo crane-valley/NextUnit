@@ -17,5 +17,7 @@ internal readonly struct TestExecutionTimer()
     private readonly long _startTimestamp = Stopwatch.GetTimestamp();
 
     public TestResultDetails Capture(TestOutputCapture output, ITestContext context) =>
-        new(output.GetOutput(), context.Artifacts, _startTime, Stopwatch.GetElapsedTime(_startTimestamp));
+        DiagnosticPolicy.Shared
+            ? new(null, null, _startTime, Stopwatch.GetElapsedTime(_startTimestamp))
+            : new(output.GetOutput(), context.Artifacts, _startTime, Stopwatch.GetElapsedTime(_startTimestamp));
 }

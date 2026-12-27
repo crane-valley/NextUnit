@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestPlatform.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 using NextUnit.Internal;
 
 namespace NextUnit.TestAdapter;
@@ -49,18 +50,40 @@ internal static class VSTestCaseFactory
     /// </summary>
     /// <param name="descriptor">The test case descriptor.</param>
     /// <param name="source">The source assembly path.</param>
-    /// <param name="includeTraits">Whether to include category and tag traits. Both discovery and execution results include them, because a deferred data source's rows are first seen during execution and would otherwise carry none.</param>
+    /// <param name="includeTraits">Include traits on detailed results, including rows first seen during execution.</param>
     /// <returns>A VSTest TestCase object.</returns>
-    public static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits = true)
-    {
-        var testCase = new TestCase(descriptor.Id.Value, new Uri(NextUnitTestExecutor.ExecutorUri), source)
+    public static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits = true) =>
+        Create(descriptor, source, includeTraits, DiagnosticPolicy.Shared);
+
+    internal static TestCase ForMissingRegistry(TestCase selected) =>
+        new(selected.FullyQualifiedName, new Uri(NextUnitTestExecutor.ExecutorUri), selected.Source)
         {
-            DisplayName = descriptor.DisplayName,
+            Id = selected.Id,
+            DisplayName = selected.FullyQualifiedName,
             CodeFilePath = null,
             LineNumber = 0
         };
 
-        if (includeTraits)
+    internal static bool Matches(TestCaseDescriptor descriptor, string source, ITestCaseFilterExpression filter)
+    {
+        // Filters still need the original values, but the case handed to the host can appear in its logs.
+        var testCase = Create(descriptor, source);
+        var criteria = DiagnosticPolicy.Shared
+            ? Create(descriptor, source, includeTraits: true, shared: false)
+            : testCase;
+        return filter.MatchTestCase(testCase, property => GetFilterValue(criteria, property));
+    }
+
+    private static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits, bool shared)
+    {
+        var testCase = new TestCase(descriptor.Id.Value, new Uri(NextUnitTestExecutor.ExecutorUri), source)
+        {
+            DisplayName = shared ? descriptor.Id.Value : descriptor.DisplayName,
+            CodeFilePath = null,
+            LineNumber = 0
+        };
+
+        if (includeTraits && !shared)
         {
             AddTraits(testCase, descriptor);
         }

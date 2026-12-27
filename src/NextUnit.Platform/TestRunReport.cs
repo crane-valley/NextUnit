@@ -14,18 +14,25 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
     private Exception? _writeError;
     private bool _started;
     private bool _interrupted;
+    private StartupFailure? _startupFailure;
     private int _active;
     private int _passed;
     private int _skipped;
     private int _failed;
     private int _errors;
 
-    public async Task ObserveAsync(Func<Task> run, CancellationToken token)
+    internal enum StartupFailure { Discovery, Setup }
+
+    public async Task ObserveAsync(Func<Task> run, CancellationToken token, StartupFailure? startupFailure = null)
     {
         lock (_gate)
         {
             _started = true;
             _active++;
+            if (!_closed)
+            {
+                _startupFailure ??= startupFailure;
+            }
         }
 
         var completed = false;
@@ -184,7 +191,12 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         using var writer = new Utf8JsonWriter(stream);
         writer.WriteStartObject();
         writer.WriteNumber("schema", 1);
-        writer.WriteBoolean("completed", !_interrupted && sessionFailed == false);
+        writer.WriteBoolean("completed", !_interrupted && _startupFailure is null && sessionFailed == false);
+        if (_startupFailure is { } startup)
+        {
+            writer.WriteString("startupFailure", startup == StartupFailure.Discovery ? "discovery" : "setup");
+        }
+
         if (sessionFailed is { } failed)
         {
             writer.WriteBoolean("sessionFailed", failed);
@@ -222,6 +234,12 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         {
             var selection = TestSelection.Kind(test);
             var uid = selection == SelectionKind.Unavailable ? null : test.DeferredGroupUid ?? test.Id.Value;
+            double? duration = details.WasExecuted ? details.Duration.TotalMilliseconds : null;
+            if (DiagnosticPolicy.Shared)
+            {
+                return new(outcome, test.Id.Value, uid, selection, null, DiagnosticPolicy.Omitted, false, null, null, duration);
+            }
+
             var truncated = message is { Length: > MessageLimit };
             if (message is not null && truncated)
             {
@@ -233,7 +251,7 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
                 && path[0] is not ('/' or '\\') && !path.Contains(':')
                 && !path.Replace('\\', '/').Split('/').Contains("..") ? path : null;
             return new(outcome, test.Id.Value, uid, selection, error?.GetType().FullName, message, truncated,
-                file, file is null ? null : source!.LineNumber - 1, details.WasExecuted ? details.Duration.TotalMilliseconds : null);
+                file, file is null ? null : source!.LineNumber - 1, duration);
         }
 
         public void Write(Utf8JsonWriter writer)

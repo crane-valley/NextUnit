@@ -758,6 +758,175 @@ public sealed class Comparisons
         raise RuntimeError("Compact generation changed a UID or repeat name.")
 
 
+SHARED_CASES = """using System;
+using System.Collections.Generic;
+using System.IO;
+using NextUnit;
+
+public sealed class SharedCases
+{
+    private const string Marker = "sample-private-";
+
+    public static IEnumerable<TestDataRow<string>> Rows()
+    {
+        Reject("provider");
+        yield return new TestDataRow<string>(Marker + "value", displayName: Marker + "row") { Key = "public-key" };
+    }
+
+    private static void Reject(string phase)
+    {
+        if (Environment.GetEnvironmentVariable("FAIL_PHASE") == phase)
+            throw new InvalidOperationException(Marker + phase);
+    }
+
+    [Before(LifecycleScope.Session)] public static void Start() => Reject("setup");
+    [After(LifecycleScope.Session)] public static void End() => Reject("teardown");
+
+    [Test, Skip(Marker + "skip")] public void Pending() { }
+    [Test, DisplayName(Marker + "name"), Category(Marker + "category"), Tag(Marker + "tag")]
+    public void Good()
+    {
+        NextUnit.Core.TestContext.Current!.Output.WriteLine(Marker + "passed-output");
+    }
+
+    [Test, TestData(nameof(Rows))]
+    public void Comparison(string value) => Assert.Equal("other", value, Marker + "assertion");
+
+    [Test, Arguments(Marker + "argument")]
+    public void Error(string value)
+    {
+        var context = NextUnit.Core.TestContext.Current!;
+        context.Output.WriteLine(Marker + "output");
+        var file = Path.Combine(AppContext.BaseDirectory, Marker + "artifact.txt");
+        File.WriteAllText(file, Marker + "contents");
+        context.AttachArtifact(file, Marker + "description");
+        throw new InvalidOperationException(Marker + "outer", new Exception(value));
+    }
+}
+"""
+
+
+def check_shared_output(trx, *texts):
+    xml = ET.fromstring(trx) if trx else None
+    if any("sample-private-" in text or "Calc.cs" in text for text in (trx, *texts)):
+        raise RuntimeError("Unexpected details or source location in shared output.")
+    if xml is not None and (xml.findall(".//{*}ResultFile") or any(t.text for t in xml.findall(".//{*}StackTrace"))):
+        raise RuntimeError("Unexpected stack trace or attachment in shared TRX.")
+
+
+def check_detailed_trx(text, *extra):
+    suffixes = ("outer", "argument", "assertion", "skip", "output", "passed-output", "name", "row", "artifact", *extra)
+    xml = ET.fromstring(text)
+    if ("Calc.cs" not in text or not xml.findall(".//{*}ResultFile")
+            or not any(t.text and t.text.strip() for t in xml.findall(".//{*}StackTrace"))
+            or any("sample-private-" + suffix not in text for suffix in suffixes)):
+        raise RuntimeError("The detailed TRX control was missing diagnostic data.")
+
+
+def check_shared_diagnostics(root):
+    directory = project(root, "Shared", "NextUnit", source=SHARED_CASES, items="""
+        <RuntimeHostConfigurationOption Include="NextUnit.SharedDiagnostics" Value="true" />
+    """)
+    build(directory)
+    # The TRX extension can launch another test process. Each executable needs its own
+    # runtime configuration, including the one that demonstrates detailed diagnostics.
+    local = project(root, "Detailed", "NextUnit", source=SHARED_CASES)
+    build(local)
+    flags = ["--no-banner", "--no-ansi", "--progress", "off"]
+    marker = "sample-private-"
+    uid = "SharedCases.Comparison:SharedCases.Rows[key-public-key]"
+
+    def invoke(*args, private=False, phase=None, code=2, env_setting=None, local_app=False):
+        app = local if private or local_app else directory
+        binary = app / f"bin/Debug/net10.0/{app.name}.dll"
+        env = os.environ.copy()
+        env.pop("NEXTUNIT_SHARED_DIAGNOSTICS", None)
+        if env_setting is not None:
+            env["NEXTUNIT_SHARED_DIAGNOSTICS"] = env_setting
+        env["FAIL_PHASE"] = phase or ""
+        p = subprocess.run(["dotnet", binary, *flags, *args], cwd=directory, text=True, env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if p.returncode != code or (not private and marker in p.stdout):
+            raise RuntimeError(f"Unexpected run ({p.returncode}): {p.stdout}")
+        return p.stdout
+
+    def check_reports(prefix, private, env_setting=None, local_app=False):
+        trx = directory / f"{prefix}.trx"
+        page = directory / f"{prefix}.html"
+        report = directory / f"{prefix}.json"
+        output = invoke("--report-trx", "--report-trx-filename", trx.name, "--results-directory", directory,
+                        "--nextunit-html", page, "--nextunit-json", report,
+                        private=private, env_setting=env_setting, local_app=local_app)
+        texts = [path.read_text(encoding="utf-8-sig") for path in (trx, page, report)]
+        for name, text in zip(("console", "trx", "html", "json"), (output, *texts)):
+            if (marker in text) != private:
+                raise RuntimeError(f"Unexpected diagnostic details in {prefix} {name}.")
+        result = json.loads(texts[-1])
+        if (not result["completed"] or "startupFailure" in result or result["summary"] != dict(
+                total=4, passed=1, skipped=1, failed=1, errors=1, omittedFailures=0)):
+            raise RuntimeError("Shared diagnostics changed the run summary.")
+        if any("durationMs" not in row for row in result["failures"]):
+            raise RuntimeError("Failure timing was lost.")
+        if private:
+            check_detailed_trx(texts[0], "category", "tag", "description")
+            if any(not row["exceptionType"] or "location" not in row for row in result["failures"]):
+                raise RuntimeError("The detailed JSON control was missing diagnostic data.")
+        else:
+            check_shared_output(texts[0], output, *texts[1:])
+            if not all("SharedDiagnostics" in text for text in (output, *texts)):
+                raise RuntimeError("Missing notice about omitted diagnostics.")
+            if uid not in output or not all(uid in text for text in texts):
+                raise RuntimeError("A public selection UID was lost.")
+            if any("location" in row or row["exceptionType"] is not None
+                   or "SharedDiagnostics" not in row["message"] for row in result["failures"]):
+                raise RuntimeError("Shared JSON should omit failure details.")
+
+    check_reports("local", True)
+    check_reports("shared", False)
+    check_reports("environment", False, env_setting="TRUE", local_app=True)
+    invoke("--nextunit-replay", uid, env_setting="0")
+    detailed = invoke("--list-tests", "json", code=0, private=True, env_setting="0")
+    if marker not in detailed or "Calc.cs" not in detailed:
+        raise RuntimeError("Detailed discovery must retain display names and locations.")
+    cases = json.loads(invoke("--list-tests", "json", code=0))["tests"]
+    if (len(cases) != 4 or uid not in {t["uid"] for t in cases}
+            or any(t["uid"] != t["displayName"] or "location" in t for t in cases)):
+        raise RuntimeError("Shared discovery must use public IDs and omit file locations.")
+    invoke("--nextunit-replay", uid)
+    selected = directory / "selected.html"
+    invoke("--category", marker + "category", "--nextunit-html", selected, code=0)
+    page = selected.read_text(encoding="utf-8")
+    if "1 result recorded" not in page or "SharedCases.Good" not in page or marker in page:
+        raise RuntimeError("The shared category filter must select only the passing case.")
+
+    for phase, status in (("provider", "Test discovery failed"), ("setup", "Session setup failed"),
+                          ("teardown", "Session teardown failed")):
+        for private in (True, False):
+            prefix = ("local-" if private else "") + phase
+            trx = directory / f"{prefix}.trx"
+            page = directory / f"{prefix}.html"
+            report = directory / f"{prefix}.json"
+            output = invoke("--report-trx", "--report-trx-filename", trx.name, "--results-directory", directory,
+                            "--nextunit-html", page, "--nextunit-json", report, private=private, phase=phase, code=10)
+            html = page.read_text(encoding="utf-8")
+            payload = report.read_text(encoding="utf-8")
+            if private:
+                if marker + phase not in output:
+                    raise RuntimeError(f"No private {phase} failure to compare.")
+            else:
+                if status + ": Details omitted by NextUnit.SharedDiagnostics." not in output:
+                    raise RuntimeError(f"Missing shared {phase} diagnostic.")
+                check_shared_output(trx.read_text(encoding="utf-8-sig"), output, html, payload)
+            result = json.loads(payload)
+            stage = {"provider": "discovery", "setup": "setup", "teardown": None}[phase]
+            if (result["completed"] or result.get("startupFailure") != stage
+                    or result["sessionFailed"] != (phase == "teardown")):
+                raise RuntimeError(f"Incorrect {prefix} failure summary.")
+            verdict = status if phase != "teardown" else "Tests and session teardown failed"
+            if f"<title>{verdict} · NextUnit</title>" not in html:
+                raise RuntimeError(f"Incorrect {prefix} report title.")
+
+
 def check_assertions(root):
     source = """using System;
 using System.Threading.Tasks;
@@ -859,6 +1028,7 @@ def check(root):
     check_reports(root)
     check_source_limits(root)
     check_structural_diagnostics(root)
+    check_shared_diagnostics(root)
     check_index(root, "Indexed", "NextUnit")
     check_index(root, "StandaloneIndex", "NextUnit.Core", "NextUnit.Generator")
     check_assertions(root)
@@ -906,6 +1076,69 @@ def check_vstest(root):
     results = ET.parse(legacy / "TestResults/legacy.trx").findall(".//{*}UnitTestResult")
     if len(results) != 1 or results[0].get("outcome") != "Failed" or "Add" not in results[0].get("testName", ""):
         raise RuntimeError("VSTest must discover and fail the single incorrect assertion.")
+
+    # The legacy host only runs assembly hooks. Session hooks belong to MTP.
+    cases = SHARED_CASES.replace("LifecycleScope.Session", "LifecycleScope.Assembly")
+    shared = project(root, "LegacyShared", *vstest, "NextUnit.Generator", source=cases)
+    build(shared)
+    for mode in ("local", "shared"):
+        env = os.environ.copy()
+        env.pop("NEXTUNIT_SHARED_DIAGNOSTICS", None)
+        env.pop("FAIL_PHASE", None)
+        if mode == "shared":
+            env["NEXTUNIT_SHARED_DIAGNOSTICS"] = "1"
+        listing = subprocess.run(["dotnet", "test", "--no-build", "--list-tests"], cwd=shared, env=env,
+                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True).stdout
+        if mode == "shared":
+            check_shared_output("", listing)
+            if "SharedCases.Good" not in listing or "[key-public-key]" not in listing:
+                raise RuntimeError("Shared VSTest discovery lost the public test identifiers.")
+        elif "sample-private-name" not in listing:
+            raise RuntimeError("Missing VSTest display name control.")
+
+        for phase, total, failures in (("", 4, 2), ("provider", 0, 0), ("setup", 4, 3), ("teardown", 5, 3)):
+            report = shared / "TestResults" / f"{mode}{phase}.trx"
+            proc = subprocess.run(["dotnet", "test", "--no-build", "--logger", f"trx;LogFileName={report.name}"],
+                                  cwd=shared, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  env={**env, "FAIL_PHASE": phase})
+            if proc.returncode != 1 or (total and not report.is_file()):
+                raise RuntimeError(f"Unexpected {mode} VSTest exit {proc.returncode}: {proc.stdout}")
+            xml = report.read_text(encoding="utf-8-sig") if report.is_file() else ""
+            rows = ET.fromstring(xml).findall(".//{*}UnitTestResult") if xml else []
+            if len(rows) != total or sum(row.get("outcome") == "Failed" for row in rows) != failures:
+                raise RuntimeError(f"VSTest diagnostics changed the results for {report.name}.")
+            if mode == "shared":
+                check_shared_output(xml, proc.stdout)
+                if "SharedDiagnostics" not in proc.stdout:
+                    raise RuntimeError(f"Missing omission notice for {report.name}.")
+                if phase == "provider":
+                    notice = "Error running tests. Details omitted by NextUnit.SharedDiagnostics."
+                    if notice not in proc.stdout or (xml and notice not in xml):
+                        raise RuntimeError("Missing VSTest provider failure.")
+                for row in rows:
+                    if row.get("outcome") == "Failed":
+                        message = row.findtext("./{*}Output/{*}ErrorInfo/{*}Message") or ""
+                        if "SharedDiagnostics" not in message:
+                            raise RuntimeError(f"Missing failure details notice in {report.name}.")
+            elif not phase:
+                check_detailed_trx(xml)
+            elif "sample-private-" + phase not in proc.stdout + xml:
+                raise RuntimeError(f"Missing VSTest {phase} failure control.")
+
+    filtered = shared / "TestResults" / "selected.trx"
+    selection = subprocess.run(
+        ["dotnet", "test", "--no-build", "--filter", "Category~category", "--logger", f"trx;LogFileName={filtered.name}"],
+        cwd=shared, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        env={**os.environ, "NEXTUNIT_SHARED_DIAGNOSTICS": "1", "FAIL_PHASE": ""},
+    )
+    if selection.returncode or not filtered.is_file():
+        raise RuntimeError("VSTest category selection failed in shared mode.")
+    text = filtered.read_text(encoding="utf-8-sig")
+    check_shared_output(text, selection.stdout)
+    selected = ET.fromstring(text).findall(".//{*}UnitTestResult")
+    if (len(selected) != 1 or selected[0].get("testName") != "SharedCases.Good"
+            or selected[0].get("outcome") != "Passed"):
+        raise RuntimeError("VSTest must apply the original filter without publishing the private traits.")
 
 
 if __name__ == "__main__":

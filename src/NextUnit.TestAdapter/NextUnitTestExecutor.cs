@@ -265,12 +265,17 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         {
             if (selectedTests is not null)
             {
-                var message = $"NextUnit: Cannot load the registry for selected tests in '{source}'. Refresh test discovery.";
+                var message = DiagnosticPolicy.Shared
+                    ? "NextUnit: Cannot load the registry for selected tests. Refresh test discovery."
+                    : $"NextUnit: Cannot load the registry for selected tests in '{source}'. Refresh test discovery.";
                 frameworkHandle.SendMessage(TestMessageLevel.Error, message);
                 foreach (var selected in selectedTests)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    frameworkHandle.RecordResult(new TestResult(selected)
+                    var missing = DiagnosticPolicy.Shared
+                        ? VSTestCaseFactory.ForMissingRegistry(selected)
+                        : selected;
+                    frameworkHandle.RecordResult(new TestResult(missing)
                     {
                         Outcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed,
                         ErrorMessage = message
@@ -349,7 +354,9 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                 if (!matched.Contains(id) && !(GetRowGroupId(id) is { } group && deferred.Contains(group)))
                 {
                     frameworkHandle.SendMessage(TestMessageLevel.Error,
-                        $"NextUnit: Selected test '{id}' was not found in '{source}'. Refresh test discovery.");
+                        DiagnosticPolicy.Shared
+                            ? "NextUnit: Selected test was not found. Refresh test discovery."
+                            : $"NextUnit: Selected test '{id}' was not found in '{source}'. Refresh test discovery.");
                 }
             }
         }
@@ -365,11 +372,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         {
             // A descriptor's names and traits are incomplete: TestDataRow can supply both, so a
             // representative descriptor match cannot safely exclude a source before enumeration.
-            allTestCases = allTestCases.Where(test =>
-            {
-                var testCase = VSTestCaseFactory.Create(test, source);
-                return testFilter.MatchTestCase(testCase, property => VSTestCaseFactory.GetFilterValue(testCase, property));
-            }).ToList();
+            allTestCases = allTestCases.Where(test => VSTestCaseFactory.Matches(test, source, testFilter)).ToList();
         }
 
         // Create execution engine and run tests
@@ -559,17 +562,21 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, details);
 
         public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
+            RecordFailure(test, ex, details);
 
         public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details, Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
+            RecordFailure(test, ex, details);
+
+        private Task RecordFailure(TestCaseDescriptor test, Exception ex, TestResultDetails details) =>
+            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details,
+                DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
 
         public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
             RecordResult(
                 test,
                 Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Skipped,
                 details,
-                errorMessage: test.SkipReason ?? "Test was skipped");
+                errorMessage: DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : test.SkipReason ?? "Test was skipped");
 
         /// <summary>
         /// Records one outcome against the VSTest framework handle.
