@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Save an opt-in [JSON test report](docs/TEST_REPORTS.md) with `--nextunit-json`.
 - Give member and class data rows a public `TestDataRow<T>.Key` to preserve identity across reordering.
   Use `--nextunit-replay` for a single stable test or keyed row. Position-based failures now explain
   when to rediscover. Existing `--filter-uid` selections keep their current semantics.

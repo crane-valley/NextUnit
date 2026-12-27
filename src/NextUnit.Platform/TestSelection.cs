@@ -15,6 +15,12 @@ internal static class TestSelection
 {
     public static SelectionKind Kind(TestCaseDescriptor test)
     {
+        var uid = test.DeferredGroupUid ?? test.Id.Value;
+        if (string.IsNullOrWhiteSpace(uid) || uid.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+        {
+            return SelectionKind.Unavailable;
+        }
+
         if (test.DeferredGroupUid is not null || test.DeferredDataSource is not null)
         {
             return SelectionKind.DeferredGroup;
