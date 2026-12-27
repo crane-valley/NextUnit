@@ -10,7 +10,7 @@ namespace Tests.Benchmark;
 
 internal static class RoundRobinComparison
 {
-    private const int ExpectedTestCount = 127;
+    internal const int ExpectedTestCount = 127;
     private const string UnknownGitValue = "unknown";
 
     public static async Task RunAsync(int rounds)
@@ -238,7 +238,7 @@ internal static class RoundRobinComparison
         }
     }
 
-    private static ProcessStartInfo CreateProcessStartInfo(string workingDirectory, string fileName, params string[] arguments)
+    internal static ProcessStartInfo CreateProcessStartInfo(string workingDirectory, string fileName, params string[] arguments)
     {
         var startInfo = new ProcessStartInfo(fileName)
         {

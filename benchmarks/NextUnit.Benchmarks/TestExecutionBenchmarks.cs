@@ -12,7 +12,7 @@ public class TestExecutionBenchmarks
     private readonly CountingSink _sink = new();
     private TestCaseDescriptor[] _tests = [];
 
-    [Params(100, 1_000, 10_000)]
+    [Params(1, 100, 127, 1_000, 10_000)]
     public int TestCount { get; set; }
 
     [GlobalSetup]

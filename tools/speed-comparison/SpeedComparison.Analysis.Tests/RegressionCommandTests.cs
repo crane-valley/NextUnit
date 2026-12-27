@@ -8,6 +8,18 @@ namespace SpeedComparison.Analysis.Tests;
 public class RegressionCommandTests
 {
     [Test]
+    [Arguments("--startup")]
+    [Arguments("--startup 0")]
+    [Arguments("--startup 101")]
+    [Arguments("--startup 2 extra")]
+    public async Task Startup_RejectsInvalidRoundsBeforeBuildingAsync(string args, CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        await RunAsync(directory, args.Split(' '), "Expected --startup", cancellationToken);
+        Assert.Empty(Directory.GetFileSystemEntries(directory.Root));
+    }
+
+    [Test]
     [Arguments("", "")]
     [Arguments("--history empty.jsonl", "")]
     [Arguments("--history missing.jsonl", "History file missing.jsonl was not found")]

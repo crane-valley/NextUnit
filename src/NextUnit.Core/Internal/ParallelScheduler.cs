@@ -268,6 +268,13 @@ internal sealed class ParallelScheduler
             return [Batch(ready, ready[0].Parallel.ParallelLimit ?? maxDegree)];
         }
 
+        return GroupByConstraints(ready, maxDegree, token);
+    }
+
+    // Keep grouping and sorting out of the JIT path for a uniform selection.
+    private static List<TestBatch> GroupByConstraints(
+        List<TestCaseDescriptor> ready, int maxDegree, CancellationToken token)
+    {
         // A serial constraint takes precedence even when a test inherits a group.
         static bool InGroup(TestCaseDescriptor test) =>
             !test.Parallel.NotInParallel && test.Parallel.ParallelGroup is not null;

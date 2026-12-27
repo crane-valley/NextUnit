@@ -147,6 +147,13 @@ jobs:
           MEASURED_RESULTS: tools/speed-comparison/results
         run: python3 .github/scripts/test-speed-summary.py
 
+      - name: Measure NextUnit startup and edit times
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- --startup 5 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Note whether a history record was produced
         id: history-record
         if: ${{ !cancelled() }}

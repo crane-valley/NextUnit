@@ -9,6 +9,9 @@ try
     {
         switch (args[0])
         {
+            case "--startup":
+                await StartupComparison.RunAsync(args);
+                return 0;
             case "--round-robin":
                 await RoundRobinComparison.RunAsync(args.Length > 1 ? int.Parse(args[1]) : 21);
                 return 0;
