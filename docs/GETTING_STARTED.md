@@ -883,7 +883,8 @@ for discovery can include type names. The setting controls NextUnit's runtime re
 It cannot filter direct console writes by tests, build logs, third-party loggers or data
 added by a runner (such as machine names and test assembly paths). It does not remove
 files written by tests or change generated code, binaries or static test indexes.
-Review the complete log and artifacts before sharing them.
+Review the complete log and artifacts before sharing them. Use the
+[JSON and HTML handoff checklist](TEST_REPORTS.md#share-a-report) for reports.
 
 ### Numeric Assertions
 

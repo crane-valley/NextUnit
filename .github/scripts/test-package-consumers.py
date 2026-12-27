@@ -954,6 +954,13 @@ def check_shared_diagnostics(root):
             if (marker in text) != private:
                 raise RuntimeError(f"Unexpected diagnostic details in {prefix} {name}.")
         result = json.loads(texts[-1])
+        shared = not private
+        mode = "true" if shared else "false"
+        if (result.get("sharedDiagnostics") is not shared
+                or f'<meta name="nextunit-shared-diagnostics" content="{mode}">' not in texts[1]):
+            raise RuntimeError("Incorrect report sharing mode.")
+        if (("reportPairId" in result) != shared or ("nextunit-report-pair" in texts[1]) != shared):
+            raise RuntimeError("Only a shared report pair should carry a pair ID.")
         if (not result["completed"] or "startupFailure" in result or result["summary"] != dict(
                 total=4, passed=1, skipped=1, failed=1, errors=1, omittedFailures=0)):
             raise RuntimeError("Shared diagnostics changed the run summary.")
@@ -986,10 +993,26 @@ def check_shared_diagnostics(root):
         raise RuntimeError("Shared discovery must use public IDs and omit file locations.")
     invoke("--nextunit-replay", uid)
     selected = directory / "selected.html"
-    invoke("--category", marker + "category", "--nextunit-html", selected, code=0)
+    invoke("--category", marker + "category", "--nextunit-html", selected,
+           "--nextunit-json", directory / "selected.json", code=0)
     page = selected.read_text(encoding="utf-8")
     if "1 result recorded" not in page or "SharedCases.Good" not in page or marker in page:
         raise RuntimeError("The shared category filter must select only the passing case.")
+    selected_json = (directory / "selected.json").read_text(encoding="utf-8")
+    if marker in selected_json or json.loads(selected_json)["summary"] != dict(
+            total=1, passed=1, skipped=0, failed=0, errors=0, omittedFailures=0):
+        raise RuntimeError("Unexpected shared category JSON.")
+
+    for extension in ("json", "html"):
+        path = directory / f"single.{extension}"
+        invoke("--category", marker + "category", f"--nextunit-{extension}", path, code=0)
+        content = path.read_text(encoding="utf-8")
+        if marker in content or "reportPairId" in content or "nextunit-report-pair" in content:
+            raise RuntimeError("Unexpected details or pair ID in a single report.")
+        if extension == "json" and json.loads(content).get("sharedDiagnostics") is not True:
+            raise RuntimeError("Missing shared mode in a single JSON report.")
+        if extension == "html" and '<meta name="nextunit-shared-diagnostics" content="true">' not in content:
+            raise RuntimeError("Missing shared mode in a single HTML report.")
 
     for phase, status in (("provider", "Test discovery failed"), ("setup", "Session setup failed"),
                           ("teardown", "Session teardown failed")):
@@ -1017,6 +1040,93 @@ def check_shared_diagnostics(root):
             verdict = status if phase != "teardown" else "Tests and session teardown failed"
             if f"<title>{verdict} · NextUnit</title>" not in html:
                 raise RuntimeError(f"Incorrect {prefix} report title.")
+
+    check_report_upload(directory)
+
+
+def check_report_upload(directory):
+    def check(staging, *args, expected=False):
+        result = subprocess.run([sys.executable, "-I", ROOT / "samples/check-shared-reports.py", *args],
+                                cwd=staging, capture_output=True, text=True)
+        if (result.returncode != (0 if expected else 1) or result.stdout
+                or (expected and result.stderr) or "sample-private-" in result.stderr
+                or (not expected and "Skipping upload." not in result.stderr)):
+            raise RuntimeError("Unexpected shared report upload decision or diagnostic.")
+
+    def verify(payload, html, expected=False):
+        with tempfile.TemporaryDirectory(dir=directory) as staging:
+            if payload is not None:
+                (Path(staging) / "run.json").write_text(payload, encoding="utf-8")
+            if html is not None:
+                (Path(staging) / "run.html").write_text(html, encoding="utf-8")
+            check(staging, staging, expected=expected)
+
+    def pair(prefix):
+        return tuple((directory / f"{prefix}.{ext}").read_text(encoding="utf-8") for ext in ("json", "html"))
+
+    # A completed run can contain failing tests. Startup and teardown failures are incomplete.
+    for name in ("selected", "shared", "environment"):
+        verify(*pair(name), expected=True)
+    for name in ("local", "provider", "setup", "teardown"):
+        verify(*pair(name))
+
+    payload, page = pair("shared")
+    private, detailed = pair("local")
+    verify(payload, detailed)
+    verify(payload, pair("environment")[1])
+    shared = '<meta name="nextunit-shared-diagnostics" content="true">'
+    verify(payload, page.replace(shared, f"<!--{shared}-->"))
+    verify(payload, page.replace(shared, shared + shared.replace("true", "false")))
+    verify(payload, page.replace(shared, "").replace("</head>", "</head>" + shared))
+    for tag in ("Content-Security-Policy", "nextunit-report-pair", "<body>", "</head>", "Tests failed"):
+        verify(payload, page.replace(tag, "other"))
+    verify(payload, page.replace("</head>", "<link></head>"))
+    verify(private, page)
+    verify(None, page)
+    verify(payload, None)
+    verify(payload, page.split("</main>")[0])
+    verify(payload, page.replace("nextunit-shared-diagnostics", "other"))
+    verify("sample-private-malformed", page)
+    data = json.loads(payload)
+    del data["sharedDiagnostics"]
+    verify(json.dumps(data), page)
+    data["sharedDiagnostics"] = True
+    verify(payload.replace('"schema":1', '"schema":1,"schema":1'), page)
+    for field, value in (("schema", True), ("schema", 2), ("sharedDiagnostics", 1),
+                         ("sharedDiagnostics", "true"), ("sessionFailed", True), ("startupFailure", "setup"),
+                         ("reportPairId", None), ("reportPairId", "bad"), ("output", "sample-private-output")):
+        verify(json.dumps({**data, field: value}), page)
+    counts = data["summary"]
+    for field, value in (("total", 8), ("passed", -1), ("skipped", True), ("output", "sample-private-output")):
+        verify(json.dumps(dict(data, summary={**counts, field: value})), page)
+    verify(json.dumps(dict(data, failures=data["failures"][1:], summary=dict(counts, omittedFailures=1))),
+           page, expected=True)
+    verify(json.dumps(dict(data, completed=False)), page)
+    verify(json.dumps(dict(data, failures=[], summary=dict.fromkeys(data["summary"], 0))), page)
+    for key, value in (("message", "sample-private-message"), ("location", {}), ("exceptionType", "Error"),
+                       ("stackTrace", "sample-private-stack"), ("uid", {"output": "sample-private-output"}),
+                       ("durationMs", -1), ("durationMs", float("nan")), ("durationMs", float("inf")),
+                       ("outcome", data["failures"][1]["outcome"])):
+        changed = dict(data, failures=[{**data["failures"][0], key: value}, *data["failures"][1:]])
+        verify(json.dumps(changed), page)
+
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        folder = Path(staging)
+        (folder / "run.json").write_text(payload, encoding="utf-8")
+        (folder / "run.html").write_text(page, encoding="utf-8")
+        check(folder)
+        check(folder, "")
+        check(folder, folder, folder)
+        if os.name == "posix":
+            (folder / "link").symlink_to(".", target_is_directory=True)
+            check(folder, folder / "link")
+            for ext in ("html", "json"):
+                path = folder / f"run.{ext}"
+                other = path.rename(folder / f"other.{ext}")
+                path.symlink_to(other.name)
+                check(folder, folder)
+                path.unlink()
+                other.rename(path)
 
 
 def check_assertions(root):

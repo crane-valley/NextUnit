@@ -1,0 +1,53 @@
+name: Shared test reports
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROJECT: samples/ClassLibrary.Sample.Tests/ClassLibrary.Sample.Tests/ClassLibrary.Sample.Tests.csproj
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the test application
+        run: dotnet build "$PROJECT" -c Release
+      - name: Run tests with shared diagnostics
+        id: tests
+        shell: bash
+        env:
+          NEXTUNIT_SHARED_DIAGNOSTICS: '1'
+        run: |
+          set -euo pipefail
+          reports=$(mktemp -d "$RUNNER_TEMP/nextunit.XXXXXXXX")
+          printf 'directory=%s\n' "$reports" >> "$GITHUB_OUTPUT"
+          dotnet run --project "$PROJECT" -c Release --no-build --no-launch-profile -- \
+            --minimum-expected-tests 1 \
+            --nextunit-json "$reports/run.json" \
+            --nextunit-html "$reports/run.html" > /dev/null 2>&1
+      - name: Verify both reports even on test failure
+        id: verify
+        if: ${{ !cancelled() && steps.tests.outputs.directory != '' }}
+        env:
+          REPORTS: ${{ steps.tests.outputs.directory }}
+        run: python3 -I samples/check-shared-reports.py "$REPORTS"
+      - name: Save the verified JSON and HTML
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nextunit-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ steps.tests.outputs.directory }}/run.json
+            ${{ steps.tests.outputs.directory }}/run.html

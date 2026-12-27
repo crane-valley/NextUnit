@@ -10,6 +10,9 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
     private readonly Lock _gate = new();
     private readonly Lock _publication = new();
     private readonly List<Failure> _failures = [];
+    private readonly string? _reportPairId = jsonPath is not null && htmlPath is not null && DiagnosticPolicy.Shared
+        ? Guid.NewGuid().ToString("N")
+        : null;
     private bool _closed;
     private Exception? _writeError;
     private bool _started;
@@ -191,6 +194,12 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         using var writer = new Utf8JsonWriter(stream);
         writer.WriteStartObject();
         writer.WriteNumber("schema", 1);
+        writer.WriteBoolean("sharedDiagnostics", DiagnosticPolicy.Shared);
+        if (_reportPairId is not null)
+        {
+            writer.WriteString("reportPairId", _reportPairId);
+        }
+
         writer.WriteBoolean("completed", !_interrupted && _startupFailure is null && sessionFailed == false);
         if (_startupFailure is { } startup)
         {
