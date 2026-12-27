@@ -50,6 +50,10 @@ The generated project references only `NextUnit`. Its single example test, `Adds
 To [rerun just that case](docs/GETTING_STARTED.md#discover-tests-and-rerun-a-single-case),
 open the project directory and use its test ID.
 
+In templates after 4.2.0, [`--use-mtp`](docs/GETTING_STARTED.md#standalone-project-with-dotnet-test)
+adds a local `global.json` for `dotnet test` in standalone projects. Omit this option in repositories
+that manage SDK versions centrally. The default template leaves your SDK and runner settings alone.
+
 ### Existing Project
 
 ```bash
@@ -106,6 +110,10 @@ public class CalculatorTests
 dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
 dotnet test  # With Microsoft.Testing.Platform selected in global.json
 ```
+
+In development builds after 4.2.0, append `--nextunit-html run.html` for an offline
+[browser report](docs/TEST_REPORTS.md) or `--nextunit-json run.json` for automated analysis.
+Use fresh paths and check the process exit code as well as the results.
 
 The `global.json` runner setting requires the .NET 10 SDK or later.
 If `dotnet test` reports that the VSTest target is no longer supported, run the first command

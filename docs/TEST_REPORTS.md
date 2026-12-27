@@ -26,6 +26,30 @@ still reports a failed write. The first cancelled request
 can end reporting before concurrent work or teardown finishes. No file is guaranteed
 if discovery or startup failed, execution never began or the host stopped the process.
 
+## Read the HTML report
+
+To review the results in a browser, write a self-contained HTML file. You can request
+HTML and JSON together, or use either option alone.
+
+```sh
+dotnet run --no-build -- --nextunit-html run.html --nextunit-json run.json
+```
+
+Open `run.html` after the test process exits. The summary distinguishes passing,
+failing, empty, fully skipped and interrupted runs. It also flags session teardown failures.
+Failures show the message, declaration location if available and selection guidance.
+HTML uses one-based line numbers for editors. Expand the passed and skipped results
+to see their IDs and timing when available.
+
+The page needs no scripts or network access. Like JSON, it can include private failure
+messages. The page shows the first 1,000 failures and errors and, separately, up to 1,000
+passed or skipped results in reporting order. Counts include results beyond those limits.
+For passed and skipped tests, UIDs longer than 4,096 UTF-16 code units are omitted in full.
+
+Both file paths must pass validation before the run starts. After validation the runner
+attempts both formats even if writing one fails. Check the exit code for runner errors
+such as a write failure or an unmet minimum test count.
+
 ## Read a failure
 
 Read the file even when the test command fails. Always check the process exit status too.

@@ -542,10 +542,23 @@ public class Cart
     build(directory)
     args = [directory / "bin/Debug/net10.0/Reports.dll", "--progress", "off", "--no-ansi"]
     report = directory / "failures.json"
-    cases = json.loads(dotnet(directory, *args, "--list-tests", "json", "--nextunit-json", report))["tests"]
-    if report.exists():
+    html = directory / "run.html"
+    cases = json.loads(dotnet(directory, *args, "--list-tests", "json", "--nextunit-json", report,
+                              "--nextunit-html", html))["tests"]
+    if report.exists() or html.exists():
         raise RuntimeError("Discovery created an execution report")
-    dotnet(directory, *args, "--nextunit-json", report, failure="Test UID: Cart.Plain")
+    dotnet(directory, *args, "--nextunit-json", report, "--nextunit-html", html, failure="Test UID: Cart.Plain")
+    page = html.read_text(encoding="utf-8")
+    if (not all(label in page for label in ("6 results", "Cart.Success", "Cart.Pending", "Cart.Known[key-a]",
+                                           "Position only", "deferred group", "&lt;script&gt;", "default-src 'none'"))
+            or "<script" in page.lower() or "output-only-marker" in page):
+        raise RuntimeError("Incomplete or unsafe HTML report")
+    dotnet(directory, *args, "--nextunit-html", html, failure="requires a new file")
+    dotnet(directory, *args, "--nextunit-html", directory / "report.txt", failure="new .html file")
+    passed = directory / "passed.html"
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Success", "--nextunit-html", passed)
+    if "Tests passed" not in passed.read_text(encoding="utf-8") or html.read_text(encoding="utf-8") != page:
+        raise RuntimeError("Missing passing result or overwritten report")
     raw = report.read_text(encoding="utf-8")
     data = json.loads(raw)
     if (data["schema"] != 1 or not data["completed"] or data["sessionFailed"] is not False

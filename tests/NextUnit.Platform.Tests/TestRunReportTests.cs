@@ -166,6 +166,169 @@ public sealed class TestRunReportTests
     }
 
     [Test]
+    public async Task Html_EncodesUntrustedDataAndSurvivesAJsonCollisionAsync()
+    {
+        var json = NewPath();
+        var html = Path.ChangeExtension(json, ".html");
+        try
+        {
+            var report = new TestRunReport(json, html);
+            const string payload = "<script>alert(1)</script>";
+            var test = new TestCaseDescriptor
+            {
+                Id = new TestCaseId(payload),
+                TestMethod = static (_, _) => Task.CompletedTask,
+                MethodMetadata = new TestMethodMetadata { FilePath = "My  Tests/" + payload + ".cs", LineNumber = 7 }
+            };
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
+            report.Record(test, new ErrorTestNodeStateProperty(new FormatException()), default, payload);
+            report.Record(test, PassedTestNodeStateProperty.CachedInstance, default, null);
+            File.WriteAllText(json, "taken");
+            Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
+            Assert.Equal("taken", File.ReadAllText(json));
+            var page = File.ReadAllText(html);
+            Assert.False(page.Contains("<script", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("<bdi>My  Tests/&lt;script&gt;", page);
+            Assert.Contains("bdi { white-space:pre-wrap }", page);
+            Assert.Contains("line 7", page);
+            Assert.Contains("default-src 'none'", page);
+            Assert.Contains("--nextunit-replay", page);
+        }
+        finally
+        {
+            File.Delete(json);
+            File.Delete(html);
+        }
+    }
+
+    [Test]
+    [Arguments(0, false, false, "No results")]
+    [Arguments(1, false, false, "All tests skipped")]
+    [Arguments(1, true, false, "Run interrupted")]
+    [Arguments(1, false, true, "Session teardown failed")]
+    public async Task Html_IncompleteAndSkippedRunsNeverClaimSuccessAsync(int count, bool interrupted, bool failed, string verdict)
+    {
+        var html = Path.ChangeExtension(NewPath(), ".html");
+        try
+        {
+            var report = new TestRunReport(null, html);
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
+            if (count != 0)
+            {
+                var test = new TestCaseDescriptor { Id = new TestCaseId("Case") };
+                report.Record(test, new SkippedTestNodeStateProperty("later"), default, null);
+            }
+
+            report.Complete(interrupted ? null : failed);
+            var page = File.ReadAllText(html);
+            Assert.Contains(verdict, page);
+            Assert.DoesNotContainSubstring("Tests passed", page);
+        }
+        finally
+        {
+            File.Delete(html);
+        }
+    }
+
+    [Test]
+    public async Task Html_CapsFailuresAndOtherResultsSeparatelyAsync()
+    {
+        var html = Path.ChangeExtension(NewPath(), ".html");
+        try
+        {
+            var report = new TestRunReport(null, html);
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
+            var error = new ErrorTestNodeStateProperty(new InvalidOperationException());
+            for (var i = 0; i < 1002; i++)
+            {
+                var test = new TestCaseDescriptor { Id = new TestCaseId($"Case{i}") };
+                report.Record(test, PassedTestNodeStateProperty.CachedInstance, default, null);
+                report.Record(test, error, default, "failure");
+            }
+
+            report.Complete(sessionFailed: false);
+            var page = File.ReadAllText(html);
+            Assert.Contains("2004 results", page);
+            Assert.Contains("2 additional failures or errors omitted", page);
+            Assert.Contains("2 additional passed or skipped results omitted", page);
+            Assert.Contains("Case999", page);
+            Assert.DoesNotContainSubstring("Case1000", page);
+        }
+        finally
+        {
+            File.Delete(html);
+        }
+    }
+
+    [Test]
+    [Arguments(false, "Tests failed (run interrupted)")]
+    [Arguments(true, "Tests and session teardown failed (run interrupted)")]
+    public async Task Html_InterruptedRunKeepsFailuresVisibleAndOmitsOversizedPassingUidsAsync(bool teardownFailed, string verdict)
+    {
+        var html = Path.ChangeExtension(NewPath(), ".html");
+        try
+        {
+            var report = new TestRunReport(null, html);
+            await Assert.ThrowsAsync<FormatException>(() =>
+                report.ObserveAsync(() => Task.FromException(new FormatException()), CancellationToken.None));
+            var limit = new string('x', 4096);
+            var atLimit = new TestCaseDescriptor { Id = new TestCaseId(limit) };
+            var tooLong = new TestCaseDescriptor { Id = new TestCaseId("Y" + limit) };
+            report.Record(atLimit, PassedTestNodeStateProperty.CachedInstance, default, null);
+            report.Record(tooLong, new SkippedTestNodeStateProperty("skip"), default, null);
+            var failed = new TestCaseDescriptor { Id = new TestCaseId("Broken") };
+            report.Record(failed, new ErrorTestNodeStateProperty(new FormatException()), default, "failure");
+            report.Complete(sessionFailed: teardownFailed);
+            var page = File.ReadAllText(html);
+            Assert.Contains(verdict, page);
+            Assert.Contains("Incomplete results", page);
+            Assert.Contains("Broken", page);
+            Assert.Contains("Long UID omitted", page);
+            Assert.Contains($"<bdi>{limit}</bdi>", page);
+            Assert.DoesNotContainSubstring("<bdi>Yx", page);
+        }
+        finally
+        {
+            File.Delete(html);
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Html_CollisionPreservesExistingFilesAndReportsAllWriteFailuresAsync(bool blockJson)
+    {
+        var json = NewPath();
+        var html = Path.ChangeExtension(json, ".html");
+        try
+        {
+            var report = new TestRunReport(json, html);
+            await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
+            File.WriteAllText(html, "html taken");
+            if (blockJson)
+            {
+                File.WriteAllText(json, "json taken");
+                var error = Assert.Throws<AggregateException>(() => report.Complete(sessionFailed: false));
+                Assert.Equal(2, error.InnerExceptions.Count);
+                Assert.Equal("json taken", File.ReadAllText(json));
+            }
+            else
+            {
+                Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
+                using var parsed = JsonDocument.Parse(File.ReadAllBytes(json));
+                Assert.True(parsed.RootElement.GetProperty("completed").GetBoolean());
+            }
+
+            Assert.Equal("html taken", File.ReadAllText(html));
+        }
+        finally
+        {
+            File.Delete(json);
+            File.Delete(html);
+        }
+    }
+
+    [Test]
     public async Task ConcurrentPublication_OneWriterWinsAsync()
     {
         var path = NewPath();

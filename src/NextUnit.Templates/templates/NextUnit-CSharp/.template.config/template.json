@@ -21,8 +21,13 @@
       "modifiers": [
         {
           "rename": {
-            "Company.TestProject1.csproj.template": "Company.TestProject1.csproj"
+            "Company.TestProject1.csproj.template": "Company.TestProject1.csproj",
+            "global.json.template": "global.json"
           }
+        },
+        {
+          "condition": "(!useMtp)",
+          "exclude": [ "global.json.template" ]
         }
       ]
     }
@@ -67,6 +72,12 @@
       "datatype": "bool",
       "description": "If specified, skips the automatic restore of the project on create.",
       "defaultValue": "false"
+    },
+    "useMtp": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "Create a project-local global.json for dotnet test with Microsoft.Testing.Platform. Use only for standalone projects. It hides inherited SDK and runner settings.",
+      "defaultValue": "false"
     }
   },
   "primaryOutputs": [
@@ -89,10 +100,20 @@
     },
     {
       "id": "runExampleInstructions",
-      "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\")",
+      "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (!useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
         { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor dotnet test (.NET 10 SDK or later), set test.runner to Microsoft.Testing.Platform in global.json.\nThis setting affects all projects using that file." }
+      ],
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true
+    },
+    {
+      "id": "runMtpExample",
+      "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (useMtp)",
+      "description": "Run the sample test",
+      "manualInstructions": [
+        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nThe project-local global.json selects Microsoft.Testing.Platform. It takes precedence over parent SDK and runner settings." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true

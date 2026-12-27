@@ -7,6 +7,10 @@
     "skipRestore": {
       "longName": "no-restore",
       "shortName": ""
+    },
+    "useMtp": {
+      "longName": "use-mtp",
+      "shortName": ""
     }
   },
   "usageExamples": [

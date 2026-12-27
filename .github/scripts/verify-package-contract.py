@@ -60,7 +60,7 @@ def payload(package):
         return [GENERATOR, *INDEX_TOOL, "build/NextUnit.Generator.props"]
     if package == TEMPLATE:
         return ["content/templates/NextUnit-CSharp/" + filename for filename in (
-            "Company.TestProject1.csproj.template", "UnitTest1.cs", "NextUnit.globalconfig",
+            "Company.TestProject1.csproj.template", "UnitTest1.cs", "NextUnit.globalconfig", "global.json.template",
             ".template.config/template.json", ".template.config/dotnetcli.host.json",
         )]
     files = [f"lib/net10.0/{package}.{ext}" for ext in ("dll", "xml")]
