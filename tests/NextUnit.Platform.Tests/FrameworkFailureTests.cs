@@ -447,6 +447,7 @@ public sealed class FrameworkFailureTests
 
             using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
             Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, report.RootElement.GetProperty("sessionFailed").ValueKind);
             Assert.Equal("bad input", report.RootElement.GetProperty("failures")[0].GetProperty("message").GetString());
         }
         finally

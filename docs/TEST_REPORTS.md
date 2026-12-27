@@ -9,13 +9,15 @@ dotnet run --no-build -- --nextunit-json failures.json
 
 Choose a **new** file in an existing, trusted directory for each test application and run.
 The path is relative to the test process's working directory unless absolute. The runner
-normally publishes at session close with a non-overwriting file move and reports
+normally creates the file exclusively at session close and reports
 write errors as session failures. Listing tests does not create a report. Use a different path
 per session, including host retries that start another session. Do not share the destination
-between processes. On Windows choose a directory with appropriate inherited permissions.
+between processes. Read it only after the process exits. On Windows choose a directory
+with appropriate inherited permissions.
 
 On cancellation the runner tries to save an incomplete snapshot before returning control
-to the host. Cancellation takes precedence over write errors. The first cancelled request
+to the host. Cancellation takes precedence over write errors. A later normal session close
+still reports a failed write. The first cancelled request
 can end reporting before concurrent work or teardown finishes. No file is guaranteed
 if discovery or startup failed, execution never began or the host stopped the process.
 
@@ -60,6 +62,8 @@ The following is an example of schema 1.
   with `truncated` indicating any cut here.
   `durationMs` is present for timed results. When available, `location` gives the project-relative
   file and zero-based line of the test declaration, which may differ from the failing statement.
+- Invalid UTF-16 is replaced with U+FFFD. An invalid selector cannot be replayed. Do not
+  construct a selector by parsing a result ID or the message.
 - Messages can contain user data. The report omits separate output, stack trace and artifact
   fields, but exception messages can contain any of these. Protect the file like a test log.
 

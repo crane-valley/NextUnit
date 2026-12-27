@@ -85,6 +85,26 @@ public sealed class TestRunReportTests
     }
 
     [Test]
+    public async Task FailedInterruptedWrite_PreservesCancellationAndFailsSubsequentCloseAsync()
+    {
+        var path = NewPath();
+        try
+        {
+            File.WriteAllText(path, "occupied");
+            var report = new TestRunReport(path);
+            var token = new CancellationToken(canceled: true);
+            await Assert.ThrowsAsync<TaskCanceledException>(() =>
+                report.ObserveAsync(() => Task.FromCanceled(token), token));
+            Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
+            Assert.Equal("occupied", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task CancelledRequest_ReportsEvenWhenHostDoesNotCloseSessionAsync()
     {
         var path = NewPath();
@@ -133,6 +153,7 @@ public sealed class TestRunReportTests
             Assert.False(json.RootElement.GetProperty("completed").GetBoolean());
             var failures = json.RootElement.GetProperty("failures");
             Assert.Equal(1, failures.GetArrayLength());
+            Assert.Equal(1, json.RootElement.GetProperty("summary").GetProperty("total").GetInt32());
             Assert.Equal(JsonValueKind.Null, failures[0].GetProperty("uid").ValueKind);
             Assert.Equal("\ufffd message", failures[0].GetProperty("message").GetString());
         }

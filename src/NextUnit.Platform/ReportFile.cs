@@ -38,30 +38,40 @@ internal static class ReportFile
 
     public static void Write(string destination, Action<Stream> write)
     {
-        // Write beside the destination so a failed serializer never exposes a partial report
-        // at the requested name. On Windows, use the permissions of the trusted parent directory.
-        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        // Serialize before publishing. CreateNew reserves the final name exclusively even on
+        // platforms where a non-overwriting move can race another writer.
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.DeleteOnClose
+        };
         if (!OperatingSystem.IsWindows())
         {
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        var file = new FileStream(temporary, options);
+        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
+        using var buffer = new FileStream(temporary, options);
+        write(buffer);
+        buffer.Position = 0;
+
+        options.Access = FileAccess.Write;
+        options.Options = FileOptions.None;
+        var output = new FileStream(destination, options);
         try
         {
-            using (file)
+            using (output)
             {
-                write(file);
+                buffer.CopyTo(output);
             }
-
-            File.Move(temporary, destination, overwrite: false);
         }
         catch
         {
             try
             {
-                File.Delete(temporary);
+                File.Delete(destination);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
