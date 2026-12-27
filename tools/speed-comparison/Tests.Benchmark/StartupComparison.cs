@@ -13,7 +13,9 @@ internal static class StartupComparison
 
     public static async Task RunAsync(string[] args)
     {
-        if (args.Length != 2 || !int.TryParse(args[1], out var rounds) || rounds is < 1 or > 100)
+        if (args.Length != 2 ||
+            !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var rounds) ||
+            rounds is < 1 or > 100)
         {
             throw new ArgumentException("Expected --startup <rounds> with 1 to 100 measured rounds.");
         }
@@ -89,7 +91,15 @@ internal static class StartupComparison
         }
         finally
         {
-            Directory.Delete(scratch, recursive: true);
+            try
+            {
+                Directory.Delete(scratch, recursive: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A lingering file lock must not replace a benchmark failure or discard valid samples.
+                Console.Error.WriteLine($"Warning: could not remove '{scratch}' ({error.GetType().Name}).");
+            }
         }
 
         Console.WriteLine("### NextUnit short runs (JIT)");
@@ -121,7 +131,7 @@ internal static class StartupComparison
             {
                 [NextUnit.Test]
                 public void Recompiled() =>
-                    NextUnit.Assert.Equal("{{revision}}", System.Environment.GetEnvironmentVariable("{{RevisionVariable}}"));
+                    NextUnit.Assert.Equal("{{revision.ToString(CultureInfo.InvariantCulture)}}", System.Environment.GetEnvironmentVariable("{{RevisionVariable}}"));
             }
             """);
 

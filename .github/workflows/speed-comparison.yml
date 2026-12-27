@@ -147,13 +147,6 @@ jobs:
           MEASURED_RESULTS: tools/speed-comparison/results
         run: python3 .github/scripts/test-speed-summary.py
 
-      - name: Measure NextUnit startup and edit times
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- --startup 5 \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Note whether a history record was produced
         id: history-record
         if: ${{ !cancelled() }}
@@ -203,6 +196,31 @@ jobs:
           path: ${{ env.HISTORY_FILE }}
           if-no-files-found: error
           retention-days: 7
+
+  short-runs:
+    name: Measure short NextUnit runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build the benchmark command
+        run: dotnet build -c Release tools/speed-comparison/Tests.Benchmark
+
+      - name: Measure NextUnit startup and edit times
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --no-build --project tools/speed-comparison/Tests.Benchmark -- --startup 5 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
   comment:
     name: Comment on the pull request

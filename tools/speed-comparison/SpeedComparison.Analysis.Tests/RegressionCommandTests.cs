@@ -10,6 +10,8 @@ public class RegressionCommandTests
     [Test]
     [Arguments("--startup")]
     [Arguments("--startup 0")]
+    [Arguments("--startup +5")]
+    [Arguments("--startup invalid")]
     [Arguments("--startup 101")]
     [Arguments("--startup 2 extra")]
     public async Task Startup_RejectsInvalidRoundsBeforeBuildingAsync(string args, CancellationToken cancellationToken)

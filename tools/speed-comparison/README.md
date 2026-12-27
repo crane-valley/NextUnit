@@ -31,7 +31,8 @@ From the checkout root, run the following command with a round count from 1 to 1
 dotnet run -c Release --project tools/speed-comparison/Tests.Benchmark -- --startup 5
 ```
 
-The speed comparison workflow records the median and individual samples in its job summary.
+The speed comparison workflow records medians and individual samples in a separate job.
+A missing or invalid measurement fails that job without blocking the comparison or its history.
 Each command starts a new process. One warm-up per command is excluded.
 
 - A one-test project measures startup with minimal user code.
