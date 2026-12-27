@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="NextUnit.GuardPositionalUids" Value="true" />
     <Using Include="NextUnit" />
     <GlobalAnalyzerConfigFiles Include="NextUnit.globalconfig" />
   </ItemGroup>

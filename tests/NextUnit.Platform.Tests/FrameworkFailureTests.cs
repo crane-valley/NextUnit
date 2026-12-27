@@ -344,6 +344,15 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public async Task UidFilter_RejectsMissingArgumentsAsync()
+    {
+        var provider = new NextUnitCommandLineOptionsProvider();
+        var result = await provider.ValidateCommandLineOptionsAsync(new Options(null, missingUid: true));
+        Assert.False(result.IsValid);
+        Assert.Contains("--filter-uid", result.ErrorMessage!);
+    }
+
+    [Test]
     public async Task RegexValidation_RejectsInvalidPatternsBeforeFrameworkCreationAsync()
     {
         var provider = new NextUnitCommandLineOptionsProvider();
@@ -484,15 +493,16 @@ public sealed class FrameworkFailureTests
         }
     }
 
-    private sealed class Options(string[]? patterns) : ICommandLineOptions
+    private sealed class Options(string[]? patterns, bool missingUid = false) : ICommandLineOptions
     {
         public bool IsOptionSet(string optionName) =>
-            optionName == NextUnitCommandLineOptionsProvider.TestNameRegexOption && patterns is not null;
+            optionName == "filter-uid" && missingUid
+            || optionName == NextUnitCommandLineOptionsProvider.TestNameRegexOption && patterns is not null;
 
         public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
         {
             arguments = patterns ?? [];
-            return IsOptionSet(optionName);
+            return !missingUid && IsOptionSet(optionName);
         }
     }
 

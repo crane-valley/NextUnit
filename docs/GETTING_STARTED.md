@@ -581,11 +581,34 @@ Repeats add the usual `#0`, `#1` suffixes. Reusing a label for different data ch
 `--nextunit-replay` requires one matching plain test or keyed row, including `[KeyedData]`.
 A missing, ambiguous, filtered, statically skipped, positional or deferred target fails selection.
 It does not add prerequisites or override runtime skips. Use it instead of `--filter-uid` when
-replaying a saved selection. For unkeyed data, rediscover and check the current row before using
-`--filter-uid`. That option continues to select by position, which can point to a different input
-after a reorder, even if the run passes and executes exactly one test.
+replaying a saved selection. For a worked example, see
+[replaying a failure from JSON](TEST_REPORTS.md#replay-a-failure-from-json).
 
-Guarded replay skips unrelated runtime data sources. A plain test does not need to enumerate
+#### Positional UID safety
+
+Suppose row 2 fails for the input named `west`. After reordering, row 2 contains `east`.
+`--filter-uid` can now report one passing test even though `west` is still broken.
+A minimum count checks how many tests ran, not which input ran.
+
+In development builds after 4.2.0, the MTP command line rejects a positional row in a UID
+selection before running tests when you request `--nextunit-json` or `--nextunit-html`.
+New project templates enable this guard even without a report. For an existing project,
+add the following to the test project to get the same behavior:
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="NextUnit.GuardPositionalUids" Value="true" />
+</ItemGroup>
+```
+
+Without a report or the switch, existing projects retain positional selection with a warning.
+Shared diagnostics can hide the text of discovery errors and warnings.
+Listing tests and IDE requests without the CLI filter are unchanged. Guarded selection still
+allows plain tests, keyed rows and entire deferred groups. When you really want a position,
+rediscover, confirm the data order and use `--nextunit-allow-positional` with `--filter-uid`.
+If you cannot confirm the input, run the enclosing suite.
+
+`--nextunit-replay` skips unrelated runtime data sources. A plain test does not need to enumerate
 another method's rows. A selected member or class source still runs through the end, including
 row validation, duplicate-key checks, cleanup and case limits. Classes combined into one source
 still run together because they share the row key space. Keep providers independent. Put
@@ -602,12 +625,13 @@ For repeated UID lookups, a trusted build can export an
 runtime data sources as unresolved. The regular JSON listing below includes the runtime rows.
 
 A console failure includes a `Test UID` when its test can be
-selected individually. This works even if multiple rows share a display name. For example,
-if a failure shows `Test UID: Shop.Tests.CheckoutTests.Discount[1]`, run the following
-from the same project directory using the same build:
+selected individually. This works even if multiple rows share a display name. For a plain
+test or keyed row, use `--nextunit-replay`. For a positional UID such as
+`Shop.Tests.CheckoutTests.Discount[1]`, first list the tests in the same build and verify
+the current input. Only then opt in to running the **current position**:
 
 ```shell
-dotnet run --no-build -- --filter-uid 'Shop.Tests.CheckoutTests.Discount[1]' --minimum-expected-tests 1
+dotnet run --no-build -- --filter-uid 'Shop.Tests.CheckoutTests.Discount[1]' --nextunit-allow-positional --minimum-expected-tests 1
 ```
 
 Copy just the UID as one argument. A `Deferred group UID (all rows)` selects the whole data
@@ -788,6 +812,7 @@ discovery and execution hosts when they run in separate processes.
 
 For Microsoft.Testing.Platform, list the tests and copy an exact `uid` into the second
 command. Use the same build and row order. A deferred data source selects the whole group.
+For a positional UID see [positional UID safety](#positional-uid-safety).
 
 ```bash
 dotnet run --no-build -- --list-tests json

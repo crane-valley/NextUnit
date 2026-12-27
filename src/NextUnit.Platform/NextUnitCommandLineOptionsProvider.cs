@@ -17,6 +17,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string TestNameRegexOption = "test-name-regex";
     public const string ExplicitOption = "explicit";
     public const string ReplayOption = "nextunit-replay";
+    public const string AllowPositionalOption = "nextunit-allow-positional";
     public const string JsonOption = "nextunit-json";
     public const string HtmlOption = "nextunit-html";
 
@@ -95,6 +96,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                AllowPositionalOption,
+                "Allow --filter-uid to select rows by their current position after checking the data order.",
+                ArgumentArity.Zero,
+                isHidden: false),
+
+            new CommandLineOption(
                 JsonOption,
                 "Save the summary and failure details to a new .json file.",
                 ArgumentArity.ExactlyOne,
@@ -132,6 +139,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         try
         {
             _ = GetReplayUid(commandLineOptions);
+            _ = GetFilteredUids(commandLineOptions);
             _ = ReportFile.GetPath(commandLineOptions, JsonOption, ".json");
             _ = ReportFile.GetPath(commandLineOptions, HtmlOption, ".html");
         }
@@ -141,6 +149,26 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         }
 
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    internal static string[]? GetFilteredUids(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet("filter-uid") != true)
+        {
+            if (options?.IsOptionSet(AllowPositionalOption) == true)
+            {
+                throw new ArgumentException("--nextunit-allow-positional requires --filter-uid.");
+            }
+
+            return null;
+        }
+
+        if (!options.TryGetOptionArgumentList("filter-uid", out var uids) || uids is not { Length: > 0 })
+        {
+            throw new ArgumentException("--filter-uid requires at least one UID.");
+        }
+
+        return options.IsOptionSet("list-tests") || options.IsOptionSet(AllowPositionalOption) ? null : uids;
     }
 
     internal static string? GetReplayUid(ICommandLineOptions? options)

@@ -13,6 +13,10 @@ internal enum SelectionKind
 
 internal static class TestSelection
 {
+    public const string PositionAdvice = "Position only: a different input can pass after reordering. "
+        + "Rediscover and check the order before using --filter-uid with --nextunit-allow-positional. "
+        + "For stable replay, use a public key with --nextunit-replay.";
+
     public static SelectionKind Kind(TestCaseDescriptor test)
     {
         var uid = test.DeferredGroupUid ?? test.Id.Value;
@@ -39,6 +43,28 @@ internal static class TestSelection
         return test.Arguments is null && test.TestMethodWithArguments is null
             ? SelectionKind.Test
             : SelectionKind.Position;
+    }
+
+    public static void CheckPositions(IReadOnlyList<TestCaseDescriptor> cases, HashSet<string> uids, bool guard)
+    {
+        foreach (var test in cases)
+        {
+            if (!uids.Contains(test.Id.Value) || Kind(test) != SelectionKind.Position)
+            {
+                continue;
+            }
+
+            const string warning = "--filter-uid selects a position. A different input can pass after reordering. "
+                + "Use TestDataRow.Key or [KeyedData] with --nextunit-replay.";
+            if (guard)
+            {
+                throw new InvalidOperationException(warning
+                    + " To run the current position, rediscover, check the order and add --nextunit-allow-positional.");
+            }
+
+            Diagnostics.SafeWriteError("[NextUnit] Warning: " + warning);
+            return;
+        }
     }
 
     private static bool IsUsableUid(string uid)
@@ -140,7 +166,7 @@ internal static class TestSelection
         if (kind is SelectionKind.Position or SelectionKind.DeferredGroup)
         {
             throw new InvalidOperationException(
-                "Replay needs one stable test or row. Use TestDataRow.Key or [KeyedData], or rediscover and select the current position or group with --filter-uid.");
+                "Replay needs one stable test or row. Use TestDataRow.Key or [KeyedData], or rediscover the input and run its enclosing suite.");
         }
 
         return match;

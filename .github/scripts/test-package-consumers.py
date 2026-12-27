@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -226,14 +227,18 @@ public class Cart
     {
         var rotate = File.Exists(Path.Combine(AppContext.BaseDirectory, "rotate"));
         foreach (int id in rotate ? new[] { 2, 3, 1 } : new[] { 1, 2, 3 })
-            yield return new TestDataRow<int>(id, displayName: "same") { Key = "parcel-" + id };
+            yield return new TestDataRow<int>(id, displayName: "same")
+            {
+                Key = File.Exists(Path.Combine(AppContext.BaseDirectory, "unkeyed")) ? null : "parcel-" + id
+            };
     }
 
-    [Test, TestData(nameof(Rows)), Repeat(2)]
+    [Test, TestData(nameof(Rows)), Repeat(2), NotInParallel]
     public void Verify(int id)
     {
         File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "observed"), id.ToString());
-        Assert.NotEqual(2, id);
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "fixed")))
+            Assert.NotEqual(2, id);
     }
 
     [Test, Arguments(1)]
@@ -262,6 +267,82 @@ public class Cart
     dotnet(directory, *args, "--nextunit-replay", "Cart.Missing", failure="Replay UID is missing")
     dotnet(directory, *args, "--nextunit-replay", target, "--test-name", "Other", failure="filtered out")
     dotnet(directory, *args, "--nextunit-replay", target, "--filter-uid", target, failure="Choose either")
+
+    dotnet(directory, *args, "--nextunit-allow-positional", failure="requires --filter-uid")
+    dotnet(directory, *args, "--filter-uid", "Cart.Indexed[0]", "--nextunit-html", directory / "guard.html",
+           failure="--nextunit-allow-positional")
+    blocked = (directory / "guard.html").read_text(encoding="utf-8")
+    if "Test discovery failed" not in blocked or "0 results recorded" not in blocked:
+        raise RuntimeError("An unsafe HTML report run must stop before executing tests.")
+    observed = binary / "observed"
+    keyed = directory / "keyed.json"
+    dotnet(directory, *args, "--filter-uid", target, "--nextunit-json", keyed, failure="Test UID: " + target)
+
+    def sample(report, expected_error=None, *options):
+        run = subprocess.run(
+            [sys.executable, ROOT / "samples/replay-failure.py", args[0], report, *options],
+            cwd=directory, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        if ((expected_error and (not run.returncode or expected_error not in run.stdout))
+                or (not expected_error and run.returncode)):
+            raise RuntimeError(f"Unexpected replay sample result: {run.stdout}")
+
+    (binary / "rotate").unlink()
+    sample(keyed, "Replay failed")
+    malformed = directory / "bad.json"
+    for changes in ({"total": True}, {"errors": -1, "failed": 2}):
+        data = json.loads(keyed.read_text(encoding="utf-8"))
+        data["summary"].update(changes)
+        malformed.write_text(json.dumps(data))
+        sample(malformed, "inconsistent counts")
+    (binary / "fixed").touch()
+    sample(keyed)
+    (binary / "fixed").unlink()
+    if observed.read_text() != "22222":
+        raise RuntimeError("The agent sample did not select only the same input before and after repair.")
+
+    # The same stored position now identifies a passing input despite the original failure.
+    (binary / "unkeyed").touch()
+    indexed = directory / "indexed.json"
+    page = directory / "indexed.html"
+    output = dotnet(directory, *args, "--test-name", "same*", "--nextunit-json", indexed, "--nextunit-html", page,
+                    failure="Position only:")
+    for text in (output, page.read_text(encoding="utf-8")):
+        if "Rediscover" not in text or "--nextunit-allow-positional" not in text:
+            raise RuntimeError("Missing positional selection instructions.")
+    positions = json.loads(indexed.read_text(encoding="utf-8"))
+    if (positions["summary"]["failed"] != 2 or positions["summary"]["errors"]
+            or sorted(observed.read_text()[5:]) != list("112233")):
+        raise RuntimeError("Expected both repetitions of the second input to fail before reordering.")
+    row = positions["failures"][0]
+    if row["selection"] != "position" or row["replayable"] or not row["positionDependent"]:
+        raise RuntimeError("Expected a positional dynamic row.")
+    (binary / "rotate").touch()
+    observed.write_text("")
+    sample(indexed, "Expected one failure")
+    sample(indexed, "Unsafe selection", "--index", "0")
+    saved = ["--filter-uid", row["uid"], "--minimum-expected-tests", "1"]
+    rejected = directory / "rejected.json"
+    dotnet(directory, *args, *saved, "--nextunit-json", rejected, failure="--nextunit-allow-positional")
+    result = json.loads(rejected.read_text())
+    if result["completed"] or result["summary"]["total"] or observed.read_text():
+        raise RuntimeError("A saved position must not silently select a different input.")
+    output = dotnet(directory, *args, *saved)
+    if "A different input can pass" not in output or observed.read_text() != "3":
+        raise RuntimeError("Legacy positional selection must warn even on success.")
+    dotnet(directory, *args, *saved, "--nextunit-json", directory / "explicit.json", "--nextunit-allow-positional")
+    explicit = json.loads((directory / "explicit.json").read_text(encoding="utf-8"))
+    if (observed.read_text() != "33" or not explicit["completed"]
+            or explicit["summary"]["total"] != 1 or explicit["summary"]["passed"] != 1):
+        raise RuntimeError("Explicit positional selection did not run the current row.")
+
+    runtime = binary / "Replay.runtimeconfig.json"
+    config = json.loads(runtime.read_text(encoding="utf-8-sig"))
+    config["runtimeOptions"].setdefault("configProperties", {})["NextUnit.GuardPositionalUids"] = True
+    runtime.write_text(json.dumps(config))
+    dotnet(directory, *args, *saved, failure="--nextunit-allow-positional")
+    if observed.read_text() != "33":
+        raise RuntimeError("The project guard must work without a report.")
 
 
 def check_isolated_replay(root):
