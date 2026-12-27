@@ -158,7 +158,7 @@ internal sealed partial class TestRunReport
         var guidance = result.Selection switch
         {
             SelectionKind.Test or SelectionKind.KeyedRow => "Use <code>--nextunit-replay</code> with the UID above.",
-            SelectionKind.Position => "Position only. Rediscover the row before using <code>--filter-uid</code>.",
+            SelectionKind.Position => Escape(TestSelection.PositionAdvice),
             SelectionKind.DeferredGroup => "<code>--filter-uid</code> selects the entire deferred group.",
             _ => "No selection is available."
         };

@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identify startup failures even when the host sends an empty run after discovery fails.
 - Give member and class data rows a public `TestDataRow<T>.Key` to preserve identity across reordering.
   Use `--nextunit-replay` for a single stable test or keyed row. Position-based failures now explain
-  when to rediscover. Existing `--filter-uid` selections keep their current semantics.
+  when to rediscover. Existing projects retain positional `--filter-uid` selection with a warning.
+  New templates and JSON/HTML report runs [require confirmation](docs/GETTING_STARTED.md#positional-uid-safety)
+  with `--nextunit-allow-positional` for those selections. See the [agent example](samples/replay-failure.py).
 
 ### Performance
 

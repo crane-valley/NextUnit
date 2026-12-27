@@ -56,7 +56,7 @@ public sealed class DynamicDataFilteringIntegrationTests
                 var node = update.TestNode;
                 var failure = Assert.Single(node.Properties.OfType<FailedTestNodeStateProperty>());
                 var hint = deferred ? $"Deferred group UID (all rows): {ids[0].Value}" : $"Test UID: {node.Uid.Value}";
-                var warning = deferred ? "" : "Position only: rediscover after reordering data. Use a public key for stable replay." + Environment.NewLine;
+                var warning = deferred ? "" : TestSelection.PositionAdvice + Environment.NewLine;
                 Assert.Equal($"unexpected row{Environment.NewLine}{warning}{hint}", failure.Explanation);
                 Assert.Equal(!deferred, ids.Contains(node.Uid));
             }
@@ -101,6 +101,7 @@ public sealed class DynamicDataFilteringIntegrationTests
         };
         var group = TestDataExpander.ExpandSingle(source).Single();
         Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay([group], group.Id.Value));
+        TestSelection.CheckPositions([group], [group.Id.Value], guard: true);
     }
 
     [Test]
@@ -131,6 +132,29 @@ public sealed class DynamicDataFilteringIntegrationTests
         Assert.True(cases[0].WithSkipReason("skipped").IsKeyedRow);
         Assert.False(cases[1].IsKeyedRow);
         Assert.Throws<InvalidOperationException>(() => TestSelection.RequireReplay(cases, cases[1].Id.Value));
+        TestSelection.CheckPositions(cases, [cases[0].Id.Value], guard: true);
+        var blocked = Assert.Throws<InvalidOperationException>(() =>
+            TestSelection.CheckPositions(cases, [cases[0].Id.Value, cases[1].Id.Value], guard: true));
+        Assert.Contains("--nextunit-allow-positional", blocked.Message);
+        Assert.Contains(cases[1].Id.Value, blocked.Message);
+        Assert.False(blocked.Message.Contains(cases[0].Id.Value, StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void PositionalGuard_BoundsTheMessageAndRejectsUnprintableSelectors()
+    {
+        static TestCaseDescriptor Row(string uid) => new()
+        {
+            Id = new TestCaseId(uid),
+            TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+        };
+
+        var rows = new[] { Row("bad\nuid"), Row(new string('x', 512)), Row("Row[2]"), Row("Row[3]") };
+        var blocked = Assert.Throws<InvalidOperationException>(() =>
+            TestSelection.CheckPositions(rows, rows.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal), guard: true));
+        Assert.Contains("(UID omitted), (UID omitted), Row[2] (+1 more)", blocked.Message);
+        Assert.False(blocked.Message.Contains("bad", StringComparison.Ordinal));
+        Assert.False(blocked.Message.Contains("Row[3]", StringComparison.Ordinal));
     }
 
     [Test]

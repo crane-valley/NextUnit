@@ -38,6 +38,8 @@ internal sealed class NextUnitFramework :
     private TestCaseBuild? _currentBuild;
     private readonly TestFilterConfiguration _filterConfig;
     private readonly string? _replayUid;
+    private readonly HashSet<string>? _filteredUids;
+    private readonly bool _guardPositions;
     private readonly TestRunReport? _report;
     private readonly NextUnitTrxCapability? _trx;
 
@@ -66,6 +68,15 @@ internal sealed class NextUnitFramework :
         if (jsonPath is not null || htmlPath is not null)
         {
             _report = new TestRunReport(jsonPath, htmlPath);
+        }
+
+        // Validate an explicit CLI selection before session setup. Listing and hosts
+        // that only send request-local UID filters do not supply this run-wide guard.
+        if (NextUnitCommandLineOptionsProvider.GetFilteredUids(options) is { } uids)
+        {
+            _filteredUids = uids.ToHashSet(StringComparer.Ordinal);
+            _guardPositions = _report is not null
+                || (AppContext.TryGetSwitch("NextUnit.GuardPositionalUids", out var guard) && guard);
         }
 
         _trx = capabilities?.Capabilities.OfType<NextUnitTrxCapability>().SingleOrDefault();
@@ -584,6 +595,10 @@ internal sealed class NextUnitFramework :
         {
             allTestCases = [TestSelection.RequireReplay(allTestCases, _replayUid)];
         }
+        else if (_filteredUids is not null)
+        {
+            TestSelection.CheckPositions(allTestCases, _filteredUids, _guardPositions);
+        }
 
         // Get global lifecycle methods from the registry and set on engine (one-time).
         lock (_testCasesGate)
@@ -818,7 +833,7 @@ internal sealed class NextUnitFramework :
 
             if (kind == SelectionKind.Position)
             {
-                message += Environment.NewLine + "Position only: rediscover after reordering data. Use a public key for stable replay.";
+                message += Environment.NewLine + TestSelection.PositionAdvice;
             }
 
             var label = test.DeferredGroupUid is null ? "Test UID" : "Deferred group UID (all rows)";

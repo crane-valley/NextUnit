@@ -116,7 +116,7 @@ argument, never as shell code. `positionDependent` indicates a positional select
 | --- | --- | --- |
 | `test` | true | Use `--nextunit-replay` with the plain test UID. |
 | `keyed` | true | Use `--nextunit-replay` with the public row key in its UID. |
-| `position` | false | Rediscover, confirm the current row and use `--filter-uid` only for that order. |
+| `position` | false | Rediscover and confirm the input before using `--filter-uid` with `--nextunit-allow-positional`. |
 | `deferredGroup` | false | `--filter-uid` selects the entire group. Its individual rows cannot be selected. |
 | `unavailable` | false | No usable selector. `uid` is null, for example for synthetic teardown errors. |
 
@@ -127,3 +127,20 @@ dotnet run --no-build -- --nextunit-replay 'Cart.Verify:Cart.Rows[key-small]' --
 `replayable` describes the kind of selector. A changed build, key, filter or prerequisite can still
 prevent a run. Check the exit code and the executed test count. See
 [stable row keys](GETTING_STARTED.md#replay-a-stable-row-after-reordering-data) for selection details.
+
+## Replay a failure from JSON
+
+[The Python sample](../samples/replay-failure.py) needs only Python 3.9+ and the .NET CLI.
+Use it with a trusted build and a report from that project. First run the tests with
+`--nextunit-json` and a new output path. Check the original exit code and keep the file from
+that run. Rebuild the test project after editing. From the original working directory
+(usually the test project), pass the test DLL and the report to the sample. Adjust the paths as needed:
+
+```shell
+python ../../samples/replay-failure.py bin/Release/net10.0/Tests.dll failures.json
+```
+
+For several failures, choose a zero-based `--index` from that specific file. The sample rejects
+incomplete reports, omitted failures and unsafe selectors. It passes one UID as a process argument,
+uses a fresh report for verification, and succeeds only on a clean exit with exactly one passing test.
+Run the full suite before merging. A successful replay cannot verify other inputs or detect a reused key.

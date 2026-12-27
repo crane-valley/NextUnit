@@ -13,14 +13,15 @@ internal enum SelectionKind
 
 internal static class TestSelection
 {
-    public static SelectionKind Kind(TestCaseDescriptor test)
-    {
-        var uid = test.DeferredGroupUid ?? test.Id.Value;
-        if (!IsUsableUid(uid))
-        {
-            return SelectionKind.Unavailable;
-        }
+    public const string PositionAdvice = "Position only: a different input can pass after reordering. "
+        + "Rediscover and check the order before using --filter-uid with --nextunit-allow-positional. "
+        + "For stable replay, use a public key with --nextunit-replay.";
 
+    public static SelectionKind Kind(TestCaseDescriptor test) =>
+        IsUsableUid(test.DeferredGroupUid ?? test.Id.Value) ? Classify(test) : SelectionKind.Unavailable;
+
+    private static SelectionKind Classify(TestCaseDescriptor test)
+    {
         if (test.DeferredGroupUid is not null || test.DeferredDataSource is not null)
         {
             return SelectionKind.DeferredGroup;
@@ -39,6 +40,42 @@ internal static class TestSelection
         return test.Arguments is null && test.TestMethodWithArguments is null
             ? SelectionKind.Test
             : SelectionKind.Position;
+    }
+
+    public static void CheckPositions(IReadOnlyList<TestCaseDescriptor> cases, HashSet<string> uids, bool guard)
+    {
+        List<string>? positions = null;
+        var count = 0;
+        foreach (var test in cases)
+        {
+            var uid = test.Id.Value;
+            // A UID that cannot safely be printed can still match the raw request.
+            if (!uids.Contains(uid) || Classify(test) != SelectionKind.Position)
+            {
+                continue;
+            }
+
+            if (++count <= 3)
+            {
+                (positions ??= []).Add(uid.Length <= 256 && IsUsableUid(uid) ? uid : "(UID omitted)");
+            }
+        }
+
+        if (positions is null)
+        {
+            return;
+        }
+
+        var more = count > positions.Count ? $" (+{count - positions.Count} more)" : "";
+        var warning = $"--filter-uid selects by position: {string.Join(", ", positions)}{more}. "
+            + "A different input can pass after reordering. Use TestDataRow.Key or [KeyedData] with --nextunit-replay.";
+        if (guard)
+        {
+            throw new InvalidOperationException(warning
+                + " To run the current positions, rediscover, check the order and add --nextunit-allow-positional.");
+        }
+
+        Diagnostics.SafeWriteError("[NextUnit] Warning: " + warning);
     }
 
     private static bool IsUsableUid(string uid)
@@ -140,7 +177,9 @@ internal static class TestSelection
         if (kind is SelectionKind.Position or SelectionKind.DeferredGroup)
         {
             throw new InvalidOperationException(
-                "Replay needs one stable test or row. Use TestDataRow.Key or [KeyedData], or rediscover and select the current position or group with --filter-uid.");
+                "Replay needs one stable test or row. " + (kind == SelectionKind.DeferredGroup
+                    ? "Use --filter-uid to run the entire deferred group."
+                    : PositionAdvice));
         }
 
         return match;
