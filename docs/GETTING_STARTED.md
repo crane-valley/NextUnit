@@ -63,21 +63,28 @@ with a .NET 10 or later SDK. Run the commands from a new directory outside a rep
 that manages SDK versions centrally.
 
 ```sh
+dotnet --version
 dotnet new nextunit --name Checkout.Tests --use-mtp
 cd Checkout.Tests
+dotnet --version
 dotnet test --minimum-expected-tests 1
 ```
 
-Expect one passing test named `AddsTwoNumbers`. This option creates a project-local
-`global.json` containing only the Microsoft.Testing.Platform runner setting. Running the
-command **inside** the generated directory matters. The SDK uses the nearest configuration,
-so this file can hide an inherited SDK pin or other parent settings.
+The two SDK versions should match. Expect one passing test named `AddsTwoNumbers`.
+The .NET CLI template records the SDK running `dotnet new` as `sdk.version` in the generated
+`global.json` alongside the Microsoft.Testing.Platform runner. For example, creating the project
+with SDK 10 on a machine that also has SDK 11 keeps the project on SDK 10.
+
+Run `dotnet test` **inside** the generated directory. The local file takes precedence there.
+It does not copy parent settings such as `rollForward`, `allowPrerelease` or custom SDK paths.
+On another machine, install a compatible SDK or review the
+[SDK selection rules](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json).
+If a template host supplies no SDK version, the file selects only the runner.
 
 For an existing repository use the default template. It leaves the parent configuration
 intact and creates no local `global.json`. Review the repository's runner settings before
 changing them. Use `dotnet run -- --minimum-expected-tests 1` without changing the SDK
-configuration. Existing projects can also enable the
-[collection comparison warning](#collection-assertions) provided by new templates.
+configuration.
 
 ### Manual project setup
 
@@ -97,6 +104,11 @@ cd MyProject.Tests
 # Add the complete NextUnit package
 dotnet add package NextUnit
 ```
+
+When moving existing tests, enable [NU0025](#collection-assertions) in `.editorconfig`
+and review calls to `Assert.NotEqual` on arrays and lists. Use `Assert.NotSequenceEqual`
+for ordered content changes. If an exception must match exactly, use
+[`ThrowsExactly` or `ThrowsExactlyAsync`](#exception-assertions).
 
 ### Configure Your Project
 

@@ -1,4 +1,9 @@
 {
+  //#if (CreatingSdk != null && CreatingSdk != "")
+  "sdk": {
+    "version": "NextUnitCreatingSdkVersion"
+  },
+  //#endif
   "test": {
     "runner": "Microsoft.Testing.Platform"
   }
