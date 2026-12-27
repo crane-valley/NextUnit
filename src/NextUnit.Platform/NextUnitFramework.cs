@@ -70,8 +70,8 @@ internal sealed class NextUnitFramework :
             _report = new TestRunReport(jsonPath, htmlPath);
         }
 
-        // Only explicit CLI runs can replay saved positions. Keep discovery and the IDE's
-        // request-local selections independent of this process-wide filter.
+        // Validate an explicit CLI selection before session setup. Listing and hosts
+        // that only send request-local UID filters do not supply this run-wide guard.
         if (NextUnitCommandLineOptionsProvider.GetFilteredUids(options) is { } uids)
         {
             _filteredUids = uids.ToHashSet(StringComparer.Ordinal);

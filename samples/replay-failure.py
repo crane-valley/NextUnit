@@ -54,6 +54,8 @@ def main():
         ])
         if run.returncode != 0:
             raise SystemExit("Replay failed. Check the test and the runner diagnostics.")
+        if not report.is_file():
+            raise SystemExit("Replay exited successfully without writing the requested JSON report.")
         counts, failures = read_completed(report)
         if counts["total"] != 1 or counts["passed"] != 1 or failures:
             raise SystemExit("The selected test did not pass exactly once.")

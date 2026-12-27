@@ -603,7 +603,8 @@ add the following to the test project to get the same behavior:
 
 Without a report or the switch, existing projects retain positional selection with a warning.
 Shared diagnostics can hide the text of discovery errors and warnings.
-Listing tests and IDE requests without the CLI filter are unchanged. Guarded selection still
+The CLI filter applies to the session before setup. Listing tests and requests from IDEs
+that do not pass a CLI filter are unchanged. Guarded selection still
 allows plain tests, keyed rows and entire deferred groups. When you really want a position,
 rediscover, confirm the data order and use `--nextunit-allow-positional` with `--filter-uid`.
 If you cannot confirm the input, run the enclosing suite.

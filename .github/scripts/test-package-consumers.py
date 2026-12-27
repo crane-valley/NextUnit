@@ -242,7 +242,11 @@ public class Cart
     }
 
     [Test, Arguments(1)]
-    public void Indexed(int id) => throw new Exception("Positional row ran");
+    public void Indexed(int id)
+    {
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "unexpected"), id.ToString());
+        throw new Exception("Positional row ran");
+    }
 
     [Test, KeyedData("one")]
     public void Known(string key) => Assert.Equal("one", key);
@@ -272,7 +276,8 @@ public class Cart
     dotnet(directory, *args, "--filter-uid", "Cart.Indexed[0]", "--nextunit-html", directory / "guard.html",
            failure="--nextunit-allow-positional")
     blocked = (directory / "guard.html").read_text(encoding="utf-8")
-    if "Test discovery failed" not in blocked or "0 results recorded" not in blocked:
+    if ((binary / "unexpected").exists() or "Test discovery failed" not in blocked
+            or "0 results recorded" not in blocked):
         raise RuntimeError("An unsafe HTML report run must stop before executing tests.")
     observed = binary / "observed"
     keyed = directory / "keyed.json"
@@ -323,8 +328,11 @@ public class Cart
     sample(indexed, "Unsafe selection", "--index", "0")
     saved = ["--filter-uid", row["uid"], "--minimum-expected-tests", "1"]
     rejected = directory / "rejected.json"
-    dotnet(directory, *args, *saved, "--nextunit-json", rejected, failure="--nextunit-allow-positional")
-    result = json.loads(rejected.read_text())
+    blocked = dotnet(directory, *args, "--filter-uid", "Cart.Known[key-one]", row["uid"],
+                     "--nextunit-json", rejected, failure="--nextunit-allow-positional")
+    if row["uid"] not in blocked or "Cart.Known[key-one]" in blocked:
+        raise RuntimeError("The guard must identify only the positional selection.")
+    result = json.loads(rejected.read_text(encoding="utf-8"))
     if result["completed"] or result["summary"]["total"] or observed.read_text():
         raise RuntimeError("A saved position must not silently select a different input.")
     output = dotnet(directory, *args, *saved)
@@ -341,6 +349,9 @@ public class Cart
     config["runtimeOptions"].setdefault("configProperties", {})["NextUnit.GuardPositionalUids"] = True
     runtime.write_text(json.dumps(config))
     dotnet(directory, *args, *saved, failure="--nextunit-allow-positional")
+    listing = json.loads(dotnet(directory, *args, "--list-tests", "json", "--filter-uid", row["uid"]))
+    if [test["uid"] for test in listing["tests"]] != [row["uid"]]:
+        raise RuntimeError("The positional guard must not prevent discovery.")
     if observed.read_text() != "33":
         raise RuntimeError("The project guard must work without a report.")
 

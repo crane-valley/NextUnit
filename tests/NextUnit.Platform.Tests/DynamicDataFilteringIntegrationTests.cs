@@ -136,6 +136,25 @@ public sealed class DynamicDataFilteringIntegrationTests
         var blocked = Assert.Throws<InvalidOperationException>(() =>
             TestSelection.CheckPositions(cases, [cases[0].Id.Value, cases[1].Id.Value], guard: true));
         Assert.Contains("--nextunit-allow-positional", blocked.Message);
+        Assert.Contains(cases[1].Id.Value, blocked.Message);
+        Assert.False(blocked.Message.Contains(cases[0].Id.Value, StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void PositionalGuard_BoundsTheMessageAndRejectsUnprintableSelectors()
+    {
+        static TestCaseDescriptor Row(string uid) => new()
+        {
+            Id = new TestCaseId(uid),
+            TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+        };
+
+        var rows = new[] { Row("bad\nuid"), Row(new string('x', 512)), Row("Row[2]"), Row("Row[3]") };
+        var blocked = Assert.Throws<InvalidOperationException>(() =>
+            TestSelection.CheckPositions(rows, rows.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal), guard: true));
+        Assert.Contains("(UID omitted), (UID omitted), Row[2] (+1 more)", blocked.Message);
+        Assert.False(blocked.Message.Contains("bad", StringComparison.Ordinal));
+        Assert.False(blocked.Message.Contains("Row[3]", StringComparison.Ordinal));
     }
 
     [Test]
