@@ -243,6 +243,7 @@ For CI logs or reports that others will read, set `NEXTUNIT_SHARED_DIAGNOSTICS=1
 process. This also hides private messages, stack traces, tags, captured output and attachments
 from NextUnit results. Public UIDs and direct console writes remain visible. See
 [Shared diagnostics](docs/GETTING_STARTED.md#shared-diagnostics) for scope and host setup.
+Use the [GitHub Actions example](docs/CI_CD_INTEGRATION.md#share-only-json-and-html) to save only JSON and HTML.
 
 ## Independent data by key
 

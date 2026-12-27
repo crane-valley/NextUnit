@@ -63,6 +63,28 @@ dotnet run --project tests/MyProject.Tests/MyProject.Tests.csproj -- \
 
 ## GitHub Actions
 
+### Share only JSON and HTML
+
+For development builds after 4.2.0, use the [shared report workflow](../samples/ci-shared-reports.yml)
+with its [upload check](../samples/check-shared-reports.py). To try it on trusted pushes to `main`, copy
+the YAML into `.github/workflows/`, keep the Python file in `samples/` and set `PROJECT` to one NextUnit
+MTP test project. The sample targets .NET 10 and uses Python 3 on the Ubuntu runner.
+
+The test step sets `NEXTUNIT_SHARED_DIAGNOSTICS=1`, creates a new directory under `RUNNER_TEMP` and
+discards the test command's stdout and stderr. A test failure still fails the job. The next step checks
+both reports, even on failure. Only `run.json` and `run.html` are uploaded, with three days of retention.
+Missing, interrupted, empty and detailed reports block upload. Build logs are still visible to job readers.
+Reproduce failures privately when you need detailed diagnostics.
+
+Use this only for reviewed code. A test can write its own files or forge the markers. Anyone with
+access to the artifact can see public names and keys. Review them before enabling uploads and
+[inspect both files](TEST_REPORTS.md#share-a-report) before forwarding them outside the repository.
+
+### Keep TRX for internal use
+
+This example uploads TRX files. They can include host names, paths and diagnostics.
+Use it only where everyone with artifact access may see those details.
+
 ```yaml
 name: Tests
 

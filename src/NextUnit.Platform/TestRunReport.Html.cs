@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using NextUnit.Internal;
 
 namespace NextUnit.Platform;
 
@@ -41,6 +42,7 @@ internal sealed partial class TestRunReport
             <html lang="en">
             <head>
               <meta charset="utf-8">
+              <meta name="nextunit-shared-diagnostics" content="{{(DiagnosticPolicy.Shared ? "true" : "false")}}">
               <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <title>{{verdict}} · NextUnit</title>

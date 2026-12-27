@@ -191,6 +191,7 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         using var writer = new Utf8JsonWriter(stream);
         writer.WriteStartObject();
         writer.WriteNumber("schema", 1);
+        writer.WriteBoolean("sharedDiagnostics", DiagnosticPolicy.Shared);
         writer.WriteBoolean("completed", !_interrupted && _startupFailure is null && sessionFailed == false);
         if (_startupFailure is { } startup)
         {

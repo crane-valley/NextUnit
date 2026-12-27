@@ -59,6 +59,21 @@ shown by the platform carries no original type or stack trace. Selection UIDs an
 keys remain visible in both formats. Check the [scope of shared diagnostics](GETTING_STARTED.md#shared-diagnostics)
 before distributing any output.
 
+The [GitHub Actions example](CI_CD_INTEGRATION.md#share-only-json-and-html) checks for
+`"sharedDiagnostics": true` in JSON and a `nextunit-shared-diagnostics` HTML meta tag with
+`content="true"`. These indicate the writer's mode. They do not authenticate the files or
+inspect the contents of public identifiers. Treat missing or false markers as private.
+
+Inspect a local copy in a private environment before handing off the files.
+
+1. Check `resultUid` and `uid` in JSON. Open the HTML offline and check the names and row keys
+   for passing and skipped tests too. Replace sensitive names or keys in the tests and rerun.
+2. Search **both** files for the runner's host name, user name, workspace and home paths
+   (including escaped separators), internal project names and any known private test values.
+   Check the original runner's values, which may differ from your local machine.
+3. Share only the reviewed `run.json` and `run.html`. Leave out TRX (including `computerName`,
+   `storage` and `codeBase`), console and build logs, attachments and the rest of `TestResults`.
+
 ## Read a failure
 
 Read the file even when the test command fails. Always check the process exit status too.
@@ -67,6 +82,7 @@ The following is an example of schema 1.
 ```json
 {
   "schema": 1,
+  "sharedDiagnostics": false,
   "completed": true,
   "sessionFailed": false,
   "summary": { "total": 1, "passed": 0, "skipped": 0, "failed": 1, "errors": 0, "omittedFailures": 0 },
