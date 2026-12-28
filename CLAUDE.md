@@ -20,7 +20,6 @@ After PR merge, create GitHub Release → auto-publishes to NuGet
 
 Cadence guardrail (`docs/RELEASE_PROCESS.md`, "Release cadence"):
 
-- Releases follow that cadence rule, not "the work is done, so ship it".
 - Never open a release PR within 30 days of the previous tag without `RELEASE-CADENCE-EXCEPTION:
   <reason>` in the PR body. An urgent PATCH or MINOR still carries the token, stating the urgent
   reason: the policy exempts it from the 30-day bar, not from the token, and the guard is mechanical.
@@ -32,6 +31,5 @@ Cadence guardrail (`docs/RELEASE_PROCESS.md`, "Release cadence"):
 
 ## Key Files
 
-- Solution: `NextUnit.slnx`
 - Roadmap: `PLANS.md`
 - Versions: `Directory.Build.props`, `Directory.Packages.props`
