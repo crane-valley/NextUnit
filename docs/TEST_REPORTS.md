@@ -146,6 +146,12 @@ dotnet run --no-build -- --nextunit-replay 'Cart.Verify:Cart.Rows[key-small]' --
 prevent a run. Check the exit code and the executed test count. See
 [stable row keys](GETTING_STARTED.md#replay-a-stable-row-after-reordering-data) for selection details.
 
+For multiple replayable failures from the same test app, use
+[`--nextunit-replay-batch`](GETTING_STARTED.md#replay-all-selected-tests-together).
+Check `omittedFailures` before building a batch from a report. It must be zero to cover every
+failure. A runtime skip makes the batch fail with `completed: false` and `sessionFailed: true`
+when the session closes normally.
+
 ## Replay a failure from JSON
 
 [The Python sample](../samples/replay-failure.py) needs only Python 3.9+ and the .NET CLI.

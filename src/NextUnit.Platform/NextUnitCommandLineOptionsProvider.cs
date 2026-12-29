@@ -17,6 +17,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string TestNameRegexOption = "test-name-regex";
     public const string ExplicitOption = "explicit";
     public const string ReplayOption = "nextunit-replay";
+    public const string ReplayBatchOption = "nextunit-replay-batch";
     public const string AllowPositionalOption = "nextunit-allow-positional";
     public const string ListJsonOption = "nextunit-list-json";
     public const string JsonOption = "nextunit-json";
@@ -97,6 +98,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                ReplayBatchOption,
+                "Replay all specified stable test or keyed row UIDs. Missing, duplicate or skipped targets fail the batch.",
+                ArgumentArity.OneOrMore,
+                isHidden: false),
+
+            new CommandLineOption(
                 AllowPositionalOption,
                 "Allow --filter-uid to select rows by their current position after checking the data order.",
                 ArgumentArity.Zero,
@@ -145,6 +152,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     {
         try
         {
+            _ = GetReplayBatch(commandLineOptions);
             _ = GetReplayUid(commandLineOptions);
             _ = GetFilteredUids(commandLineOptions);
             _ = GetReportPaths(commandLineOptions);
@@ -199,6 +207,28 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         }
 
         return options.IsOptionSet("list-tests") || options.IsOptionSet(AllowPositionalOption) ? null : uids;
+    }
+
+    internal static ReplayBatch? GetReplayBatch(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet(ReplayBatchOption) != true)
+        {
+            return null;
+        }
+
+        if (options.IsOptionSet(ReplayOption) || options.IsOptionSet("filter-uid")
+            || options.IsOptionSet("list-tests") || options.IsOptionSet(AllowPositionalOption))
+        {
+            throw new ArgumentException("--nextunit-replay-batch cannot be combined with --nextunit-replay, "
+                + "--filter-uid, --list-tests or --nextunit-allow-positional.");
+        }
+
+        if (!options.TryGetOptionArgumentList(ReplayBatchOption, out var values) || values is not { Length: > 0 })
+        {
+            throw new ArgumentException("--nextunit-replay-batch requires at least one UID.");
+        }
+
+        return new ReplayBatch(values);
     }
 
     internal static string? GetReplayUid(ICommandLineOptions? options)

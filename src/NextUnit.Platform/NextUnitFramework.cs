@@ -38,6 +38,7 @@ internal sealed class NextUnitFramework :
     private TestCaseBuild? _currentBuild;
     private readonly TestFilterConfiguration _filterConfig;
     private readonly string? _replayUid;
+    private readonly ReplayBatch? _batch;
     private readonly HashSet<string>? _filteredUids;
     private readonly bool _guardPositions;
     private readonly TestSelectionList? _selectionList;
@@ -61,6 +62,7 @@ internal sealed class NextUnitFramework :
         _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
         var options = services.GetService(typeof(ICommandLineOptions)) as ICommandLineOptions;
         _listJson = NextUnitCommandLineOptionsProvider.IsJsonListing(options);
+        _batch = NextUnitCommandLineOptionsProvider.GetReplayBatch(options);
         _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
         var (jsonPath, htmlPath, listPath) = NextUnitCommandLineOptionsProvider.GetReportPaths(options);
         if (listPath is not null)
@@ -167,9 +169,12 @@ internal sealed class NextUnitFramework :
             var failure = RunCancellationClassifier.ToFailure(ex,
                 "Test discovery threw OperationCanceledException that does not represent run cancellation.");
             // Shared diagnostics can print fixed guidance, never text from an exception.
-            var detail = failure is TestSelection.SharedPositionException
-                ? TestSelection.SharedPositionError
-                : Diagnostics.Describe(failure);
+            var detail = failure switch
+            {
+                TestSelection.SharedPositionException => TestSelection.SharedPositionError,
+                ReplayBatch.SharedSelectionException => ReplayBatch.SharedDiscoveryError,
+                _ => Diagnostics.Describe(failure)
+            };
             _discoveryError = $"Test discovery failed: {detail}";
             return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
         }
@@ -239,6 +244,11 @@ internal sealed class NextUnitFramework :
         {
             _report?.SavePartialReport();
             throw;
+        }
+
+        if (_discoveryError is null && _sessionHooks.SetupFailure is null && _batch is { IsComplete: false })
+        {
+            error = error is null ? ReplayBatch.IncompleteError : error + Environment.NewLine + ReplayBatch.IncompleteError;
         }
 
         try
@@ -548,7 +558,7 @@ internal sealed class NextUnitFramework :
         cancellationToken.ThrowIfCancellationRequested();
         if (generatedRegistry is null)
         {
-            return Array.Empty<TestCaseDescriptor>();
+            return _batch is null ? Array.Empty<TestCaseDescriptor>() : _batch.Select([]);
         }
 
         var allTestCases = new List<TestCaseDescriptor>();
@@ -559,7 +569,7 @@ internal sealed class NextUnitFramework :
         // token instead of going through the synchronous AddFilteredExpansion helper.
         var testDataDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
-            td => !td.DeferredEnumeration && TestSelection.CanProvide(_replayUid, td) &&
+            td => !td.DeferredEnumeration && CanProvide(td.BaseId, td, TestSelection.CanProvide) &&
                 _filterConfig.ShouldExpandDynamicTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
         if (testDataDescriptors.Count > 0)
         {
@@ -575,19 +585,19 @@ internal sealed class NextUnitFramework :
         // opted out of, exactly when they were trying to narrow the run.
         var deferredDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
-            td => td.DeferredEnumeration && TestSelection.CanProvide(_replayUid, td) &&
+            td => td.DeferredEnumeration && CanProvide(td.BaseId, td, TestSelection.CanProvide) &&
                 _filterConfig.ShouldIncludeTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
 
         AddFilteredExpansion(
             generatedRegistry.ClassDataSourceDescriptors,
-            cd => TestSelection.CanProvide(_replayUid, cd) &&
+            cd => CanProvide(cd.BaseId, cd, TestSelection.CanProvide) &&
                 _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
         AddFilteredExpansion(
             generatedRegistry.CombinedDataSourceDescriptors,
-            cd => TestSelection.CanProvide(_replayUid, cd) &&
+            cd => CanProvide(cd.BaseId, cd, TestSelection.CanProvide) &&
                 _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
             descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
@@ -609,7 +619,11 @@ internal sealed class NextUnitFramework :
                 allTestCases, deferredDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false);
         }
 
-        if (_replayUid is not null)
+        if (_batch is not null)
+        {
+            allTestCases = _batch.Select(allTestCases);
+        }
+        else if (_replayUid is not null)
         {
             allTestCases = [TestSelection.RequireReplay(allTestCases, _replayUid)];
         }
@@ -637,6 +651,9 @@ internal sealed class NextUnitFramework :
 
         return allTestCases;
     }
+
+    private bool CanProvide<T>(string baseId, T source, Func<string?, T, bool> matches) =>
+        _batch?.CanProvide(baseId, source, matches) ?? matches(_replayUid, source);
 
     /// <summary>
     /// Filters descriptors before expanding them, so data providers are never executed for tests the
@@ -721,6 +738,7 @@ internal sealed class NextUnitFramework :
 
         // The cached discovery set serves multiple requests, each with its own selection.
         var ids = selected.TestNodeUids.Select(uid => uid.Value).ToHashSet(StringComparer.Ordinal);
+        _batch?.RequireIncluded(ids);
         if (_replayUid is not null && !ids.Contains(_replayUid))
         {
             throw new InvalidOperationException("The request filter excludes the replay target.");
@@ -759,8 +777,9 @@ internal sealed class NextUnitFramework :
         CancellationToken cancellationToken,
         ITestExecutionFilter filter)
     {
+        _batch?.BeginRun();
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
-        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true, _report);
+        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true);
         if (_sessionHooks.SetupFailure is { } failure)
         {
             foreach (var test in testCases)
@@ -807,23 +826,23 @@ internal sealed class NextUnitFramework :
             }
             cancellationToken.ThrowIfCancellationRequested();
         }
+
+        _batch?.FinishRun(cancellationToken);
     }
 
     private sealed class MessageBusSink : ITestExecutionSink
     {
         private readonly IMessageBus _messageBus;
         private readonly SessionUid _sessionUid;
-        private readonly IDataProducer _producer;
+        private readonly NextUnitFramework _producer;
         private readonly bool _includeTrx;
-        private readonly TestRunReport? _report;
 
-        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, IDataProducer producer, bool includeTrx, TestRunReport? report)
+        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, NextUnitFramework producer, bool includeTrx)
         {
             _messageBus = messageBus;
             _sessionUid = sessionUid;
             _producer = producer;
             _includeTrx = includeTrx;
-            _report = report;
         }
 
         public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
@@ -906,7 +925,11 @@ internal sealed class NextUnitFramework :
                 new TestNodeUpdateMessage(
                     _sessionUid,
                     testNode)).ConfigureAwait(false);
-            _report?.Record(test, state, details, message);
+            _producer._report?.Record(test, state, details, message);
+            if (state is not SkippedTestNodeStateProperty)
+            {
+                _producer._batch?.RecordResult(test.Id.Value);
+            }
         }
 
         private static void AddArtifactProperties(List<IProperty> properties, IReadOnlyList<Artifact>? artifacts)

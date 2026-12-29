@@ -18,7 +18,8 @@ internal static class FilterEnvironmentConstraint
         NextUnitFrameworkCapabilities? capabilities = null,
         string? includeCategory = null,
         string? excludeCategory = null,
-        string? namePattern = null)
+        string? namePattern = null,
+        IServiceProvider? services = null)
     {
         using var include = EnvironmentVariableGuard.Set("NEXTUNIT_INCLUDE_CATEGORIES", includeCategory);
         using var exclude = EnvironmentVariableGuard.Set("NEXTUNIT_EXCLUDE_CATEGORIES", excludeCategory);
@@ -27,6 +28,6 @@ internal static class FilterEnvironmentConstraint
         using var names = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME", namePattern);
         using var regex = EnvironmentVariableGuard.Set("NEXTUNIT_TEST_NAME_REGEX", null);
         using var explicitTests = EnvironmentVariableGuard.Set("NEXTUNIT_INCLUDE_EXPLICIT", null);
-        return new NextUnitFramework(capabilities!, new NullServiceProvider());
+        return new NextUnitFramework(capabilities!, services ?? new NullServiceProvider());
     }
 }

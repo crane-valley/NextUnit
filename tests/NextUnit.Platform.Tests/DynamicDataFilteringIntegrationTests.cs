@@ -206,6 +206,10 @@ public sealed class DynamicDataFilteringIntegrationTests
         Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows2[0]", source));
         Assert.False(TestSelection.CanProvide("Probe.Line:Other.Rows[0]", source));
         Assert.False(TestSelection.CanProvide("Probe.Line:System.String.Rows", source));
+
+        var neighbors = new[] { "Probe.Lines:System.String.Rows[0]", "Probe.Line:Other.Rows[0]", "A.B:C", "Probe.Line" };
+        Assert.False(new ReplayBatch(neighbors).CanProvide(source.BaseId, source, TestSelection.CanProvide));
+        Assert.True(new ReplayBatch([uid, .. neighbors]).CanProvide(source.BaseId, source, TestSelection.CanProvide));
     }
 
     [Test]
