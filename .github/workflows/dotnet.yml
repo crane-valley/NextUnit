@@ -205,7 +205,8 @@ jobs:
       run: |
         set -euo pipefail
         test -s GeneratedTestRegistry.g.cs
-        grep -Fq 'new global::NextUnit.Internal.TestCaseId("NextUnit.SampleTests.SkipTests.ThisTestRuns")' GeneratedTestRegistry.g.cs
+        # Large registries assign directly into a typed array and use target-typed new.
+        grep -Eq '^[[:space:]]*Id = new( global::NextUnit\.Internal\.TestCaseId)?\("NextUnit\.SampleTests\.SkipTests\.ThisTestRuns"\),[[:space:]]*$' GeneratedTestRegistry.g.cs
 
   package-smoke:
     name: Package Integration
