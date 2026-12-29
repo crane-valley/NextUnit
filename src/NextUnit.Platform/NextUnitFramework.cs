@@ -61,15 +61,13 @@ internal sealed class NextUnitFramework :
         _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
         var options = services.GetService(typeof(ICommandLineOptions)) as ICommandLineOptions;
         _listJson = NextUnitCommandLineOptionsProvider.IsJsonListing(options);
-        if (NextUnitCommandLineOptionsProvider.GetListPath(options) is { } listPath)
+        _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
+        var (jsonPath, htmlPath, listPath) = NextUnitCommandLineOptionsProvider.GetReportPaths(options);
+        if (listPath is not null)
         {
             _selectionList = new TestSelectionList(listPath);
         }
-
-        _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
-        var jsonPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json");
-        var htmlPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.HtmlOption, ".html");
-        if (jsonPath is not null || htmlPath is not null)
+        else if (jsonPath is not null || htmlPath is not null)
         {
             _report = new TestRunReport(jsonPath, htmlPath);
         }
@@ -246,19 +244,26 @@ internal sealed class NextUnitFramework :
         try
         {
             _report?.Complete(sessionFailed: error is not null);
-            if (_selectionList is not null && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
-            {
-                _selectionList.Save(cancellationToken);
-            }
         }
-        catch (Exception ex) when (!IsCriticalFailure(ex) &&
-            !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
+        catch (Exception ex) when (!IsCriticalFailure(ex))
         {
-            var output = _selectionList is null ? "test report" : "selection list";
-            var failure = $"NextUnit could not save the {output}: {Diagnostics.Describe(ex)}";
+            var failure = $"NextUnit could not save the test report: {Diagnostics.Describe(ex)}";
             error = error is null ? failure : error + Environment.NewLine + failure;
         }
 
+        // A canceled or failed publication never records a complete discovery request.
+        if (_selectionList is { HasDiscovery: true } && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
+        {
+            try
+            {
+                _selectionList.Save(cancellationToken);
+            }
+            catch (Exception ex) when (!IsCriticalFailure(ex) &&
+                !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
+            {
+                error = $"NextUnit could not save the selection list: {Diagnostics.Describe(ex)}";
+            }
+        }
 
         return error is null
             ? new CloseTestSessionResult { IsSuccess = true }

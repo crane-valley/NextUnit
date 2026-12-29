@@ -8,12 +8,14 @@ internal sealed class TestSelectionList(string path)
     private IReadOnlyList<TestCaseDescriptor>? _cases;
     private int _requests;
 
+    public bool HasDiscovery => Volatile.Read(ref _cases) is not null;
+
     public void Record(IReadOnlyList<TestCaseDescriptor> cases)
     {
         // Only a single CLI discovery request has a one-to-one mapping to the MTP listing.
         if (Interlocked.Increment(ref _requests) == 1)
         {
-            _cases = cases;
+            Volatile.Write(ref _cases, cases);
         }
     }
 

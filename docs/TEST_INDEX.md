@@ -85,7 +85,8 @@ if ($metadata.schema -ne 1) { throw "Unknown selection schema" }
 $metadata.tests | Select-Object uid, selection, replayable, runtimeRequired
 ```
 
-Build first. Give each assembly and invocation a new file in an existing directory.
+Build first. Give each assembly and invocation a new file in an existing directory,
+separate from the path for `--nextunit-json`.
 Keep the two outputs together. Match `tests` by exact, case-sensitive `uid` within that
 invocation. Do not infer a key from brackets or match by display name or array position.
 The additional file contains `schema` (1), `sharedDiagnostics` and `tests`. It omits

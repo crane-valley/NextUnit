@@ -147,9 +147,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         {
             _ = GetReplayUid(commandLineOptions);
             _ = GetFilteredUids(commandLineOptions);
-            _ = GetListPath(commandLineOptions);
-            _ = ReportFile.GetPath(commandLineOptions, JsonOption, ".json");
-            _ = ReportFile.GetPath(commandLineOptions, HtmlOption, ".html");
+            _ = GetReportPaths(commandLineOptions);
         }
         catch (ArgumentException ex)
         {
@@ -164,19 +162,23 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         && options.TryGetOptionArgumentList("list-tests", out var arguments)
         && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
 
-    internal static string? GetListPath(ICommandLineOptions? options)
+    internal static (string? Json, string? Html, string? List) GetReportPaths(ICommandLineOptions? options)
     {
-        if (options?.IsOptionSet(ListJsonOption) != true)
-        {
-            return null;
-        }
-
-        if (!IsJsonListing(options))
+        if (options?.IsOptionSet(ListJsonOption) == true && !IsJsonListing(options))
         {
             throw new ArgumentException("--nextunit-list-json requires --list-tests json.");
         }
 
-        return ReportFile.GetPath(options, ListJsonOption, ".json");
+        var json = ReportFile.GetPath(options, JsonOption, ".json");
+        var html = ReportFile.GetPath(options, HtmlOption, ".html");
+        var list = ReportFile.GetPath(options, ListJsonOption, ".json");
+        if (list is not null && string.Equals(list, json,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            throw new ArgumentException("--nextunit-list-json and --nextunit-json require different paths.");
+        }
+
+        return (json, html, list);
     }
 
     internal static string[]? GetFilteredUids(ICommandLineOptions? options)

@@ -220,7 +220,9 @@ def selection_list(directory, args, name, *filters, env=None, shared=False):
     cases = json.loads(output)["tests"]
     metadata = json.loads(path.read_text(encoding="utf-8"))
     entries = {entry["uid"]: entry for entry in metadata["tests"]}
-    if (metadata["schema"] != 1 or metadata["sharedDiagnostics"] is not shared or len(entries) != len(metadata["tests"])
+    if (set(metadata) != {"schema", "sharedDiagnostics", "tests"}
+            or type(metadata["schema"]) is not int or metadata["schema"] != 1
+            or metadata["sharedDiagnostics"] is not shared or len(entries) != len(metadata["tests"])
             or sorted(entries) != sorted(case["uid"] for case in cases)
             or any("selection" in case or "replayable" in case for case in cases)):
         raise RuntimeError("Selection metadata must match standard MTP discovery by UID.")
@@ -699,6 +701,8 @@ public class Cart
     html = directory / "run.html"
     destination = directory / "choices.json"
     dotnet(directory, *args, "--nextunit-list-json", destination, failure="requires --list-tests json")
+    dotnet(directory, *args, "--list-tests", "json", "--nextunit-list-json", destination,
+           "--nextunit-json", destination, failure="require different paths")
     cases, entries = selection_list(directory, args, "choices", "--nextunit-json", report, "--nextunit-html", html)
     dotnet(directory, *args, "--list-tests", "json", "--nextunit-list-json", destination, failure="requires a new file")
     if not entries["Cart.Pending"]["skipped"] or entries["Cart.Pending"]["replayable"]:
