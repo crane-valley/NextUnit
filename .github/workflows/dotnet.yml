@@ -550,13 +550,17 @@ jobs:
         # The parent selects the same SDK but defaults to VSTest. Exercise the failing command
         # and the suggested recovery without modifying either global.json.
         project=Standalone/Standalone.csproj
-        if dotnet test "$project" --no-restore > parent.log 2>&1; then
-          echo "Expected the parent VSTest invocation to fail."
-          exit 1
-        fi
-        grep -F 'NEXTUNIT-RUNNER' parent.log
-        grep -Eq '^[[:space:]]*dotnet run --project "Standalone/Standalone[.]csproj" -- --minimum-expected-tests 1[[:space:]]*$' parent.log
-        grep -F 'test.runner to Microsoft.Testing.Platform' parent.log
+        for logger in off on; do
+          log="parent-$logger.log"
+          if dotnet test "$project" --no-restore --tl:"$logger" > "$log" 2>&1; then
+            echo "Expected the parent VSTest invocation to fail."
+            exit 1
+          fi
+          grep -F 'Testing with VSTest target' "$log"
+          grep -F 'NEXTUNIT-RUNNER' "$log"
+          grep -F 'dotnet run --project "Standalone/Standalone.csproj" -- --minimum-expected-tests 1' "$log"
+          grep -F 'test.runner to Microsoft.Testing.Platform' "$log"
+        done
         dotnet run --project "$project" -- --minimum-expected-tests 1 | tee fallback.log
         grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' fallback.log
         cmp original global.json
@@ -576,7 +580,12 @@ jobs:
           exit 1
         fi
         grep -F 'Testing with VSTest target' default.log
-        if grep -F 'NEXTUNIT-RUNNER' child.log fallback.log enabled.log default.log; then
+        if dotnet test "$project" --no-restore --framework net10.0 -p:TargetFrameworks=net10.0 > targeted.log 2>&1; then
+          echo "Expected the selected inner build to reject VSTest."
+          exit 1
+        fi
+        grep -F 'Testing with VSTest target' targeted.log
+        if grep -F 'NEXTUNIT-RUNNER' child.log fallback.log enabled.log default.log targeted.log; then
           echo "Unexpected parent runner hint."
           exit 1
         fi
