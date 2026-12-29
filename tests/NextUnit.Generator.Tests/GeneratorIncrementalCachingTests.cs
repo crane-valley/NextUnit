@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace NextUnit.Generator.Tests;
 
@@ -84,6 +85,89 @@ public class GeneratorIncrementalCachingTests
 
         static string Registry(GeneratorDriver driver) => driver.GetRunResult().Results.Single().GeneratedSources
             .Single(generated => generated.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();
+    }
+
+    [Fact]
+    public async Task BodyEdit_ReusesOutputsButChangesInAnotherFileRefreshInheritedDefaultsAsync()
+    {
+        var token = TestContext.Current.CancellationToken;
+        const string tests = """
+            using Check = NextUnit.TestAttribute;
+            namespace Project;
+            public partial class Suite : Defaults
+            {
+                [Check, Other.Timeout(222)] public void First() => System.GC.KeepAlive(1);
+                [Check] public void Second() { }
+            }
+            public class Standalone
+            {
+                [Check] public void Fourth() { }
+            }
+            """;
+        const string defaults = """
+            [assembly: NextUnit.Timeout(9999)]
+            namespace Other
+            {
+                public class TimeoutAttribute : System.Attribute { public TimeoutAttribute(int value) { } }
+            }
+            namespace Project
+            {
+                [NextUnit.Timeout(1234)] public class Defaults { }
+                public partial class Suite { [NextUnit.Test] public void Third() { } }
+            }
+            """;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            tests, OutputKind.DynamicallyLinkedLibrary, token);
+        var first = compilation.SyntaxTrees.Single();
+        var other = CSharpSyntaxTree.ParseText(defaults, (CSharpParseOptions)first.Options, path: "Defaults.cs", cancellationToken: token);
+        compilation = compilation.AddSyntaxTrees(other);
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(
+            new Dictionary<string, string> { ["build_property.ProjectDir"] = "/project" });
+        GeneratorDriver Create() => GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: true, options);
+        var driver = Create().RunGenerators(compilation, token);
+        var initial = Registry(driver);
+        CheckTimeouts(initial, inherited: 1234, standalone: 9999);
+        Xunit.Assert.DoesNotContain("TimeoutMs = 222", initial);
+
+        compilation = compilation.ReplaceSyntaxTree(first, first.WithChangedText(
+            SourceText.From(tests.Replace("Alive(1)", "Alive(2)", StringComparison.Ordinal))));
+        driver = driver.RunGenerators(compilation, token);
+        Assert.Equal(initial, Registry(driver));
+        var outputs = driver.GetRunResult().Results.Single().TrackedOutputSteps.Values
+            .SelectMany(steps => steps).SelectMany(step => step.Outputs).ToArray();
+        Assert.NotEmpty(outputs);
+        Assert.All(outputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
+
+        var changedAssembly = defaults.Replace("9999", "5678", StringComparison.Ordinal);
+        CheckEdit(changedAssembly, inherited: 1234, standalone: 5678);
+        CheckEdit(changedAssembly.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal),
+            inherited: 5678, standalone: 5678);
+
+        void CheckEdit(string source, int inherited, int standalone)
+        {
+            var updatedTree = other.WithChangedText(SourceText.From(source));
+            compilation = compilation.ReplaceSyntaxTree(other, updatedTree);
+            other = updatedTree;
+            driver = driver.RunGenerators(compilation, token);
+            var updated = Registry(driver);
+            CheckTimeouts(updated, inherited, standalone);
+            Assert.Equal(Registry(Create().RunGenerators(compilation, token)), updated);
+        }
+
+        static void CheckTimeouts(string registry, int inherited, int standalone)
+        {
+            var entries = registry.Split("Id = new global::NextUnit.Internal.TestCaseId(").Skip(1).ToArray();
+            Assert.Equal(4, entries.Length);
+            foreach (var name in new[] { "Suite.First", "Suite.Second", "Suite.Third", "Standalone.Fourth" })
+            {
+                var entry = entries.Single(text => text.StartsWith($"\"Project.{name}\"", StringComparison.Ordinal));
+                var expected = name == "Standalone.Fourth" ? standalone : inherited;
+                Assert.Contains($"TimeoutMs = {expected},", entry);
+            }
+        }
+
+        static string Registry(GeneratorDriver current) => current.GetRunResult().Results.Single().GeneratedSources
+            .Single(source => source.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();
     }
 
     [Fact]

@@ -165,36 +165,36 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         SemanticModel semanticModel)
     {
         var typeSymbol = methodSymbol.ContainingType;
+        var sources = new TestAttributeSources(methodSymbol);
         var fullyQualifiedTypeName = AttributeHelper.GetFullyQualifiedTypeName(typeSymbol);
         var id = AttributeHelper.CreateTestId(methodSymbol);
         var customDisplayName = AttributeHelper.GetCustomDisplayName(methodSymbol);
         var displayName = customDisplayName ?? methodSymbol.Name;
-        var displayNameFormatterType = AttributeHelper.GetDisplayNameFormatterType(methodSymbol, typeSymbol, semanticModel);
-        var (notInParallel, constraintKeys) = AttributeHelper.GetNotInParallelInfo(methodSymbol, typeSymbol);
-        var parallelGroup = AttributeHelper.GetParallelGroup(methodSymbol, typeSymbol);
-        var parallelLimit = AttributeHelper.GetParallelLimit(methodSymbol, typeSymbol);
+        var displayNameFormatterType = AttributeHelper.GetDisplayNameFormatterType(sources, semanticModel);
+        var (notInParallel, constraintKeys) = AttributeHelper.GetNotInParallelInfo(sources);
+        var parallelGroup = AttributeHelper.GetParallelGroup(sources);
+        var parallelLimit = AttributeHelper.GetParallelLimit(sources);
         var dependencyMetadata = AttributeHelper.GetDependencyMetadata(methodSymbol);
         var (isSkipped, skipReason) = AttributeHelper.GetSkipInfo(methodSymbol);
-        var (isExplicit, explicitReason) = AttributeHelper.GetExplicitInfo(methodSymbol, typeSymbol);
+        var (isExplicit, explicitReason) = AttributeHelper.GetExplicitInfo(sources);
         var (argumentSets, keyedSignature) = DataSourceAttributeReader.GetArgumentSets(methodSymbol);
         var testDataSources = DataSourceAttributeReader.GetTestDataSources(methodSymbol, knownDataSourceTypes);
         var classDataSources = DataSourceAttributeReader.GetClassDataSources(methodSymbol, knownDataSourceTypes);
         var parameters = AttributeHelper.GetParameters(methodSymbol);
-        var categories = AttributeHelper.GetCategories(methodSymbol, typeSymbol);
-        var tags = AttributeHelper.GetTags(methodSymbol, typeSymbol);
+        var categories = AttributeHelper.GetCategories(sources);
+        var tags = AttributeHelper.GetTags(sources);
         var constructorMetadata = AttributeHelper.GetTestClassConstructorMetadata(typeSymbol);
-        var timeoutMs = AttributeHelper.GetTimeout(methodSymbol, typeSymbol);
-        var (retryCount, retryDelayMs, retryPolicyTypeName, isFlaky, flakyReason) = AttributeHelper.GetRetryInfo(methodSymbol, typeSymbol, semanticModel);
+        var timeoutMs = AttributeHelper.GetTimeout(sources);
+        var (retryCount, retryDelayMs, retryPolicyTypeName, isFlaky, flakyReason) = AttributeHelper.GetRetryInfo(sources, semanticModel);
         var repeatCount = AttributeHelper.GetRepeatCount(methodSymbol);
         var matrixParameters = DataSourceAttributeReader.GetMatrixParameters(methodSymbol);
         var matrixExclusions = DataSourceAttributeReader.GetMatrixExclusions(methodSymbol);
         var combinedParameterSources = DataSourceAttributeReader.GetCombinedParameterSources(methodSymbol, knownDataSourceTypes);
-        var priority = AttributeHelper.GetExecutionPriority(methodSymbol, typeSymbol);
-        var (cultureName, uiCultureName) = AttributeHelper.GetCultureNames(methodSymbol, typeSymbol);
+        var priority = AttributeHelper.GetExecutionPriority(sources);
+        var (cultureName, uiCultureName) = AttributeHelper.GetCultureNames(sources);
         var inheritedLifecycleMethods = LifecycleMethodFactory.CollectInherited(
             typeSymbol, knownTypes, semanticModel);
-        var unreachableInheritedTypeName = AttributeHelper.GetUnreachableEmittedTypeName(
-            methodSymbol, typeSymbol, semanticModel);
+        var unreachableInheritedTypeName = AttributeHelper.GetUnreachableEmittedTypeName(sources, semanticModel);
 
         return new TestMethodDescriptor(
             id,
