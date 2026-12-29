@@ -1,0 +1,78 @@
+using System.Text.Json;
+using NextUnit.Internal;
+
+namespace NextUnit.Platform;
+
+internal sealed class TestSelectionList(string path)
+{
+    private IReadOnlyList<TestCaseDescriptor>? _cases;
+    private int _requests;
+
+    public void Record(IReadOnlyList<TestCaseDescriptor> cases)
+    {
+        // Only a single CLI discovery request has a one-to-one mapping to the MTP listing.
+        if (Interlocked.Increment(ref _requests) == 1)
+        {
+            _cases = cases;
+        }
+    }
+
+    public void Save(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var cases = Interlocked.Exchange(ref _cases, null);
+        if (cases is null || _requests != 1)
+        {
+            throw new InvalidOperationException("A selection list requires exactly one completed discovery request.");
+        }
+
+        ReportFile.Write(path, stream =>
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            using var writer = new Utf8JsonWriter(stream);
+            writer.WriteStartObject();
+            writer.WriteNumber("schema", 1);
+            writer.WriteBoolean("sharedDiagnostics", DiagnosticPolicy.Shared);
+            writer.WriteStartArray("tests");
+            foreach (var test in cases)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var uid = test.Id.Value;
+                if (!TestSelection.IsUsableUid(uid) || !seen.Add(uid))
+                {
+                    throw new InvalidOperationException("A selection list requires unique, valid discovery UIDs.");
+                }
+
+                var kind = TestSelection.Kind(test);
+                writer.WriteStartObject();
+                writer.WriteString("uid", uid);
+                WriteSelection(writer, kind, test.IsSkipped);
+                writer.WriteBoolean("skipped", test.IsSkipped);
+                writer.WriteBoolean("runtimeRequired", kind == SelectionKind.DeferredGroup);
+                writer.WriteEndObject();
+                if (writer.BytesPending >= 16 * 1024)
+                {
+                    writer.Flush();
+                }
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            cancellationToken.ThrowIfCancellationRequested();
+        });
+    }
+
+    public static void WriteSelection(Utf8JsonWriter writer, SelectionKind kind, bool skipped = false)
+    {
+        writer.WriteString("selection", kind switch
+        {
+            SelectionKind.Test => "test",
+            SelectionKind.KeyedRow => "keyed",
+            SelectionKind.Position => "position",
+            SelectionKind.DeferredGroup => "deferredGroup",
+            _ => "unavailable"
+        });
+        writer.WriteBoolean("replayable", !skipped && kind is SelectionKind.Test or SelectionKind.KeyedRow);
+        writer.WriteBoolean("positionDependent", kind == SelectionKind.Position);
+    }
+}

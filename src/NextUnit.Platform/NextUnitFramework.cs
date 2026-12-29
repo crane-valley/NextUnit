@@ -40,6 +40,7 @@ internal sealed class NextUnitFramework :
     private readonly string? _replayUid;
     private readonly HashSet<string>? _filteredUids;
     private readonly bool _guardPositions;
+    private readonly TestSelectionList? _selectionList;
     private readonly TestRunReport? _report;
     private readonly NextUnitTrxCapability? _trx;
 
@@ -59,9 +60,12 @@ internal sealed class NextUnitFramework :
     {
         _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
         var options = services.GetService(typeof(ICommandLineOptions)) as ICommandLineOptions;
-        _listJson = options is not null && options.IsOptionSet("list-tests")
-            && options.TryGetOptionArgumentList("list-tests", out var arguments)
-            && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+        _listJson = NextUnitCommandLineOptionsProvider.IsJsonListing(options);
+        if (NextUnitCommandLineOptionsProvider.GetListPath(options) is { } listPath)
+        {
+            _selectionList = new TestSelectionList(listPath);
+        }
+
         _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
         var jsonPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json");
         var htmlPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.HtmlOption, ".html");
@@ -242,8 +246,13 @@ internal sealed class NextUnitFramework :
         try
         {
             _report?.Complete(sessionFailed: error is not null);
+            if (_selectionList is not null && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
+            {
+                _selectionList.Save(cancellationToken);
+            }
         }
-        catch (Exception ex) when (!IsCriticalFailure(ex))
+        catch (Exception ex) when (!IsCriticalFailure(ex) &&
+            !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
         {
             var failure = $"NextUnit could not save the test report: {Diagnostics.Describe(ex)}";
             error = error is null ? failure : error + Environment.NewLine + failure;
@@ -685,6 +694,8 @@ internal sealed class NextUnitFramework :
 
             cancellationToken.ThrowIfCancellationRequested();
         }
+
+        _selectionList?.Record(testCases);
     }
 
     private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(

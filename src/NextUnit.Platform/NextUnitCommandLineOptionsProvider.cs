@@ -18,6 +18,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string ExplicitOption = "explicit";
     public const string ReplayOption = "nextunit-replay";
     public const string AllowPositionalOption = "nextunit-allow-positional";
+    public const string ListJsonOption = "nextunit-list-json";
     public const string JsonOption = "nextunit-json";
     public const string HtmlOption = "nextunit-html";
 
@@ -102,6 +103,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                ListJsonOption,
+                "With --list-tests json, save selection and replay metadata to a new .json file.",
+                ArgumentArity.ExactlyOne,
+                isHidden: false),
+
+            new CommandLineOption(
                 JsonOption,
                 "Save the summary and failure details to a new .json file.",
                 ArgumentArity.ExactlyOne,
@@ -140,6 +147,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         {
             _ = GetReplayUid(commandLineOptions);
             _ = GetFilteredUids(commandLineOptions);
+            _ = GetListPath(commandLineOptions);
             _ = ReportFile.GetPath(commandLineOptions, JsonOption, ".json");
             _ = ReportFile.GetPath(commandLineOptions, HtmlOption, ".html");
         }
@@ -149,6 +157,26 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         }
 
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    internal static bool IsJsonListing(ICommandLineOptions? options) =>
+        options?.IsOptionSet("list-tests") == true
+        && options.TryGetOptionArgumentList("list-tests", out var arguments)
+        && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+
+    internal static string? GetListPath(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet(ListJsonOption) != true)
+        {
+            return null;
+        }
+
+        if (!IsJsonListing(options))
+        {
+            throw new ArgumentException("--nextunit-list-json requires --list-tests json.");
+        }
+
+        return ReportFile.GetPath(options, ListJsonOption, ".json");
     }
 
     internal static string[]? GetFilteredUids(ICommandLineOptions? options)

@@ -676,6 +676,9 @@ dotnet @run --filter-uid $cases[0].uid --minimum-expected-tests 1
 if ($LASTEXITCODE) { throw "Rerun failed" }
 ```
 
+For automation, save [replay metadata](TEST_INDEX.md#check-replay-safety-during-discovery)
+with `--list-tests json --nextunit-list-json selection.json` in development builds after 4.2.0.
+Use `--nextunit-replay` for a single matching entry with `replayable: true`.
 Read the UID from the current build and pass it as one argument.
 Data row indices can change when you reorder a source. An unknown UID selects no tests and returns
 exit code 8. Discovery can run eager data providers. A deferred source has one UID for the whole

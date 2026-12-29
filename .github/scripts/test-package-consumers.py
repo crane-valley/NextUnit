@@ -214,6 +214,22 @@ public sealed class Calc
         raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
 
 
+def selection_list(directory, args, name, *filters, env=None):
+    path = directory / (name + ".json")
+    output = dotnet(directory, *args, "--list-tests", "json", "--nextunit-list-json", path, *filters, env=env)
+    cases = json.loads(output)["tests"]
+    metadata = json.loads(path.read_text(encoding="utf-8"))
+    entries = {entry["uid"]: entry for entry in metadata["tests"]}
+    if (metadata["schema"] != 1 or len(entries) != len(metadata["tests"])
+            or sorted(entries) != sorted(case["uid"] for case in cases)
+            or any("selection" in case or "replayable" in case for case in cases)):
+        raise RuntimeError("Selection metadata must match standard MTP discovery by UID.")
+    fields = {"uid", "selection", "replayable", "positionDependent", "skipped", "runtimeRequired"}
+    if any(set(entry) != fields for entry in entries.values()):
+        raise RuntimeError("Selection metadata may only contain public identity and selection fields.")
+    return cases, entries
+
+
 def check_replay(root):
     source = """
 using System;
@@ -256,10 +272,13 @@ public class Cart
     build(directory)
     binary = directory / "bin/Debug/net10.0"
     args = [binary / "Replay.dll", "--progress", "off", "--no-ansi"]
-    cases = json.loads(dotnet(directory, *args, "--list-tests", "json"))["tests"]
+    cases, choices = selection_list(directory, args, "initial")
     target = "Cart.Verify:Cart.Rows[key-parcel-2]#1"
     if len(cases) != 8 or sum(row["uid"] == target for row in cases) != 1:
         raise RuntimeError(f"Unexpected replay listing: {cases!r}")
+    if choices[target]["selection"] != "keyed" or not choices[target]["replayable"]:
+        raise RuntimeError("The keyed dynamic row must support replay before the first run.")
+    target = choices[target]["uid"]
     for expected in ["2", "22"]:
         output = dotnet(directory, *args, "--nextunit-replay", target, failure="Test UID: " + target)
         if ((binary / "observed").read_text() != expected or "failed: 1" not in output
@@ -308,6 +327,15 @@ public class Cart
 
     # The same stored position now identifies a passing input despite the original failure.
     (binary / "unkeyed").touch()
+    _, original = selection_list(directory, args, "positions")
+    stored = original["Cart.Verify:Cart.Rows[1]#1"]
+    if stored["replayable"] or not stored["positionDependent"] or stored["selection"] != "position":
+        raise RuntimeError("Discovery must flag a positional UID before any failure report exists for it.")
+    (binary / "rotate").touch()
+    dotnet(directory, *args, "--nextunit-replay", stored["uid"], failure="Position only:")
+    if observed.read_text() != "22222":
+        raise RuntimeError("A stale positional UID must never replay a different row.")
+    (binary / "rotate").unlink()
     indexed = directory / "indexed.json"
     page = directory / "indexed.html"
     output = dotnet(directory, *args, "--test-name", "same*", "--nextunit-json", indexed, "--nextunit-html", page,
@@ -382,8 +410,9 @@ public class Cart
     runtime_only = os.environ.copy()
     runtime_only.pop("NEXTUNIT_SHARED_DIAGNOSTICS", None)
     check_shared_guard(runtime_only)
-    listing = json.loads(dotnet(directory, *args, "--list-tests", "json", "--filter-uid", row["uid"], env=runtime_only))
-    if [test["uid"] for test in listing["tests"]] != [row["uid"]]:
+    _, listed = selection_list(directory, args, "filtered", "--filter-uid", row["uid"], env=runtime_only)
+    if (listed != {row["uid"]: original[row["uid"]]}
+            or not json.loads((directory / "filtered.json").read_text())["sharedDiagnostics"]):
         raise RuntimeError("Shared mode must still allow rediscovery of the blocked position.")
     dotnet(directory, *args, "--nextunit-replay", "Cart.Known[key-one]", "--minimum-expected-tests", "1", env=runtime_only)
     if observed.read_text() != "333":
@@ -669,8 +698,12 @@ public class Cart
     args = [directory / "bin/Debug/net10.0/Reports.dll", "--progress", "off", "--no-ansi"]
     report = directory / "failures.json"
     html = directory / "run.html"
-    cases = json.loads(dotnet(directory, *args, "--list-tests", "json", "--nextunit-json", report,
-                              "--nextunit-html", html))["tests"]
+    destination = directory / "choices.json"
+    dotnet(directory, *args, "--nextunit-list-json", destination, failure="requires --list-tests json")
+    cases, entries = selection_list(directory, args, "choices", "--nextunit-json", report, "--nextunit-html", html)
+    dotnet(directory, *args, "--list-tests", "json", "--nextunit-list-json", destination, failure="requires a new file")
+    if not entries["Cart.Pending"]["skipped"] or entries["Cart.Pending"]["replayable"]:
+        raise RuntimeError("A skipped declaration cannot be replayed.")
     if report.exists() or html.exists():
         raise RuntimeError("Discovery created an execution report")
     dotnet(directory, *args, "--nextunit-json", report, "--nextunit-html", html, failure="Test UID: Cart.Plain")
@@ -695,6 +728,10 @@ public class Cart
     for kind, uid in [("test", "Cart.Plain"), ("keyed", "Cart.Known[key-a]"), ("position", "Cart.Index[0]"),
                       ("deferredGroup", next(t["uid"] for t in cases if "Cart.Later" in t["uid"]))]:
         row = kinds[kind]
+        choice = entries[uid]
+        if (any(choice[k] != row[k] for k in ("selection", "replayable", "positionDependent"))
+                or choice["runtimeRequired"] != (kind == "deferredGroup")):
+            raise RuntimeError("Discovery and failure metadata must agree on replay safety.")
         if (row["uid"] != uid or (row["resultUid"] == uid) != (kind != "deferredGroup")
                 or row["replayable"] != (kind in ("test", "keyed")) or row["positionDependent"] != (kind == "position")
                 or row["location"]["file"] != "Calc.cs" or row["durationMs"] < 0
