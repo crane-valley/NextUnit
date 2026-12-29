@@ -126,7 +126,7 @@ public class GeneratorIncrementalCachingTests
         GeneratorDriver Create() => GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: true, options);
         var driver = Create().RunGenerators(compilation, token);
         var initial = Registry(driver);
-        CheckTimeouts(initial, 1234);
+        CheckTimeouts(initial, inherited: 1234, standalone: 9999);
         Xunit.Assert.DoesNotContain("TimeoutMs = 222", initial);
 
         compilation = compilation.ReplaceSyntaxTree(first, first.WithChangedText(
@@ -138,22 +138,30 @@ public class GeneratorIncrementalCachingTests
         Assert.NotEmpty(outputs);
         Assert.All(outputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
 
-        compilation = compilation.ReplaceSyntaxTree(other, other.WithChangedText(
-            SourceText.From(defaults.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal))));
-        driver = driver.RunGenerators(compilation, token);
-        var updated = Registry(driver);
-        CheckTimeouts(updated, 9999);
-        Xunit.Assert.DoesNotContain("TimeoutMs = 1234", updated);
-        Assert.Equal(Registry(Create().RunGenerators(compilation, token)), updated);
+        var changedAssembly = defaults.Replace("9999", "5678", StringComparison.Ordinal);
+        CheckEdit(changedAssembly, inherited: 1234, standalone: 5678);
+        CheckEdit(changedAssembly.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal),
+            inherited: 5678, standalone: 5678);
 
-        static void CheckTimeouts(string registry, int inherited)
+        void CheckEdit(string source, int inherited, int standalone)
+        {
+            var updatedTree = other.WithChangedText(SourceText.From(source));
+            compilation = compilation.ReplaceSyntaxTree(other, updatedTree);
+            other = updatedTree;
+            driver = driver.RunGenerators(compilation, token);
+            var updated = Registry(driver);
+            CheckTimeouts(updated, inherited, standalone);
+            Assert.Equal(Registry(Create().RunGenerators(compilation, token)), updated);
+        }
+
+        static void CheckTimeouts(string registry, int inherited, int standalone)
         {
             var entries = registry.Split("Id = new global::NextUnit.Internal.TestCaseId(").Skip(1).ToArray();
             Assert.Equal(4, entries.Length);
             foreach (var name in new[] { "Suite.First", "Suite.Second", "Suite.Third", "Standalone.Fourth" })
             {
                 var entry = entries.Single(text => text.StartsWith($"\"Project.{name}\"", StringComparison.Ordinal));
-                var expected = name == "Standalone.Fourth" ? 9999 : inherited;
+                var expected = name == "Standalone.Fourth" ? standalone : inherited;
                 Assert.Contains($"TimeoutMs = {expected},", entry);
             }
         }
