@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Give member and class data rows a public `TestDataRow<T>.Key` to preserve identity across reordering.
   Use `--nextunit-replay` for a single stable test or keyed row. Position-based failures now explain
   when to rediscover. Existing projects retain positional `--filter-uid` selection with a warning.
-  New templates and JSON/HTML report runs [require confirmation](docs/GETTING_STARTED.md#positional-uid-safety)
+  New templates, shared diagnostics and JSON/HTML report runs
+  [require confirmation](docs/GETTING_STARTED.md#positional-uid-safety)
   with `--nextunit-allow-positional` for those selections. See the [agent example](samples/replay-failure.py).
 
 ### Performance
