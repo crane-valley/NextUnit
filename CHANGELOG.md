@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- Reduce generator work after an edit by walking inherited test attributes once per method
+- Reduce generator work after an edit by resolving each test method's inheritance chain once
   and skipping full name formatting for unrelated attributes.
 - Skip redundant initializers in generated test registries to reduce compilation and startup work.
 

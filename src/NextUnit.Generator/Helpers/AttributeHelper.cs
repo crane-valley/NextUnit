@@ -56,7 +56,7 @@ internal static class AttributeHelper
                                    SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     /// <summary>
-    /// Matches an attribute against a fully qualified NextUnit attribute name.
+    /// Matches an attribute against a non-generic, fully qualified NextUnit attribute name.
     /// </summary>
     /// <param name="attribute">The attribute to test.</param>
     /// <param name="fullName">

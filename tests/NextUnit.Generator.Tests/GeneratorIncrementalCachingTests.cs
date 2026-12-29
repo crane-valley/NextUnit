@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace NextUnit.Generator.Tests;
 
@@ -98,6 +99,10 @@ public class GeneratorIncrementalCachingTests
                 [Check, Other.Timeout(222)] public void First() => System.GC.KeepAlive(1);
                 [Check] public void Second() { }
             }
+            public class Standalone
+            {
+                [Check] public void Fourth() { }
+            }
             """;
         const string defaults = """
             [assembly: NextUnit.Timeout(9999)]
@@ -114,19 +119,18 @@ public class GeneratorIncrementalCachingTests
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
             tests, OutputKind.DynamicallyLinkedLibrary, token);
         var first = compilation.SyntaxTrees.Single();
-        var other = CSharpSyntaxTree.ParseText(defaults, path: "Defaults.cs", cancellationToken: token);
+        var other = CSharpSyntaxTree.ParseText(defaults, (CSharpParseOptions)first.Options, path: "Defaults.cs", cancellationToken: token);
         compilation = compilation.AddSyntaxTrees(other);
         var options = new GeneratorDriverHarness.GlobalOptionsProvider(
             new Dictionary<string, string> { ["build_property.ProjectDir"] = "/project" });
         GeneratorDriver Create() => GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: true, options);
         var driver = Create().RunGenerators(compilation, token);
         var initial = Registry(driver);
-        Assert.Contains("Project.Suite.First", initial);
-        Assert.Contains("TimeoutMs = 1234", initial);
+        CheckTimeouts(initial, 1234);
         Xunit.Assert.DoesNotContain("TimeoutMs = 222", initial);
 
-        compilation = compilation.ReplaceSyntaxTree(first, CSharpSyntaxTree.ParseText(
-            tests.Replace("Alive(1)", "Alive(2)", StringComparison.Ordinal), path: first.FilePath, cancellationToken: token));
+        compilation = compilation.ReplaceSyntaxTree(first, first.WithChangedText(
+            SourceText.From(tests.Replace("Alive(1)", "Alive(2)", StringComparison.Ordinal))));
         driver = driver.RunGenerators(compilation, token);
         Assert.Equal(initial, Registry(driver));
         var outputs = driver.GetRunResult().Results.Single().TrackedOutputSteps.Values
@@ -134,14 +138,25 @@ public class GeneratorIncrementalCachingTests
         Assert.NotEmpty(outputs);
         Assert.All(outputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
 
-        compilation = compilation.ReplaceSyntaxTree(other, CSharpSyntaxTree.ParseText(
-            defaults.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal),
-            path: other.FilePath, cancellationToken: token));
+        compilation = compilation.ReplaceSyntaxTree(other, other.WithChangedText(
+            SourceText.From(defaults.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal))));
         driver = driver.RunGenerators(compilation, token);
         var updated = Registry(driver);
-        Assert.Contains("TimeoutMs = 9999", updated);
+        CheckTimeouts(updated, 9999);
         Xunit.Assert.DoesNotContain("TimeoutMs = 1234", updated);
         Assert.Equal(Registry(Create().RunGenerators(compilation, token)), updated);
+
+        static void CheckTimeouts(string registry, int inherited)
+        {
+            var entries = registry.Split("Id = new global::NextUnit.Internal.TestCaseId(").Skip(1).ToArray();
+            Assert.Equal(4, entries.Length);
+            foreach (var name in new[] { "Suite.First", "Suite.Second", "Suite.Third", "Standalone.Fourth" })
+            {
+                var entry = entries.Single(text => text.StartsWith($"\"Project.{name}\"", StringComparison.Ordinal));
+                var expected = name == "Standalone.Fourth" ? 9999 : inherited;
+                Assert.Contains($"TimeoutMs = {expected},", entry);
+            }
+        }
 
         static string Registry(GeneratorDriver current) => current.GetRunResult().Results.Single().GeneratedSources
             .Single(source => source.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();

@@ -1,26 +1,26 @@
-using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Helpers;
 
 // Keep symbols local to a single transform. A new compilation may change a base class
 // or assembly attribute even when the test declaration itself is unchanged.
-internal readonly struct TestAttributeSources
+internal sealed class TestAttributeSources
 {
+    private readonly ISymbol[] _levels;
+
     public TestAttributeSources(IMethodSymbol method)
     {
         Method = method;
         var type = method.ContainingType;
-        Levels = method.OverriddenMethod is null && type.TypeKind == TypeKind.Class &&
+        _levels = method.OverriddenMethod is null && type.TypeKind == TypeKind.Class &&
             type.BaseType?.SpecialType == SpecialType.System_Object
-            ? ImmutableArray.Create<ISymbol>(method, type)
-            : InheritanceLevels(method, type).ToImmutableArray();
-        WithAssembly = type.ContainingAssembly is { } assembly ? Levels.Add(assembly) : Levels;
+            ? [method, type, type.ContainingAssembly]
+            : InheritanceLevels(method, type).ToArray();
     }
 
     public IMethodSymbol Method { get; }
-    public ImmutableArray<ISymbol> Levels { get; }
-    public ImmutableArray<ISymbol> WithAssembly { get; }
+    public ReadOnlySpan<ISymbol> Levels => _levels.AsSpan(0, _levels.Length - 1);
+    public ReadOnlySpan<ISymbol> WithAssembly => _levels;
 
     public bool IsDeclaredHere(ISymbol level) =>
         SymbolEqualityComparer.Default.Equals(level, Method) ||
@@ -52,5 +52,7 @@ internal readonly struct TestAttributeSources
         {
             yield return type;
         }
+
+        yield return typeSymbol.ContainingAssembly;
     }
 }
