@@ -87,6 +87,67 @@ public class GeneratorIncrementalCachingTests
     }
 
     [Fact]
+    public async Task BodyEdit_ReusesOutputsButChangesInAnotherFileRefreshInheritedDefaultsAsync()
+    {
+        var token = TestContext.Current.CancellationToken;
+        const string tests = """
+            using Check = NextUnit.TestAttribute;
+            namespace Project;
+            public partial class Suite : Defaults
+            {
+                [Check, Other.Timeout(222)] public void First() => System.GC.KeepAlive(1);
+                [Check] public void Second() { }
+            }
+            """;
+        const string defaults = """
+            [assembly: NextUnit.Timeout(9999)]
+            namespace Other
+            {
+                public class TimeoutAttribute : System.Attribute { public TimeoutAttribute(int value) { } }
+            }
+            namespace Project
+            {
+                [NextUnit.Timeout(1234)] public class Defaults { }
+                public partial class Suite { [NextUnit.Test] public void Third() { } }
+            }
+            """;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            tests, OutputKind.DynamicallyLinkedLibrary, token);
+        var first = compilation.SyntaxTrees.Single();
+        var other = CSharpSyntaxTree.ParseText(defaults, path: "Defaults.cs", cancellationToken: token);
+        compilation = compilation.AddSyntaxTrees(other);
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(
+            new Dictionary<string, string> { ["build_property.ProjectDir"] = "/project" });
+        GeneratorDriver Create() => GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: true, options);
+        var driver = Create().RunGenerators(compilation, token);
+        var initial = Registry(driver);
+        Assert.Contains("Project.Suite.First", initial);
+        Assert.Contains("TimeoutMs = 1234", initial);
+        Xunit.Assert.DoesNotContain("TimeoutMs = 222", initial);
+
+        compilation = compilation.ReplaceSyntaxTree(first, CSharpSyntaxTree.ParseText(
+            tests.Replace("Alive(1)", "Alive(2)", StringComparison.Ordinal), path: first.FilePath, cancellationToken: token));
+        driver = driver.RunGenerators(compilation, token);
+        Assert.Equal(initial, Registry(driver));
+        var outputs = driver.GetRunResult().Results.Single().TrackedOutputSteps.Values
+            .SelectMany(steps => steps).SelectMany(step => step.Outputs).ToArray();
+        Assert.NotEmpty(outputs);
+        Assert.All(outputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
+
+        compilation = compilation.ReplaceSyntaxTree(other, CSharpSyntaxTree.ParseText(
+            defaults.Replace("[NextUnit.Timeout(1234)]", "", StringComparison.Ordinal),
+            path: other.FilePath, cancellationToken: token));
+        driver = driver.RunGenerators(compilation, token);
+        var updated = Registry(driver);
+        Assert.Contains("TimeoutMs = 9999", updated);
+        Xunit.Assert.DoesNotContain("TimeoutMs = 1234", updated);
+        Assert.Equal(Registry(Create().RunGenerators(compilation, token)), updated);
+
+        static string Registry(GeneratorDriver current) => current.GetRunResult().Results.Single().GeneratedSources
+            .Single(source => source.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();
+    }
+
+    [Fact]
     public async Task UnrelatedEditInSameFile_KeepsSourceOutputCachedAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

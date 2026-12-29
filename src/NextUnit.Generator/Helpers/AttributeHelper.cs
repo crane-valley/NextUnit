@@ -65,77 +65,11 @@ internal static class AttributeHelper
     /// </param>
     public static bool IsAttribute(AttributeData attribute, string fullName)
     {
-        // FullyQualifiedFormat emits the global:: prefix, so it is prepended here instead of
-        // storing a second, separately drifting spelling of every attribute name.
-        return attribute.AttributeClass?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            == NextUnitAttributeNames.GlobalPrefix + fullName;
-    }
-
-    /// <summary>
-    /// The declarations a test method inherits an attribute from, nearest first.
-    /// </summary>
-    /// <remarks>
-    /// The method own override chain first, then the containing type base chain -- the order C#
-    /// itself resolves a member in, so a reader that takes the first level to answer implements
-    /// "the nearest declaration wins" without a rule of its own. Levels are yielded as whole symbols
-    /// rather than flattened into one attribute sequence because some readers must not merge across
-    /// levels: <c>[Retry]</c> takes its whole declaration from one symbol, and flattening would let a
-    /// policy on a base class attach itself to a plain budget on the derived one.
-    /// <para>
-    /// <c>System.Object</c> ends the type walk. Interfaces are not walked: an attribute on an
-    /// implemented interface has no single nearest declaration when two interfaces carry it.
-    /// </para>
-    /// <para>
-    /// The walk also stops at an error type and refuses to revisit a level. Neither is reachable
-    /// from code the compiler accepted -- a circular base declaration is <c>CS0146</c> and Roslyn
-    /// hands back an error type rather than a cycle, and an override chain is strictly ascending --
-    /// but a generator runs against half-typed code on every keystroke, where the symbol graph is
-    /// whatever recovery produced. Trusting the invariant was the alternative, and it makes a
-    /// wrong guess cost an IDE hang rather than a wrong answer.
-    /// </para>
-    /// </remarks>
-    private static IEnumerable<ISymbol> InheritanceLevels(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol)
-    {
-        var visited = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-
-        for (IMethodSymbol? method = methodSymbol;
-             method is not null && visited.Add(method);
-             method = method.OverriddenMethod)
-        {
-            yield return method;
-        }
-
-        for (INamedTypeSymbol? type = typeSymbol;
-             type is not null &&
-                 type.SpecialType != SpecialType.System_Object &&
-                 type.TypeKind != TypeKind.Error &&
-                 visited.Add(type);
-             type = type.BaseType)
-        {
-            yield return type;
-        }
-    }
-
-    /// <summary>
-    /// <see cref="InheritanceLevels"/> followed by the assembly, for the attributes that also
-    /// declare <see cref="AttributeTargets.Assembly"/>.
-    /// </summary>
-    private static IEnumerable<ISymbol> InheritanceLevelsWithAssembly(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol)
-    {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
-        {
-            yield return level;
-        }
-
-        var assembly = typeSymbol.ContainingAssembly;
-        if (assembly is not null)
-        {
-            yield return assembly;
-        }
+        // Most checks examine an unrelated attribute. Only format plausible matches, then
+        // verify the complete name so aliases and lookalikes keep their existing semantics.
+        return attribute.AttributeClass is { } type &&
+            fullName.EndsWith(type.Name, StringComparison.Ordinal) &&
+            type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == NextUnitAttributeNames.GlobalPrefix + fullName;
     }
 
     public static string CreateTestId(IMethodSymbol methodSymbol)
@@ -235,12 +169,11 @@ internal static class AttributeHelper
     /// <summary>
     /// Gets explicit test information from the method or its containing type.
     /// </summary>
-    /// <param name="methodSymbol">The test method symbol.</param>
-    /// <param name="typeSymbol">The containing type symbol.</param>
+    /// <param name="sources">The declarations that apply to this test.</param>
     /// <returns>A tuple indicating if the test is explicit and the optional reason.</returns>
-    public static (bool isExplicit, string? explicitReason) GetExplicitInfo(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static (bool isExplicit, string? explicitReason) GetExplicitInfo(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             var result = GetExplicitFromSymbol(level);
             if (result.isExplicit)
@@ -282,24 +215,23 @@ internal static class AttributeHelper
     /// <c>ITestContext.Categories</c> reports. Nothing removes an inherited category; move the
     /// attribute down to the classes that want it.
     /// </remarks>
-    public static EquatableArray<string> GetCategories(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol) =>
-        CollectStrings(methodSymbol, typeSymbol, NextUnitAttributeNames.Category);
+    public static EquatableArray<string> GetCategories(TestAttributeSources sources) =>
+        CollectStrings(sources, NextUnitAttributeNames.Category);
 
     /// <summary>
     /// Collects every <c>[Tag]</c> that applies to a test, on the same rule as
     /// <see cref="GetCategories"/>.
     /// </summary>
-    public static EquatableArray<string> GetTags(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol) =>
-        CollectStrings(methodSymbol, typeSymbol, NextUnitAttributeNames.Tag);
+    public static EquatableArray<string> GetTags(TestAttributeSources sources) =>
+        CollectStrings(sources, NextUnitAttributeNames.Tag);
 
     private static EquatableArray<string> CollectStrings(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol,
+        TestAttributeSources sources,
         string attributeName)
     {
         var builder = ImmutableArray.CreateBuilder<string>();
 
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             foreach (var attribute in level.GetAttributes())
             {
@@ -331,9 +263,9 @@ internal static class AttributeHelper
     /// a class or method declaration replaces it, upward as readily as downward. The precedence
     /// matches <see cref="GetTimeout"/> and the culture attributes.
     /// </remarks>
-    public static int? GetParallelLimit(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static int? GetParallelLimit(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevelsWithAssembly(methodSymbol, typeSymbol))
+        foreach (var level in sources.WithAssembly)
         {
             var limit = GetParallelLimitFromSymbol(level);
             if (limit.HasValue)
@@ -376,9 +308,9 @@ internal static class AttributeHelper
         return null;
     }
 
-    public static (bool notInParallel, EquatableArray<string> constraintKeys) GetNotInParallelInfo(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static (bool notInParallel, EquatableArray<string> constraintKeys) GetNotInParallelInfo(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             var info = GetNotInParallelFromSymbol(level);
             if (info.HasValue)
@@ -428,9 +360,9 @@ internal static class AttributeHelper
         return null;
     }
 
-    public static string? GetParallelGroup(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static string? GetParallelGroup(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             var group = GetParallelGroupFromSymbol(level);
             if (group is not null)
@@ -489,9 +421,9 @@ internal static class AttributeHelper
         return builder.ToImmutable();
     }
 
-    public static int? GetTimeout(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static int? GetTimeout(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevelsWithAssembly(methodSymbol, typeSymbol))
+        foreach (var level in sources.WithAssembly)
         {
             var timeout = GetTimeoutFromSymbol(level);
             if (timeout.HasValue)
@@ -537,13 +469,12 @@ internal static class AttributeHelper
     /// <c>[UICulture("ja-JP")]</c> to mean invariant formatting with Japanese resources.
     /// </remarks>
     public static (string? CultureName, string? UICultureName) GetCultureNames(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol)
+        TestAttributeSources sources)
     {
         string? cultureName = null;
         string? uiCultureName = null;
 
-        foreach (var symbol in InheritanceLevelsWithAssembly(methodSymbol, typeSymbol))
+        foreach (var symbol in sources.WithAssembly)
         {
             var isInvariant = HasAttribute(symbol, NextUnitAttributeNames.InvariantCulture);
 
@@ -606,9 +537,9 @@ internal static class AttributeHelper
         return false;
     }
 
-    public static int GetExecutionPriority(IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol)
+    public static int GetExecutionPriority(TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             var priority = GetExecutionPriorityFromSymbol(level);
             if (priority.HasValue)
@@ -658,8 +589,7 @@ internal static class AttributeHelper
     /// </para>
     /// </remarks>
     public static (int? retryCount, int retryDelayMs, string? retryPolicyTypeName, bool isFlaky, string? flakyReason) GetRetryInfo(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol,
+        TestAttributeSources sources,
         SemanticModel? semanticModel)
     {
         var retry = default(RetryDeclaration);
@@ -667,14 +597,14 @@ internal static class AttributeHelper
         var isFlaky = false;
         string? flakyReason = null;
 
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             if (!retry.Count.HasValue)
             {
                 retry = GetRetryFromSymbol(level);
                 if (retry.Count.HasValue)
                 {
-                    retryIsInherited = !IsDeclaredHere(level, methodSymbol, typeSymbol);
+                    retryIsInherited = !sources.IsDeclaredHere(level);
                 }
             }
 
@@ -712,18 +642,17 @@ internal static class AttributeHelper
     /// is not reachable here.
     /// </remarks>
     public static string? GetUnreachableEmittedTypeName(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol,
+        TestAttributeSources sources,
         SemanticModel? semanticModel)
     {
-        var formatterType = ResolveDisplayNameFormatterType(methodSymbol, typeSymbol);
+        var formatterType = ResolveDisplayNameFormatterType(sources);
         if (formatterType is not null &&
             !CanEmitType(formatterType, formatterType.ToDisplayString(FullyQualifiedTypeFormat), semanticModel))
         {
             return formatterType.ToDisplayString(FullyQualifiedTypeFormat);
         }
 
-        var policyType = ResolveInheritedRetryPolicyType(methodSymbol, typeSymbol);
+        var policyType = ResolveInheritedRetryPolicyType(sources);
         if (policyType is not null &&
             !CanEmitType(policyType, FormatPolicyType(policyType), semanticModel))
         {
@@ -747,10 +676,9 @@ internal static class AttributeHelper
         (typeExpression is null || GeneratedRegistryAccess.NameBindsToType(typeExpression, type, semanticModel));
 
     private static ITypeSymbol? ResolveInheritedRetryPolicyType(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol)
+        TestAttributeSources sources)
     {
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
             var declaration = GetRetryFromSymbol(level);
             if (!declaration.Count.HasValue)
@@ -758,18 +686,11 @@ internal static class AttributeHelper
                 continue;
             }
 
-            return IsDeclaredHere(level, methodSymbol, typeSymbol) ? null : declaration.PolicyType;
+            return sources.IsDeclaredHere(level) ? null : declaration.PolicyType;
         }
 
         return null;
     }
-
-    /// <summary>
-    /// Whether a level is the test method or its class rather than something they inherit from.
-    /// </summary>
-    private static bool IsDeclaredHere(ISymbol level, IMethodSymbol methodSymbol, INamedTypeSymbol typeSymbol) =>
-        SymbolEqualityComparer.Default.Equals(level, methodSymbol) ||
-        SymbolEqualityComparer.Default.Equals(level, typeSymbol);
 
     public static int? GetRepeatCount(IMethodSymbol methodSymbol)
     {
@@ -1012,11 +933,10 @@ internal static class AttributeHelper
     /// build, and the emitted <c>typeof</c> would bury it under a <c>CS0122</c>.
     /// </remarks>
     public static string? GetDisplayNameFormatterType(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol,
+        TestAttributeSources sources,
         SemanticModel? semanticModel)
     {
-        var formatterType = ResolveDisplayNameFormatterType(methodSymbol, typeSymbol);
+        var formatterType = ResolveDisplayNameFormatterType(sources);
         if (formatterType is null)
         {
             return null;
@@ -1027,8 +947,7 @@ internal static class AttributeHelper
     }
 
     private static ITypeSymbol? ResolveDisplayNameFormatterType(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol typeSymbol)
+        TestAttributeSources sources)
     {
         // A method that names itself with [DisplayName] keeps that name: the attribute documents the
         // method-level name as the override of an enclosing formatter, and only a formatter on the
@@ -1037,11 +956,11 @@ internal static class AttributeHelper
         // template, so an inherited formatter would silently discard a name the method asked for.
         // Reversing that priority in the builder instead was rejected: it would also change what a
         // formatter on the test's own class does, which has nothing to do with inheritance.
-        var namesItself = GetCustomDisplayName(methodSymbol) is not null;
+        var namesItself = GetCustomDisplayName(sources.Method) is not null;
 
-        foreach (var level in InheritanceLevels(methodSymbol, typeSymbol))
+        foreach (var level in sources.Levels)
         {
-            if (namesItself && !SymbolEqualityComparer.Default.Equals(level, methodSymbol))
+            if (namesItself && !SymbolEqualityComparer.Default.Equals(level, sources.Method))
             {
                 return null;
             }

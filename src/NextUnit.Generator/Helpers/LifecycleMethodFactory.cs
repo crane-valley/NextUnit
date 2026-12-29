@@ -113,6 +113,11 @@ internal static class LifecycleMethodFactory
         KnownReturnTypes knownTypes,
         SemanticModel? semanticModel)
     {
+        if (typeSymbol.BaseType is null or { SpecialType: SpecialType.System_Object })
+        {
+            return EquatableArray<LifecycleMethodDescriptor>.Empty;
+        }
+
         var levels = new List<ImmutableArray<LifecycleMethodDescriptor>>();
 
         var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
