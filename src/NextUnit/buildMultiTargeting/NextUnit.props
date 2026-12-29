@@ -46,7 +46,7 @@
     <PropertyGroup>
       <_NextUnitProject>$([MSBuild]::MakeRelative('$(MSBuildStartupDirectory)', '$(MSBuildProjectFullPath)'))</_NextUnitProject>
       <_NextUnitProject Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_NextUnitProject.Replace('\', '/'))</_NextUnitProject>
-      <!-- Only put ordinary relative paths in a command people may paste into a shell. -->
+      <!-- Only suggest commands for ordinary paths below the current directory. -->
       <_NextUnitSafePath>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NextUnitProject)', '\A(?!\.\./)[\p{L}\p{N}_.][\p{L}\p{N}_. /-]*\z'))</_NextUnitSafePath>
     </PropertyGroup>
     <ReadLinesFromFile File="$(MSBuildProjectDirectory)/global.json" Condition="'$(_NextUnitSafePath)' == 'true'"
@@ -58,9 +58,11 @@
       <_NextUnitRunnerConfig>@(_NextUnitRunnerLines, ' ')</_NextUnitRunnerConfig>
       <_NextUnitMtpPattern>\A\s*\{\s*(?:"sdk"\s*:\s*\{[^{}]*\}\s*,\s*)?"test"\s*:\s*\{\s*"runner"\s*:\s*"Microsoft\.Testing\.Platform"\s*\}\s*\}\s*\z</_NextUnitMtpPattern>
       <_NextUnitLocalMtp>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NextUnitRunnerConfig)', '$(_NextUnitMtpPattern)'))</_NextUnitLocalMtp>
+      <_NextUnitRunnerAdvice>For dotnet test, run inside the project or set test.runner to Microsoft.Testing.Platform in the active global.json if all projects support it.</_NextUnitRunnerAdvice>
+      <_NextUnitRunnerAdvice Condition="'$(DOTNET_TEST_RUNNER)' == 'VSTest' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '11.0.100'))">DOTNET_TEST_RUNNER selects VSTest. Check this override before changing global.json.</_NextUnitRunnerAdvice>
     </PropertyGroup>
     <!-- The terminal logger hides even high-importance messages at default verbosity. -->
     <Warning Condition="'$(_NextUnitLocalMtp)' == 'true'" File="$(MSBuildProjectFile)" Code="NEXTUNIT-RUNNER"
-             Text="SDK $(NETCoreSdkVersion) selected VSTest. Run the Microsoft.Testing.Platform project from this directory.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1&#xA;For dotnet test, run inside the project or set test.runner to Microsoft.Testing.Platform in the active global.json if all projects support it." />
+             Text="SDK $(NETCoreSdkVersion) selected VSTest. Run the Microsoft.Testing.Platform project from this directory.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1&#xA;$(_NextUnitRunnerAdvice)" />
   </Target>
 </Project>

@@ -93,7 +93,8 @@ configuration.
 The .NET CLI selects the SDK and test runner from your **working directory**. Passing a
 project path does not switch to the project's `global.json`. Compare `dotnet --version`
 in both directories, then check the nearest `global.json` in each directory or its ancestors.
-The SDK versions can match while the runners differ.
+The SDK versions can match while the runners differ. With SDK 11 or later, check
+`DOTNET_TEST_RUNNER` too. It can override the runner in `global.json`.
 
 If the parent uses VSTest, run the standalone example from that directory without
 changing either configuration. Expect one passing test.
@@ -102,13 +103,16 @@ changing either configuration. Expect one passing test.
 dotnet run --project "Checkout.Tests/Checkout.Tests.csproj" -- --minimum-expected-tests 1
 ```
 
-With the development packages after 4.2.0, `dotnet test Checkout.Tests/Checkout.Tests.csproj`
-can print `NEXTUNIT-RUNNER` before the VSTest error for a single-target project with
-the template's `--use-mtp` configuration. If you added multiple target frameworks, include
-`--framework net10.0` before the `--` separator to choose one. An unknown `--project`
-switch can stop the CLI before NextUnit loads. Use the same `dotnet run` command in that
-case. If the parent SDK cannot build the project, change to `Checkout.Tests` and use the
+If you added multiple target frameworks, choose one by adding `--framework net10.0`
+to the `dotnet run` command before the `--` separator. If the parent SDK cannot build
+the project, change to `Checkout.Tests` and use the
 [standalone commands](#standalone-project-with-dotnet-test).
+
+With development packages after 4.2.0, running `dotnet test Checkout.Tests/Checkout.Tests.csproj`
+from an ancestor directory can print `NEXTUNIT-RUNNER` before the VSTest error for a
+single-target project with the template's `--use-mtp` configuration. MSBuild can show
+the hint as an error when warnings are treated as errors. If the CLI rejects `--project`
+before NextUnit loads, use the same `dotnet run` command above.
 
 To use `dotnet test` from the parent, first check that all affected projects support
 Microsoft.Testing.Platform. Merge the [runner setting](#using-dotnet-test) into the active
