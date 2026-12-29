@@ -88,6 +88,33 @@ intact and creates no local `global.json`. Review the repository's runner settin
 changing them. Use `dotnet run -- --minimum-expected-tests 1` without changing the SDK
 configuration.
 
+#### A test passes in the project but fails from its parent
+
+The .NET CLI selects the SDK and test runner from your **working directory**. Passing a
+project path does not switch to the project's `global.json`. Compare `dotnet --version`
+in both directories, then check the nearest `global.json` in each directory or its ancestors.
+The SDK versions can match while the runners differ.
+
+If the parent uses VSTest, run the standalone example from that directory without
+changing either configuration. Expect one passing test.
+
+```sh
+dotnet run --project "Checkout.Tests/Checkout.Tests.csproj" -- --minimum-expected-tests 1
+```
+
+With the development packages after 4.2.0, `dotnet test Checkout.Tests/Checkout.Tests.csproj`
+can print `NEXTUNIT-RUNNER` before the VSTest error when it recognizes the local
+`--use-mtp` configuration. An unknown `--project` switch can stop the CLI before NextUnit
+loads. Use the same command above in that case. If the parent SDK cannot build the project,
+change to `Checkout.Tests` and use the [standalone commands](#standalone-project-with-dotnet-test).
+
+To use `dotnet test` from the parent, first check that all affected projects support
+Microsoft.Testing.Platform. Merge the [runner setting](#using-dotnet-test) into the
+parent's active `global.json`, preserving the SDK settings. Then run
+`dotnet test --project Checkout.Tests/Checkout.Tests.csproj --minimum-expected-tests 1`.
+For migrations, the template enables [NU0025](#collection-assertions) to catch reference
+comparisons on arrays and lists. Review these warnings before trusting a passing suite.
+
 ### Manual project setup
 
 To create a test project without the template, start with a class library.

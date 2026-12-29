@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Explain how to run a standalone template project when the parent directory selects
+  VSTest. The `NEXTUNIT-RUNNER` hint includes a local command and leaves both SDK settings intact.
 - Pair `--list-tests json` with [`--nextunit-list-json`](docs/TEST_INDEX.md#check-replay-safety-during-discovery)
   to see which discovered UIDs support safe replay before running tests.
 - Opt into [shared diagnostics](docs/GETTING_STARTED.md#shared-diagnostics) to withhold private

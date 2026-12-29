@@ -498,8 +498,12 @@ jobs:
 
     - name: Test standalone MTP onboarding without changing parent settings
       shell: bash
+      env:
+        DOTNET_CLI_UI_LANGUAGE: en-US
+        TESTINGPLATFORM_UI_LANGUAGE: en-US
       run: |
         set -euo pipefail
+        unset DOTNET_TEST_RUNNER
         parent="$TEMPLATE_OUTPUT_DIR/standalone"
         mkdir -p "$parent"
         # Exercise an SDK selected by a parent even when the runner also has a newer major.
@@ -525,6 +529,7 @@ jobs:
         dotnet new nextunit --name Standalone --use-mtp --no-restore | tee create.log
         grep -F 'dotnet test --minimum-expected-tests 1' create.log
         grep -F 'dotnet --version' create.log
+        grep -F 'NU0025' create.log
         grep -F 'rollForward' create.log
         cmp original global.json
         cd Standalone
@@ -537,8 +542,46 @@ jobs:
         test "$(dotnet --version)" = "$sdk"
         cp "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" .
         dotnet restore
-        dotnet test --no-restore --minimum-expected-tests 1
-        cmp ../original ../global.json
+        cp global.json ../child-original
+        dotnet test --no-restore --minimum-expected-tests 1 | tee ../child.log
+        cd ..
+        grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' child.log
+
+        # The parent selects the same SDK but defaults to VSTest. Exercise the failing command
+        # and the suggested recovery without modifying either global.json.
+        project=Standalone/Standalone.csproj
+        if dotnet test "$project" --no-restore > parent.log 2>&1; then
+          echo "Expected the parent VSTest invocation to fail."
+          exit 1
+        fi
+        grep -F 'NEXTUNIT-RUNNER' parent.log
+        grep -Eq '^[[:space:]]*dotnet run --project "Standalone/Standalone[.]csproj" -- --minimum-expected-tests 1[[:space:]]*$' parent.log
+        grep -F 'test.runner to Microsoft.Testing.Platform' parent.log
+        dotnet run --project "$project" -- --minimum-expected-tests 1 | tee fallback.log
+        grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' fallback.log
+        cmp original global.json
+        cmp child-original Standalone/global.json
+
+        # A sibling with the MTP runner can run the same project from outside its directory.
+        mkdir enabled
+        cp child-original enabled/global.json
+        (cd enabled && dotnet test --project "../$project" --no-restore --minimum-expected-tests 1) | tee enabled.log
+        grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' enabled.log
+
+        cp original DefaultApp/global.json
+        cp Standalone/NuGet.Config DefaultApp/
+        dotnet restore DefaultApp/DefaultApp.csproj
+        if dotnet test DefaultApp/DefaultApp.csproj --no-restore > default.log 2>&1; then
+          echo "Expected both directories to default to VSTest."
+          exit 1
+        fi
+        grep -F 'Testing with VSTest target' default.log
+        if grep -F 'NEXTUNIT-RUNNER' child.log fallback.log enabled.log default.log; then
+          echo "Unexpected parent runner hint."
+          exit 1
+        fi
+        cmp original global.json
+        cmp child-original Standalone/global.json
 
     - name: Verify the template warns about collection reference comparisons
       shell: bash

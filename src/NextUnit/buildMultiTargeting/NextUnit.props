@@ -33,4 +33,29 @@
       <TypeFullName>NextUnit.Platform.TestingPlatformBuilderHook</TypeFullName>
     </TestingPlatformBuilderHook>
   </ItemGroup>
+
+  <!-- dotnet test chooses its runner before it reads the project. Only inspect the standalone
+       template's global.json on the failing .NET 10+ VSTest path. The SDK block is optional. -->
+  <Target Name="_NextUnitExplainParentRunner" BeforeTargets="VSTest"
+          Condition="'$(VSTestSessionCorrelationId)' != '' and '$(TargetFramework)' != ''
+                     and '$(IsTestProject)' == 'true' and '$(IsTestingPlatformApplication)' == 'true'
+                     and '$(TestingPlatformDotnetTestSupport)' == 'true'
+                     and '$(NETCoreSdkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0.100'))
+                     and '$(MSBuildStartupDirectory)' != '$(MSBuildProjectDirectory)'
+                     and $([System.IO.File]::Exists('$(MSBuildProjectDirectory)/global.json'))">
+    <PropertyGroup>
+      <_NextUnitProject>$([MSBuild]::MakeRelative('$(MSBuildStartupDirectory)', '$(MSBuildProjectFullPath)'))</_NextUnitProject>
+      <!-- Only put ordinary relative paths in a command people may paste into a shell. -->
+      <_NextUnitSafePath>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NextUnitProject)', '\A(?!\.\.)[\p{L}\p{N}_.][\p{L}\p{N}_. /\\-]*\z'))</_NextUnitSafePath>
+      <_NextUnitMtpPattern>\A\s*\{\s*(?:"sdk"\s*:\s*\{[^{}]*\}\s*,\s*)?"test"\s*:\s*\{\s*"runner"\s*:\s*"Microsoft\.Testing\.Platform"\s*\}\s*\}\s*\z</_NextUnitMtpPattern>
+      <_NextUnitLocalMtp Condition="'$(_NextUnitSafePath)' == 'true'">$([System.Text.RegularExpressions.Regex]::IsMatch(
+          $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/global.json')), '$(_NextUnitMtpPattern)'))</_NextUnitLocalMtp>
+    </PropertyGroup>
+    <Message Condition="'$(_NextUnitLocalMtp)' == 'true'" Importance="high"
+             Text="NEXTUNIT-RUNNER: SDK $(NETCoreSdkVersion) selected VSTest. The project uses Microsoft.Testing.Platform. Run this command from here." />
+    <Message Condition="'$(_NextUnitLocalMtp)' == 'true'" Importance="high"
+             Text="  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1" />
+    <Message Condition="'$(_NextUnitLocalMtp)' == 'true'" Importance="high"
+             Text="For dotnet test, run inside the project or set test.runner to Microsoft.Testing.Platform in the parent's global.json if all projects support it." />
+  </Target>
 </Project>
