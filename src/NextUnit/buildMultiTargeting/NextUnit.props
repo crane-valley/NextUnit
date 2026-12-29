@@ -41,15 +41,19 @@
                      and '$(IsTestProject)' == 'true' and '$(IsTestingPlatformApplication)' == 'true'
                      and '$(TestingPlatformDotnetTestSupport)' == 'true'
                      and '$(NETCoreSdkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0.100'))
-                     and '$(MSBuildStartupDirectory)' != '$(MSBuildProjectDirectory)'
-                     and $([System.IO.File]::Exists('$(MSBuildProjectDirectory)/global.json'))">
-    <PropertyGroup>
+                     and ('$(NextUnitShowRunnerHint)' == 'true' or
+                          ('$(NextUnitShowRunnerHint)' == '' and '$(MSBuildStartupDirectory)' != '$(MSBuildProjectDirectory)'
+                           and $([System.IO.File]::Exists('$(MSBuildProjectDirectory)/global.json'))))">
+    <PropertyGroup Condition="'$(MSBuildStartupDirectory)' != '$(MSBuildProjectDirectory)'">
       <_NextUnitProject>$([MSBuild]::MakeRelative('$(MSBuildStartupDirectory)', '$(MSBuildProjectFullPath)'))</_NextUnitProject>
       <_NextUnitProject Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_NextUnitProject.Replace('\', '/'))</_NextUnitProject>
       <!-- Only suggest commands for ordinary paths below the current directory. -->
       <_NextUnitSafePath>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NextUnitProject)', '\A(?!\.\./)[\p{L}\p{N}_.][\p{L}\p{N}_. /-]*\z'))</_NextUnitSafePath>
     </PropertyGroup>
-    <ReadLinesFromFile File="$(MSBuildProjectDirectory)/global.json" Condition="'$(_NextUnitSafePath)' == 'true'"
+    <ReadLinesFromFile File="$(MSBuildProjectDirectory)/global.json"
+                       Condition="'$(MSBuildStartupDirectory)' != '$(MSBuildProjectDirectory)'
+                                  and ('$(NextUnitShowRunnerHint)' == 'true' or '$(_NextUnitSafePath)' == 'true')
+                                  and $([System.IO.File]::Exists('$(MSBuildProjectDirectory)/global.json'))"
                        ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Lines" ItemName="_NextUnitRunnerLines" />
     </ReadLinesFromFile>
@@ -58,11 +62,17 @@
       <_NextUnitRunnerConfig>@(_NextUnitRunnerLines, ' ')</_NextUnitRunnerConfig>
       <_NextUnitMtpPattern>\A\s*\{\s*(?:"sdk"\s*:\s*\{[^{}]*\}\s*,\s*)?"test"\s*:\s*\{\s*"runner"\s*:\s*"Microsoft\.Testing\.Platform"\s*\}\s*\}\s*\z</_NextUnitMtpPattern>
       <_NextUnitLocalMtp>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NextUnitRunnerConfig)', '$(_NextUnitMtpPattern)'))</_NextUnitLocalMtp>
-      <_NextUnitRunnerAdvice>For dotnet test, run inside the project or set test.runner to Microsoft.Testing.Platform in the active global.json if all projects support it.</_NextUnitRunnerAdvice>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_NextUnitRecovery>From the project directory, run&#xA;  dotnet run -- --minimum-expected-tests 1</_NextUnitRecovery>
+      <_NextUnitRecovery Condition="'$(_NextUnitSafePath)' == 'true'">Run this command from the current directory.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1</_NextUnitRecovery>
+      <_NextUnitRunnerAdvice>For dotnet test, set test.runner to Microsoft.Testing.Platform in the active global.json if all projects support it.</_NextUnitRunnerAdvice>
+      <_NextUnitRunnerAdvice Condition="'$(_NextUnitLocalMtp)' == 'true'">For dotnet test, run inside the project or set test.runner to Microsoft.Testing.Platform in the active global.json if all projects support it.</_NextUnitRunnerAdvice>
       <_NextUnitRunnerAdvice Condition="'$(DOTNET_TEST_RUNNER)' == 'VSTest' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '11.0.100'))">DOTNET_TEST_RUNNER selects VSTest. Check this override before changing global.json.</_NextUnitRunnerAdvice>
     </PropertyGroup>
     <!-- The terminal logger hides even high-importance messages at default verbosity. -->
-    <Warning Condition="'$(_NextUnitLocalMtp)' == 'true'" File="$(MSBuildProjectFile)" Code="NEXTUNIT-RUNNER"
-             Text="SDK $(NETCoreSdkVersion) selected VSTest. Run the Microsoft.Testing.Platform project without changing directories.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1&#xA;$(_NextUnitRunnerAdvice)" />
+    <Warning Condition="'$(NextUnitShowRunnerHint)' == 'true' or '$(_NextUnitLocalMtp)' == 'true'"
+             File="$(MSBuildProjectFile)" Code="NEXTUNIT-RUNNER"
+             Text="SDK $(NETCoreSdkVersion) selected VSTest. $(_NextUnitRecovery)&#xA;$(_NextUnitRunnerAdvice)" />
   </Target>
 </Project>

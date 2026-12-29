@@ -514,8 +514,12 @@ jobs:
         cp "$parent/global.json" "$parent/original"
         cd "$parent"
         test "$(dotnet --version)" = "$sdk"
+        dotnet new nextunit --help > help.log
+        grep -F -- '--use-mtp' help.log
+        grep -F 'MSB1001' help.log
         dotnet new nextunit --name DefaultApp --output DefaultApp --no-restore 2>&1 | tee create-default.log
         grep -F 'NU0025' create-default.log
+        grep -F 'MSB1001' create-default.log
         test ! -e DefaultApp/global.json
         test ! -e DefaultApp/global.json.template
         test "$(cd DefaultApp && dotnet --version)" = "$sdk"
@@ -530,6 +534,7 @@ jobs:
         cmp original Conflict/global.json
         dotnet new nextunit --name Standalone --use-mtp --no-restore | tee create.log
         grep -F 'dotnet test --minimum-expected-tests 1' create.log
+        grep -F 'MSB1001' create.log
         grep -F 'dotnet --version' create.log
         grep -F 'even if the SDK versions match' create.log
         grep -F 'NU0025' create.log
@@ -589,13 +594,38 @@ jobs:
         (cd enabled && dotnet test --project "../$project" --no-restore --minimum-expected-tests 1) 2>&1 | tee enabled.log
         grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' enabled.log
 
-        cp original DefaultApp/global.json
         cp Standalone/NuGet.Config DefaultApp/
         dotnet restore DefaultApp/DefaultApp.csproj
+        (cd DefaultApp && expect_vstest_failure ../inside.log --tl:off)
+        require_log_entry inside.log 'NEXTUNIT-RUNNER'
+        require_log_entry inside.log 'dotnet run -- --minimum-expected-tests 1'
+        (cd DefaultApp && dotnet run -- --minimum-expected-tests 1) 2>&1 | tee inside-fallback.log
+        grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' inside-fallback.log
         expect_vstest_failure default.log DefaultApp/DefaultApp.csproj
+        require_log_entry default.log 'NEXTUNIT-RUNNER'
+        require_log_entry default.log 'dotnet run --project "DefaultApp/DefaultApp.csproj" -- --minimum-expected-tests 1'
+        for log in default.log inside.log; do
+          require_log_entry "$log" 'For dotnet test, set test.runner to Microsoft.Testing.Platform'
+        done
+        test ! -e DefaultApp/global.json
+
+        # Projects without the new template property keep the previous local runner check.
+        expect_vstest_failure old.log "$project" -p:NextUnitShowRunnerHint=
+        require_log_entry old.log 'NEXTUNIT-RUNNER'
+        mkdir sibling
+        (cd sibling && expect_vstest_failure ../sibling.log "../$project")
+        require_log_entry sibling.log 'dotnet run -- --minimum-expected-tests 1'
+        require_log_entry sibling.log 'run inside the project'
+        (cd sibling && expect_vstest_failure ../old-sibling.log "../$project" -p:NextUnitShowRunnerHint=)
+        cp original DefaultApp/global.json
+        expect_vstest_failure unmarked.log DefaultApp/DefaultApp.csproj -p:NextUnitShowRunnerHint=
+        expect_vstest_failure disabled.log "$project" -p:NextUnitShowRunnerHint=false
         expect_vstest_failure targeted.log "$project" --framework net10.0 -p:TargetFrameworks=net10.0
-        if grep -F 'NEXTUNIT-RUNNER' child.log fallback.log enabled.log default.log targeted.log; then
-          echo "Unexpected parent runner hint."
+        echo '<Project><PropertyGroup><NextUnitShowRunnerHint>false</NextUnitShowRunnerHint></PropertyGroup></Project>' > Directory.Build.props
+        expect_vstest_failure inherited.log DefaultApp/DefaultApp.csproj
+        if grep -F 'NEXTUNIT-RUNNER' child.log fallback.log inside-fallback.log enabled.log \
+            old-sibling.log unmarked.log disabled.log inherited.log targeted.log; then
+          echo "Unexpected runner hint."
           exit 1
         fi
         cmp original global.json

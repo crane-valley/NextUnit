@@ -108,11 +108,14 @@ to the `dotnet run` command before the `--` separator. If the parent SDK cannot 
 the project, change to `Checkout.Tests` and use the
 [standalone commands](#standalone-project-with-dotnet-test).
 
-With development packages after 4.2.0, running `dotnet test Checkout.Tests/Checkout.Tests.csproj`
-from an ancestor directory can print `NEXTUNIT-RUNNER` before the VSTest error for a
-single-target project with the template's `--use-mtp` configuration. MSBuild can show
-the hint as an error when warnings are treated as errors. If the CLI rejects `--project`
-before NextUnit loads, use the same `dotnet run` command above.
+In development builds after 4.2.0, both template variants enable `NEXTUNIT-RUNNER`.
+When `dotnet test` selects VSTest for a single-target project, the warning shows a
+`dotnet run` command before the error. Set `NextUnitShowRunnerHint` to `false` to
+suppress it. MSBuild can show the warning as an error when warnings are treated as errors.
+
+If the SDK rejects `dotnet test --project` with `MSB1001`, NextUnit has not loaded yet.
+Use the same `dotnet run` command above. You can also find this advice in
+`dotnet new nextunit --help` before creating a project.
 
 To use `dotnet test` from the parent, first check that all affected projects support
 Microsoft.Testing.Platform. Merge the [runner setting](#using-dotnet-test) into the active
