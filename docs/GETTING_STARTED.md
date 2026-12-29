@@ -607,7 +607,8 @@ A minimum count checks how many tests ran, not which input ran.
 In development builds after 4.2.0, the MTP command line rejects a positional row in a UID
 selection before running tests when you request `--nextunit-json`, `--nextunit-html` or
 [shared diagnostics](#shared-diagnostics). Shared mode reports `NEXTUNIT-POSITIONAL-UID`
-with recovery steps and no UID or input, even without a report.
+with recovery steps and no UID or input, even without a report. Other discovery errors
+and warnings may still have their details withheld.
 New project templates always enable this guard. For an existing project,
 add the following to the test project to get the same behavior:
 
