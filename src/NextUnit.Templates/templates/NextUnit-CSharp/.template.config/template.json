@@ -4,7 +4,7 @@
   "classifications": [ "Test", "NextUnit" ],
   "name": "NextUnit Test Project",
   "generatorVersions": "[1.0.0.0-*)",
-  "description": "A project that contains NextUnit tests that run on Microsoft.Testing.Platform on Windows, Linux and macOS.",
+  "description": "NextUnit tests for Windows, Linux and macOS using Microsoft.Testing.Platform. For standalone dotnet test, choose --use-mtp. Omit it to inherit repository settings.",
   "groupIdentity": "NextUnit.Test",
   "precedence": "1000",
   "identity": "NextUnit.Test.CSharp",
@@ -90,7 +90,7 @@
     "useMtp": {
       "type": "parameter",
       "datatype": "bool",
-      "description": "For standalone projects with .NET SDK 10 or later, configure dotnet test with Microsoft.Testing.Platform and the creating SDK version in a local global.json. Omit this option to inherit repository settings.",
+      "description": "Create a local global.json with Microsoft.Testing.Platform and the current SDK version (.NET SDK 10 or later). If the SDK selects VSTest and rejects --project (MSB1001), use dotnet run -- --minimum-expected-tests 1 in the project directory.",
       "defaultValue": "false"
     }
   },
@@ -117,7 +117,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (!useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor a new standalone project with dotnet test, use --use-mtp at creation time.\nIn a repository, check the existing global.json before changing the runner.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
+        { "text": "Run this command in the generated project directory.\n  dotnet run -- --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nFor a new standalone project with dotnet test, use --use-mtp at creation time.\nIf dotnet test rejects --project (MSB1001), use the dotnet run command above.\nIn a repository, check the existing global.json before changing the runner.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true
@@ -127,7 +127,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nCompare dotnet --version here and in the parent directory.\nFrom a parent directory, dotnet test uses that directory's runner even if the SDK versions match.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nOmit --use-mtp to inherit the parent settings.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
+        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nIf dotnet test rejects --project (MSB1001), use dotnet run -- --minimum-expected-tests 1 in the generated directory.\nCompare dotnet --version here and in the parent directory.\nFrom a parent directory, dotnet test uses that directory's runner even if the SDK versions match.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nOmit --use-mtp to inherit the parent settings.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true

@@ -53,6 +53,9 @@ open the project directory and use its test ID.
 In templates after 4.2.0, [`--use-mtp`](docs/GETTING_STARTED.md#standalone-project-with-dotnet-test)
 creates a standalone `global.json` for `dotnet test` with the SDK version running `dotnet new`.
 Omit this option to inherit a repository's SDK and runner settings.
+If the SDK selects VSTest or rejects `--project` with `MSB1001`, use
+`dotnet run -- --minimum-expected-tests 1` in the generated project directory.
+The `NEXTUNIT-RUNNER` warning can also show a command to use from the parent directory.
 
 ### Existing Project
 
