@@ -127,7 +127,7 @@
       "condition": "(HostIdentifier == \"dotnetcli\" || HostIdentifier == \"dotnetcli-preview\") && (useMtp)",
       "description": "Run the sample test",
       "manualInstructions": [
-        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nCompare dotnet --version here and in the parent directory.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nOmit --use-mtp to inherit the parent settings.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
+        { "text": "Run this command in the generated directory.\n  dotnet test --minimum-expected-tests 1\nExpect one passing test (AddsTwoNumbers).\nCompare dotnet --version here and in the parent directory.\nFrom a parent directory, dotnet test uses that directory's runner even if the SDK versions match.\nThe local global.json selects Microsoft.Testing.Platform. With SDK 10 or later, it records the SDK version and sets rollForward to feature.\nOmit --use-mtp to inherit the parent settings.\nMigrating tests? NU0025 flags Assert.NotEqual on one-dimensional arrays and List<T>.\nUse Assert.NotSequenceEqual for ordered contents." }
       ],
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "continueOnError": true

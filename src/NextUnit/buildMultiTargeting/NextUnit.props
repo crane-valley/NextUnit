@@ -63,6 +63,6 @@
     </PropertyGroup>
     <!-- The terminal logger hides even high-importance messages at default verbosity. -->
     <Warning Condition="'$(_NextUnitLocalMtp)' == 'true'" File="$(MSBuildProjectFile)" Code="NEXTUNIT-RUNNER"
-             Text="SDK $(NETCoreSdkVersion) selected VSTest. Run the Microsoft.Testing.Platform project from this directory.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1&#xA;$(_NextUnitRunnerAdvice)" />
+             Text="SDK $(NETCoreSdkVersion) selected VSTest. Run the Microsoft.Testing.Platform project without changing directories.&#xA;  dotnet run --project &quot;$(_NextUnitProject)&quot; -- --minimum-expected-tests 1&#xA;$(_NextUnitRunnerAdvice)" />
   </Target>
 </Project>
