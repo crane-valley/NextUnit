@@ -13,9 +13,17 @@ internal enum SelectionKind
 
 internal static class TestSelection
 {
+    private const string PositionCode = "NEXTUNIT-POSITIONAL-UID";
+
     public const string PositionAdvice = "Position only: a different input can pass after reordering. "
         + "Rediscover and check the order before using --filter-uid with --nextunit-allow-positional. "
         + "For stable replay, use a public key with --nextunit-replay.";
+
+    internal const string SharedPositionError = PositionCode + ": Blocked positional --filter-uid. " + PositionAdvice;
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032",
+        Justification = "Shared selection errors must never accept caller-supplied messages or inner exceptions.")]
+    internal sealed class SharedPositionException() : InvalidOperationException(SharedPositionError);
 
     public static SelectionKind Kind(TestCaseDescriptor test) =>
         IsUsableUid(test.DeferredGroupUid ?? test.Id.Value) ? Classify(test) : SelectionKind.Unavailable;
@@ -55,6 +63,11 @@ internal static class TestSelection
                 continue;
             }
 
+            if (DiagnosticPolicy.Shared)
+            {
+                throw new SharedPositionException();
+            }
+
             if (++count <= 3)
             {
                 (positions ??= []).Add(uid.Length <= 256 && IsUsableUid(uid) ? uid : "(UID omitted)");
@@ -67,7 +80,7 @@ internal static class TestSelection
         }
 
         var more = count > positions.Count ? $" (+{count - positions.Count} more)" : "";
-        var warning = $"--filter-uid selects by position: {string.Join(", ", positions)}{more}. "
+        var warning = $"{PositionCode}: --filter-uid selects by position: {string.Join(", ", positions)}{more}. "
             + "A different input can pass after reordering. Use TestDataRow.Key or [KeyedData] with --nextunit-replay.";
         if (guard)
         {

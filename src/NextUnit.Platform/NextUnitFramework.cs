@@ -164,7 +164,11 @@ internal sealed class NextUnitFramework :
         {
             var failure = RunCancellationClassifier.ToFailure(ex,
                 "Test discovery threw OperationCanceledException that does not represent run cancellation.");
-            _discoveryError = $"Test discovery failed: {Diagnostics.Describe(failure)}";
+            // Shared diagnostics can print fixed guidance, never text from an exception.
+            var detail = failure is TestSelection.SharedPositionException
+                ? TestSelection.SharedPositionError
+                : Diagnostics.Describe(failure);
+            _discoveryError = $"Test discovery failed: {detail}";
             return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
         }
 

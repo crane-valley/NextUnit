@@ -20,9 +20,9 @@ TEST = "using NextUnit; public class Calc { [Test] public void Add() => Assert.E
 FAILING_TEST = "using NextUnit; public class Calc { [Test] public void Add() => Assert.Equal(5, 2 + 2); }"
 
 
-def dotnet(project, *args, failure=None):
+def dotnet(project, *args, failure=None, env=None):
     result = subprocess.run(
-        ["dotnet", *args], cwd=project, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        ["dotnet", *args], cwd=project, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     )
     if failure is None:
         if result.returncode:
@@ -327,6 +327,25 @@ public class Cart
     sample(indexed, "Expected one failure")
     sample(indexed, "Unsafe selection", "--index", "0")
     saved = ["--filter-uid", row["uid"], "--minimum-expected-tests", "1"]
+
+    def check_shared_guard(env, *report):
+        before = observed.read_text()
+        message = dotnet(directory, *args, *saved, *report, env=env, failure="NEXTUNIT-POSITIONAL-UID")
+        if (row["uid"] in message or "Cart.Verify" in message or "--nextunit-allow-positional" not in message
+                or "reordering" not in message or observed.read_text() != before):
+            raise RuntimeError("Shared diagnostics must block reordered positions with a fixed, UID-free message.")
+
+    shared = {**os.environ, "NEXTUNIT_SHARED_DIAGNOSTICS": "1"}
+    check_shared_guard(shared)
+    check_shared_guard(shared, "--nextunit-json", directory / "shared.json")
+    check_shared_guard(shared, "--nextunit-html", directory / "shared.html")
+    shared_json = (directory / "shared.json").read_text(encoding="utf-8")
+    shared_html = (directory / "shared.html").read_text(encoding="utf-8")
+    if any("Cart.Verify" in text or row["uid"] in text for text in (shared_json, shared_html)):
+        raise RuntimeError("The blocked selector leaked into a shared report.")
+    result = json.loads(shared_json)
+    if result["completed"] or result["summary"]["total"] or "0 results recorded" not in shared_html:
+        raise RuntimeError("Shared positional selection must stop before any test runs.")
     rejected = directory / "rejected.json"
     blocked = dotnet(directory, *args, "--filter-uid", "Cart.Known[key-one]", row["uid"],
                      "--nextunit-json", rejected, failure="--nextunit-allow-positional")
@@ -354,6 +373,21 @@ public class Cart
         raise RuntimeError("The positional guard must not prevent discovery.")
     if observed.read_text() != "33":
         raise RuntimeError("The project guard must work without a report.")
+    dotnet(directory, *args, *saved, "--nextunit-allow-positional", env=shared)
+    if observed.read_text() != "333":
+        raise RuntimeError("Shared mode must honor an explicit choice to run the current position.")
+    del config["runtimeOptions"]["configProperties"]["NextUnit.GuardPositionalUids"]
+    config["runtimeOptions"]["configProperties"]["NextUnit.SharedDiagnostics"] = True
+    runtime.write_text(json.dumps(config))
+    runtime_only = os.environ.copy()
+    runtime_only.pop("NEXTUNIT_SHARED_DIAGNOSTICS", None)
+    check_shared_guard(runtime_only)
+    listing = json.loads(dotnet(directory, *args, "--list-tests", "json", "--filter-uid", row["uid"], env=runtime_only))
+    if [test["uid"] for test in listing["tests"]] != [row["uid"]]:
+        raise RuntimeError("Shared mode must still allow rediscovery of the blocked position.")
+    dotnet(directory, *args, "--nextunit-replay", "Cart.Known[key-one]", "--minimum-expected-tests", "1", env=runtime_only)
+    if observed.read_text() != "333":
+        raise RuntimeError("Rediscovery and keyed replay must not run the positional row.")
 
 
 def check_isolated_replay(root):

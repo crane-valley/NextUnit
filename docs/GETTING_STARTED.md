@@ -605,8 +605,11 @@ Suppose row 2 fails for the input named `west`. After reordering, row 2 contains
 A minimum count checks how many tests ran, not which input ran.
 
 In development builds after 4.2.0, the MTP command line rejects a positional row in a UID
-selection before running tests when you request `--nextunit-json` or `--nextunit-html`.
-New project templates enable this guard even without a report. For an existing project,
+selection before running tests when you request `--nextunit-json`, `--nextunit-html` or
+[shared diagnostics](#shared-diagnostics). Shared mode reports `NEXTUNIT-POSITIONAL-UID`
+with recovery steps and no UID or input, even without a report. Other discovery errors
+and warnings may still have their details withheld.
+New project templates always enable this guard. For an existing project,
 add the following to the test project to get the same behavior:
 
 ```xml
@@ -615,8 +618,8 @@ add the following to the test project to get the same behavior:
 </ItemGroup>
 ```
 
-Without a report or the switch, existing projects retain positional selection with a warning.
-Shared diagnostics can hide the text of discovery errors and warnings.
+Without a report, shared diagnostics or the switch, existing projects retain positional
+selection with a `NEXTUNIT-POSITIONAL-UID` warning.
 The CLI filter applies to the session before setup. Listing tests and requests from IDEs
 that do not pass a CLI filter are unchanged. Guarded selection still
 allows plain tests, keyed rows and entire deferred groups. When you really want a position,
