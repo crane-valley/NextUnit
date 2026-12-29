@@ -254,7 +254,8 @@ internal sealed class NextUnitFramework :
         catch (Exception ex) when (!IsCriticalFailure(ex) &&
             !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
         {
-            var failure = $"NextUnit could not save the test report: {Diagnostics.Describe(ex)}";
+            var output = _selectionList is null ? "test report" : "selection list";
+            var failure = $"NextUnit could not save the {output}: {Diagnostics.Describe(ex)}";
             error = error is null ? failure : error + Environment.NewLine + failure;
         }
 

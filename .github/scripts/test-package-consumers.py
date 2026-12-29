@@ -214,13 +214,13 @@ public sealed class Calc
         raise RuntimeError("TRX must preserve the display name on passing and failing rows.")
 
 
-def selection_list(directory, args, name, *filters, env=None):
+def selection_list(directory, args, name, *filters, env=None, shared=False):
     path = directory / (name + ".json")
     output = dotnet(directory, *args, "--list-tests", "json", "--nextunit-list-json", path, *filters, env=env)
     cases = json.loads(output)["tests"]
     metadata = json.loads(path.read_text(encoding="utf-8"))
     entries = {entry["uid"]: entry for entry in metadata["tests"]}
-    if (metadata["schema"] != 1 or len(entries) != len(metadata["tests"])
+    if (metadata["schema"] != 1 or metadata["sharedDiagnostics"] is not shared or len(entries) != len(metadata["tests"])
             or sorted(entries) != sorted(case["uid"] for case in cases)
             or any("selection" in case or "replayable" in case for case in cases)):
         raise RuntimeError("Selection metadata must match standard MTP discovery by UID.")
@@ -410,9 +410,8 @@ public class Cart
     runtime_only = os.environ.copy()
     runtime_only.pop("NEXTUNIT_SHARED_DIAGNOSTICS", None)
     check_shared_guard(runtime_only)
-    _, listed = selection_list(directory, args, "filtered", "--filter-uid", row["uid"], env=runtime_only)
-    if (listed != {row["uid"]: original[row["uid"]]}
-            or not json.loads((directory / "filtered.json").read_text())["sharedDiagnostics"]):
+    _, listed = selection_list(directory, args, "filtered", "--filter-uid", row["uid"], env=runtime_only, shared=True)
+    if listed != {row["uid"]: original[row["uid"]]}:
         raise RuntimeError("Shared mode must still allow rediscovery of the blocked position.")
     dotnet(directory, *args, "--nextunit-replay", "Cart.Known[key-one]", "--minimum-expected-tests", "1", env=runtime_only)
     if observed.read_text() != "333":

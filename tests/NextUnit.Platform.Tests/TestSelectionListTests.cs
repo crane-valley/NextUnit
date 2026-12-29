@@ -12,11 +12,14 @@ public sealed class TestSelectionListTests
         try
         {
             var path = Path.Combine(directory.FullName, "selection.json");
+            var missing = new TestSelectionList(path);
+            Assert.Throws<InvalidOperationException>(() => missing.Save(CancellationToken.None));
             foreach (var invalid in new[] { "first", "bad\nuid", "bad\ud800" })
             {
                 var list = new TestSelectionList(path);
                 list.Record([Plain("first"), Plain(invalid)]);
-                Assert.Throws<InvalidOperationException>(() => list.Save(CancellationToken.None));
+                var error = Assert.Throws<InvalidOperationException>(() => list.Save(CancellationToken.None));
+                Assert.Contains("index 1", error.Message);
             }
 
             var multiple = new TestSelectionList(path);
@@ -28,6 +31,12 @@ public sealed class TestSelectionListTests
             canceled.Record([Plain("first")]);
             Assert.Throws<OperationCanceledException>(() => canceled.Save(new CancellationToken(canceled: true)));
             Assert.Empty(directory.EnumerateFileSystemInfos());
+
+            var empty = new TestSelectionList(path);
+            empty.Record([]);
+            empty.Save(CancellationToken.None);
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.Equal(0, doc.RootElement.GetProperty("tests").GetArrayLength());
         }
         finally
         {
@@ -44,7 +53,7 @@ public sealed class TestSelectionListTests
             var path = Path.Combine(directory.FullName, "selection.json");
             var list = new TestSelectionList(path);
             list.Record([
-                Plain("Test[0]"),
+                Plain("Test[0]😀"),
                 new TestCaseDescriptor
                 {
                     Id = new TestCaseId("Row[key-public]"),
@@ -56,6 +65,7 @@ public sealed class TestSelectionListTests
 
             using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
             var tests = doc.RootElement.GetProperty("tests");
+            Assert.Equal("Test[0]😀", tests[0].GetProperty("uid").GetString());
             Assert.Equal("test", tests[0].GetProperty("selection").GetString());
             Assert.True(tests[0].GetProperty("replayable").GetBoolean());
             Assert.Equal("position", tests[1].GetProperty("selection").GetString());

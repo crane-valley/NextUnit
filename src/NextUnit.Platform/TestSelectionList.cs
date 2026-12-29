@@ -40,7 +40,7 @@ internal sealed class TestSelectionList(string path)
                 var uid = test.Id.Value;
                 if (!TestSelection.IsUsableUid(uid) || !seen.Add(uid))
                 {
-                    throw new InvalidOperationException("A selection list requires unique, valid discovery UIDs.");
+                    throw new InvalidOperationException($"Invalid or duplicate discovery UID at zero-based index {seen.Count}.");
                 }
 
                 var kind = TestSelection.Kind(test);
