@@ -513,7 +513,8 @@ jobs:
         cp "$parent/global.json" "$parent/original"
         cd "$parent"
         test "$(dotnet --version)" = "$sdk"
-        dotnet new nextunit --name DefaultApp --output DefaultApp --no-restore
+        dotnet new nextunit --name DefaultApp --output DefaultApp --no-restore 2>&1 | tee create-default.log
+        grep -F 'NU0025' create-default.log
         test ! -e DefaultApp/global.json
         test ! -e DefaultApp/global.json.template
         test "$(cd DefaultApp && dotnet --version)" = "$sdk"
@@ -544,7 +545,7 @@ jobs:
         cp "$TEMPLATE_OUTPUT_DIR/TemplateSmoke/NuGet.Config" .
         dotnet restore
         cp global.json ../child-original
-        dotnet test --no-restore --minimum-expected-tests 1 | tee ../child.log
+        dotnet test --no-restore --minimum-expected-tests 1 2>&1 | tee ../child.log
         cd ..
         grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' child.log
 
@@ -576,7 +577,7 @@ jobs:
           require_log_entry "$log" 'dotnet run --project "Standalone/Standalone.csproj" -- --minimum-expected-tests 1'
           require_log_entry "$log" 'test.runner to Microsoft.Testing.Platform'
         done
-        dotnet run --project "$project" -- --minimum-expected-tests 1 | tee fallback.log
+        dotnet run --project "$project" -- --minimum-expected-tests 1 2>&1 | tee fallback.log
         grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' fallback.log
         cmp original global.json
         cmp child-original Standalone/global.json
@@ -584,7 +585,7 @@ jobs:
         # A sibling with the MTP runner can run the same project from outside its directory.
         mkdir enabled
         cp child-original enabled/global.json
-        (cd enabled && dotnet test --project "../$project" --no-restore --minimum-expected-tests 1) | tee enabled.log
+        (cd enabled && dotnet test --project "../$project" --no-restore --minimum-expected-tests 1) 2>&1 | tee enabled.log
         grep -Eq 'succeeded:[[:space:]]+1[[:space:]]*$' enabled.log
 
         cp original DefaultApp/global.json
