@@ -118,6 +118,117 @@ public class GeneratorIntegrationTests
             rows);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeRegistry_PreservesRowsAndSharesOnlyEquivalentFactoriesAsync(bool compact)
+    {
+        var methods = string.Join("\n", Enumerable.Range(0, 127).Select(i =>
+            $"[Test] public void P{i:D3}() => Last = nameof(P{i:D3});"));
+        var source = $$"""
+            using System;
+            using System.Linq;
+            using System.Threading;
+            using NextUnit;
+            using NextUnit.Core;
+
+            namespace TestProject;
+
+            public class Block
+            {
+                private string? Last;
+                public Block(ITestContext context, ITestOutput output) { }
+                {{methods}}
+                [Test, KeyedData("row"), Repeat(3)] public void Q(string key) { }
+                [Test] public static void Static() { }
+                [Test, Repeat(2)] public void Grid([Matrix(1, 2)] int x) { }
+
+                public static string[] ReadRows(CancellationToken token)
+                {
+                    var cases = NextUnit.Generated.GeneratedTestRegistry.TestCases;
+                    var factory = cases[0].TestClassFactory!;
+                    if (!ReferenceEquals(factory, cases[cases.Count - 1].TestClassFactory))
+                        throw new InvalidOperationException("The matrix in the last chunk lost the shared factory.");
+                    var previous = factory(null!, null!);
+                    foreach (var test in cases.Take(127))
+                    {
+                        if (!ReferenceEquals(factory, test.TestClassFactory))
+                            throw new InvalidOperationException("Identical factories should share a delegate.");
+                        var instance = (Block)test.TestClassFactory!(null!, null!);
+                        if (ReferenceEquals(previous, instance) || instance.Last is not null)
+                            throw new InvalidOperationException("A test instance was reused.");
+                        test.TestMethod!(instance, token).GetAwaiter().GetResult();
+                        if (instance.Last != test.MethodName)
+                            throw new InvalidOperationException("Wrong method for " + test.Id.Value);
+                        previous = instance;
+                    }
+
+                    if (cases.Single(t => t.MethodName == "Static").TestClassFactory!(null!, null!) is not null)
+                        throw new InvalidOperationException("A static test created an unnecessary instance.");
+                    var hooked = cases.Single(t => t.MethodName == "WithHook");
+                    if (!ReferenceEquals(hooked.TestClassFactory, hooked.Lifecycle.ClassInstanceFactory))
+                        throw new InvalidOperationException("Equivalent hook factories should share a delegate.");
+                    var testInstance = hooked.TestClassFactory!(null!, null!);
+                    var classInstance = hooked.Lifecycle.ClassInstanceFactory!(null!, null!);
+                    if (testInstance is not Hooked || classInstance is not Hooked || ReferenceEquals(testInstance, classInstance))
+                        throw new InvalidOperationException("An instance hook lost its target.");
+                    var classOnly = cases.Single(t => t.MethodName == "ClassOnly");
+                    if (classOnly.TestClassFactory!(null!, null!) is not null ||
+                        classOnly.Lifecycle.ClassInstanceFactory!(null!, null!) is not OnlyClassHook)
+                        throw new InvalidOperationException("Class setup must not force a per-test instance.");
+                    return cases.Select(t => t.Id.Value).ToArray();
+                }
+            }
+
+            public class Hooked
+            {
+                [Before(LifecycleScope.Class)] public void Start() { }
+                [Before(LifecycleScope.Test)] public void Setup() { }
+                [Test] public static void WithHook() { }
+            }
+
+            public class OnlyClassHook
+            {
+                [Before(LifecycleScope.Class)] public void Start() { }
+                [Test] public static void ClassOnly() { }
+            }
+            """;
+
+        var token = TestContext.Current.CancellationToken;
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
+        var options = new GeneratorDriverHarness.GlobalOptionsProvider(new Dictionary<string, string>
+        {
+            ["build_property.NextUnitCompactRepeats"] = compact.ToString(),
+            ["build_property.NextUnitGenerateTestIndex"] = "true",
+        });
+        var driver = GeneratorDriverHarness.CreateDriver(false, options)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics, token);
+        Assert.Empty(diagnostics);
+        var registry = driver.GetRunResult().Results.Single().GeneratedSources
+            .Single(item => item.HintName == "GeneratedTestRegistry.g.cs").SourceText.ToString();
+        Xunit.Assert.Contains("private static class Factories", registry);
+        Xunit.Assert.Contains("private static void Fill1(", registry);
+        if (compact)
+        {
+            Xunit.Assert.Contains("cases[127 + repeat] = ", registry);
+        }
+        else
+        {
+            Xunit.Assert.DoesNotContain(" + repeat] = ", registry);
+            Xunit.Assert.Contains("cases[128] = ", registry);
+        }
+
+        var rows = GeneratorDriverHarness.ReadRows(generated, "TestProject.Block", token);
+        var expected = Enumerable.Range(0, 127).Select(i => $"TestProject.Block.P{i:D3}").Concat(
+        [
+            "TestProject.Block.Q[key-row]#0", "TestProject.Block.Q[key-row]#1", "TestProject.Block.Q[key-row]#2",
+            "TestProject.Block.Static", "TestProject.Hooked.WithHook", "TestProject.OnlyClassHook.ClassOnly",
+            "TestProject.Block.Grid[M0]#0", "TestProject.Block.Grid[M0]#1",
+            "TestProject.Block.Grid[M1]#0", "TestProject.Block.Grid[M1]#1"
+        ]);
+        Xunit.Assert.Equal(expected, rows);
+    }
+
     [Fact]
     public async Task CompactRepeats_BoundGeneratedSourceAndPreserveEscapedTextAsync()
     {

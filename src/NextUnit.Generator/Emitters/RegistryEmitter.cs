@@ -38,12 +38,13 @@ internal static class RegistryEmitter
         writer.Indent();
         EmitEmptyArrayFields(writer);
 
-        var compact = flags.CompactRepeats && partition.HasStaticRepeats;
-        EmitStaticProperty(writer, compact, partition.StaticCount, () =>
+        var layout = new StaticCaseLayout(writer, partition.StaticCount, flags.CompactRepeats && partition.HasStaticRepeats);
+        EmitStaticProperty(writer, layout, partition.StaticCount, () =>
         {
-            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index, compact);
-            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index, compact);
+            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index, layout);
+            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index, layout);
         });
+        layout.EmitFactories();
 
         EmitDescriptorArrayProperty(writer, "TestDataDescriptors", "global::NextUnit.Internal.TestDataDescriptor", () =>
         {
@@ -143,10 +144,10 @@ internal static class RegistryEmitter
         writer.WriteLine();
     }
 
-    private static void EmitStaticProperty(CodeWriter writer, bool compact, long count, Action emitElements)
+    private static void EmitStaticProperty(CodeWriter writer, StaticCaseLayout layout, long count, Action emitElements)
     {
-        const string item = "global::NextUnit.Internal.TestCaseDescriptor";
-        if (!compact)
+        const string item = StaticCaseLayout.Item;
+        if (!layout.Compact && !layout.Split)
         {
             EmitDescriptorArrayProperty(writer, "TestCases", item, emitElements);
             return;
@@ -154,13 +155,25 @@ internal static class RegistryEmitter
 
         writer.WriteLine($"public static global::System.Collections.Generic.IReadOnlyList<{item}> TestCases {{ get; }} = CreateTestCases();");
         writer.WriteLine();
+        if (layout.Split)
+        {
+            emitElements();
+            count = layout.FinishChunks();
+        }
+
         writer.WriteLine($"private static {item}[] CreateTestCases()");
         writer.WriteLine("{");
         writer.Indent();
         writer.WriteLine($"const int count = {count.ToString(CultureInfo.InvariantCulture)};");
         writer.WriteLine($"var cases = new {item}[count];");
-        writer.WriteLine("var next = 0;");
-        emitElements();
+        if (layout.Split)
+        {
+            layout.EmitCalls();
+        }
+        else
+        {
+            emitElements();
+        }
         writer.WriteLine("return cases;");
         writer.Unindent();
         writer.WriteLine("}");
@@ -172,14 +185,14 @@ internal static class RegistryEmitter
         List<TestMethodDescriptor> tests,
         Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
         TestIndexBuilder? index,
-        bool compact)
+        StaticCaseLayout layout)
     {
         foreach (var test in tests)
         {
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
             if (test.ArgumentSets.IsDefaultOrEmpty)
             {
-                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, test.Id, test.DisplayName, null);
+                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, test.Id, test.DisplayName, null);
                 continue;
             }
 
@@ -187,7 +200,7 @@ internal static class RegistryEmitter
             {
                 var row = test.ArgumentSets[i];
                 var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, row.Values);
-                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, row.GetBaseId(test.Id, i), name, row.Values);
+                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, row.GetBaseId(test.Id, i), name, row.Values);
             }
         }
     }
@@ -205,7 +218,7 @@ internal static class RegistryEmitter
         List<EmittableTestMethod> tests,
         Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
         TestIndexBuilder? index,
-        bool compact)
+        StaticCaseLayout layout)
     {
         foreach (var emittable in tests)
         {
@@ -216,7 +229,7 @@ internal static class RegistryEmitter
             {
                 var name = DisplayNameFormatter.BuildMatrixDisplayName(
                     test.MethodName, test.CustomDisplayName, test.MatrixParameters, combinations[i]);
-                TestCaseEmitter.EmitStaticCases(writer, index, compact, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
+                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
             }
         }
     }

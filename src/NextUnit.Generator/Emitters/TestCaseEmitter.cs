@@ -19,7 +19,7 @@ internal static class TestCaseEmitter
     public static void EmitStaticCases(
         CodeWriter writer,
         TestIndexBuilder? index,
-        bool compact,
+        StaticCaseLayout layout,
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods,
         string baseId,
@@ -37,8 +37,9 @@ internal static class TestCaseEmitter
         var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : null;
 
         var count = test.RepeatCount ?? 1;
-        if (compact && count > 1)
+        if (layout.Compact && count > 1)
         {
+            var assignment = layout.BeginInitializer(count);
             writer.WriteLine($"for (var repeat = 0; repeat < {LiteralFormatter.Int(count)}; repeat++)");
             writer.WriteLine("{");
             writer.Indent();
@@ -47,7 +48,7 @@ internal static class TestCaseEmitter
             EmitDescriptor(
                 create + AttributeHelper.ToLiteral(baseId) + "}#{repeat}\")",
                 create + AttributeHelper.ToLiteral(baseDisplayName) + "} (Repeat #{repeat + 1})\")",
-                "repeat");
+                "repeat", assignment);
             writer.Unindent();
             writer.WriteLine("}");
             return;
@@ -60,22 +61,22 @@ internal static class TestCaseEmitter
             var id = repeatIndex.HasValue ? $"{baseId}#{i}" : baseId;
             var displayName = repeatIndex.HasValue ? $"{baseDisplayName} (Repeat #{i + 1})" : baseDisplayName;
             EmitDescriptor(AttributeHelper.ToLiteral(id), AttributeHelper.ToLiteral(displayName),
-                repeatIndex.HasValue ? LiteralFormatter.Int(i) : null);
+                repeatIndex.HasValue ? LiteralFormatter.Int(i) : null, layout.BeginInitializer(1));
         }
 
-        void EmitDescriptor(string id, string displayName, string? repeatIndex)
+        void EmitDescriptor(string id, string displayName, string? repeatIndex, string? assignment)
         {
-            if (compact)
+            if (assignment is not null)
             {
-                writer.Write("cases[next++] = ");
+                writer.Write(assignment);
             }
 
-            BeginDescriptor(writer, "TestCaseDescriptor");
-            writer.WriteLine($"Id = new global::NextUnit.Internal.TestCaseId({id}),");
+            BeginDescriptor(writer, layout.Split ? null : "TestCaseDescriptor");
+            writer.WriteLine(layout.Split ? $"Id = new({id})," : $"Id = new global::NextUnit.Internal.TestCaseId({id}),");
             writer.WriteLine($"DisplayName = {displayName},");
-            EmitTestClassBlock(writer, test, lifecycleMethods);
+            EmitTestClassBlock(writer, test, lifecycleMethods, layout);
             writer.WriteLine($"TestMethod = {invocation},");
-            EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods);
+            EmitLifecycleAndParallelBlock(writer, test, lifecycleMethods, layout);
             EmitDependencyAndSkipBlock(writer, test);
             if (argumentLiteral is not null)
             {
@@ -96,7 +97,7 @@ internal static class TestCaseEmitter
             EmitRetryBlock(writer, test);
             EmitCultureBlock(writer, test);
             EmitDisplayNameAndPriorityBlock(writer, test);
-            EndDescriptor(writer, assignment: compact);
+            EndDescriptor(writer, assignment: assignment is not null);
         }
     }
 
@@ -264,9 +265,9 @@ internal static class TestCaseEmitter
         }
     }
 
-    private static void BeginDescriptor(CodeWriter writer, string descriptorTypeName)
+    private static void BeginDescriptor(CodeWriter writer, string? descriptorTypeName)
     {
-        writer.WriteLine($"new global::NextUnit.Internal.{descriptorTypeName}");
+        writer.WriteLine(descriptorTypeName is null ? "new()" : $"new global::NextUnit.Internal.{descriptorTypeName}");
         writer.WriteLine("{");
         writer.Indent();
     }
@@ -294,7 +295,8 @@ internal static class TestCaseEmitter
     private static void EmitTestClassBlock(
         CodeWriter writer,
         TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods)
+        TestLifecycleMethods lifecycleMethods,
+        StaticCaseLayout? layout = null)
     {
         writer.WriteLine($"TestClass = typeof({test.FullyQualifiedTypeName}),");
         writer.WriteLine($"MethodName = {AttributeHelper.ToLiteral(test.MethodName)},");
@@ -302,17 +304,19 @@ internal static class TestCaseEmitter
         {
             writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Method{index},");
         }
-        writer.WriteLine($"TestClassFactory = {BuildTestClassFactory(test, lifecycleMethods)},");
+        var factory = BuildTestClassFactory(test, lifecycleMethods);
+        writer.WriteLine($"TestClassFactory = {layout?.Factory(factory) ?? factory},");
     }
 
     private static void EmitLifecycleAndParallelBlock(
         CodeWriter writer,
         TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods)
+        TestLifecycleMethods lifecycleMethods,
+        StaticCaseLayout? layout = null)
     {
         // The core descriptors already carry the empty defaults. Repeating the initializers
         // in every row increases both Roslyn's input and the JIT work to start a test app.
-        LifecycleEmitter.EmitLifecycleInfo(writer, test, lifecycleMethods);
+        LifecycleEmitter.EmitLifecycleInfo(writer, test, lifecycleMethods, layout);
 
         if (!test.NotInParallel && test.ConstraintKeys.IsDefaultOrEmpty
             && test.ParallelGroup is null && test.ParallelLimit is null)

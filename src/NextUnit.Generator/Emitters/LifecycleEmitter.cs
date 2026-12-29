@@ -19,7 +19,11 @@ internal static class LifecycleEmitter
     /// once for the whole run, and running them once per derived class instead is not the same
     /// thing.
     /// </remarks>
-    public static void EmitLifecycleInfo(CodeWriter writer, TestMethodDescriptor test, TestLifecycleMethods lifecycleMethods)
+    public static void EmitLifecycleInfo(
+        CodeWriter writer,
+        TestMethodDescriptor test,
+        TestLifecycleMethods lifecycleMethods,
+        StaticCaseLayout? layout = null)
     {
         // Both traversal orders are built from the same levels. The descriptor default
         // already has empty hook arrays and no class instance factory.
@@ -41,7 +45,7 @@ internal static class LifecycleEmitter
         {
             var requiresInstance = classBefore.Any(static hook => !hook.IsStatic) || classAfter.Any(static hook => !hook.IsStatic);
             var factory = CodeBuilder.BuildTestClassFactory(test.FullyQualifiedTypeName, test.ConstructorKind, requiresInstance);
-            writer.WriteLine($"ClassInstanceFactory = {factory},");
+            writer.WriteLine($"ClassInstanceFactory = {layout?.Factory(factory) ?? factory},");
         }
 
         EmitMethodArrayProperty(writer, "BeforeTestMethods", testBefore);

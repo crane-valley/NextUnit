@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Split large static test registries into smaller initialization methods and reuse identical
+  factory delegates. Test and class instance lifetimes stay the same.
 - Reduce generator work after an edit by resolving each test method's inheritance chain once
   and skipping full name formatting for unrelated attributes.
 - Skip redundant initializers in generated test registries to reduce compilation and startup work.
