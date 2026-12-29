@@ -79,11 +79,11 @@ internal sealed class NextUnitFramework :
 
         // Validate an explicit CLI selection before session setup. Listing and hosts
         // that only send request-local UID filters do not supply this run-wide guard.
-        if (NextUnitCommandLineOptionsProvider.GetFilteredUids(options) is { } uids)
+        if (options is not null && NextUnitCommandLineOptionsProvider.GetFilteredUids(options) is { } uids)
         {
             _filteredUids = uids.ToHashSet(StringComparer.Ordinal);
             // The SDK passes both server flags even for a single dotnet test invocation.
-            if (uids is [var uid] && (options?.IsOptionSet("server") != true || options.IsOptionSet("dotnet-test-pipe")))
+            if (uids is [var uid] && (!options.IsOptionSet("server") || options.IsOptionSet("dotnet-test-pipe")))
             {
                 _singleCliUid = uid;
             }
