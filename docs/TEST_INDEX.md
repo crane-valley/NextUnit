@@ -68,6 +68,43 @@ assemblies. A match says nothing about filters, dependencies, a test's outcome o
 Treat any nonzero exit as a lookup error. Invalid arguments return 2. Missing, stale, oversized
 or malformed inputs and output path conflicts return 1. An error never means `absent`.
 
+## Check replay safety during discovery
+
+Development builds after 4.2.0 can save selection metadata alongside the standard MTP
+`--list-tests json` output. Use this on a trusted project when you need actual row UIDs
+or the static index returns `runtimeRequired`. Discovery loads the test assembly and can
+run setup hooks and eager data providers. It does not run the test bodies.
+
+```powershell
+$path = Join-Path $PWD ("selection-" + [guid]::NewGuid() + ".json")
+$run = @('run', '--no-build', '--', '--progress', 'off', '--no-ansi')
+$listing = dotnet @run --list-tests json --nextunit-list-json $path
+if ($LASTEXITCODE) { throw "Discovery failed" }
+$metadata = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+if ($metadata.schema -ne 1) { throw "Unknown selection schema" }
+$metadata.tests | Select-Object uid, selection, replayable, runtimeRequired
+```
+
+Build first. Give each assembly and invocation a new file in an existing directory,
+separate from the path for `--nextunit-json`.
+Keep the two outputs together. Match `tests` by exact, case-sensitive `uid` within that
+invocation. Do not infer a key from brackets or match by display name or array position.
+The additional file contains `schema` (1), `sharedDiagnostics` and `tests`. It omits
+arguments, display names, skip reasons and source paths. Public UIDs include public keys.
+
+| `selection` | What to do |
+| --- | --- |
+| `test` or `keyed` | If `replayable` is true, pass `uid` as a single argument to `--nextunit-replay`. |
+| `position` | `positionDependent` is true. Rediscover and verify the data order before selecting a position. |
+| `deferredGroup` | `runtimeRequired` is true. Rows appear only during execution. The UID selects the group. |
+| `unavailable` | Check the registration. There is no usable single-test replay target. |
+
+Statically skipped cases have `skipped: true` and `replayable: false`. Duplicate or
+invalid UIDs fail the export. Discard the file on a nonzero exit. A true `replayable`
+flag describes this discovery. Keep the same filters, including `--explicit` when needed.
+The runner still validates the UID, filters and current data on replay.
+See [positional UID safety](GETTING_STARTED.md#positional-uid-safety).
+
 ## JSON schema 1
 
 An export contains `schema`, `artifactSha256` and `entries`. Both query commands return

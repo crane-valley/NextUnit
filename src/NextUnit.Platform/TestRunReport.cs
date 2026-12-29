@@ -269,16 +269,7 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
             writer.WriteString("outcome", Outcome);
             writer.WriteString("resultUid", ResultUid);
             writer.WriteString("uid", Uid);
-            writer.WriteString("selection", Selection switch
-            {
-                SelectionKind.Test => "test",
-                SelectionKind.KeyedRow => "keyed",
-                SelectionKind.Position => "position",
-                SelectionKind.DeferredGroup => "deferredGroup",
-                _ => "unavailable"
-            });
-            writer.WriteBoolean("replayable", Selection is SelectionKind.Test or SelectionKind.KeyedRow);
-            writer.WriteBoolean("positionDependent", Selection == SelectionKind.Position);
+            TestSelectionList.WriteSelection(writer, Selection);
             writer.WriteString("exceptionType", ExceptionType);
             writer.WriteString("message", Message);
             writer.WriteBoolean("truncated", Truncated);

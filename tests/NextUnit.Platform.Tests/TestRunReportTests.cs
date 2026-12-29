@@ -400,6 +400,15 @@ public sealed class TestRunReportTests
                 throw new FormatException();
             }));
             Assert.Empty(directory.GetFiles());
+            using var cancellation = new CancellationTokenSource();
+            Assert.Throws<OperationCanceledException>(() => ReportFile.Write(path, stream =>
+            {
+                stream.Write(new byte[16 * 1024]);
+                stream.Flush();
+                cancellation.Cancel();
+                cancellation.Token.ThrowIfCancellationRequested();
+            }));
+            Assert.Empty(directory.GetFiles());
             var claim = path + ".lock";
             File.WriteAllText(claim, "owned");
             Assert.Throws<IOException>(() => ReportFile.Write(path, stream => stream.WriteByte(1)));

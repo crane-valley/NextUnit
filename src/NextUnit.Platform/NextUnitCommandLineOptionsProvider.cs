@@ -18,6 +18,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string ExplicitOption = "explicit";
     public const string ReplayOption = "nextunit-replay";
     public const string AllowPositionalOption = "nextunit-allow-positional";
+    public const string ListJsonOption = "nextunit-list-json";
     public const string JsonOption = "nextunit-json";
     public const string HtmlOption = "nextunit-html";
 
@@ -102,6 +103,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
                 isHidden: false),
 
             new CommandLineOption(
+                ListJsonOption,
+                "With --list-tests json, save selection and replay metadata to a new .json file.",
+                ArgumentArity.ExactlyOne,
+                isHidden: false),
+
+            new CommandLineOption(
                 JsonOption,
                 "Save the summary and failure details to a new .json file.",
                 ArgumentArity.ExactlyOne,
@@ -140,8 +147,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         {
             _ = GetReplayUid(commandLineOptions);
             _ = GetFilteredUids(commandLineOptions);
-            _ = ReportFile.GetPath(commandLineOptions, JsonOption, ".json");
-            _ = ReportFile.GetPath(commandLineOptions, HtmlOption, ".html");
+            _ = GetReportPaths(commandLineOptions);
         }
         catch (ArgumentException ex)
         {
@@ -149,6 +155,30 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         }
 
         return ValidatePatterns(TestFilterConfigurationLoader.GetRegexPatterns(commandLineOptions));
+    }
+
+    internal static bool IsJsonListing(ICommandLineOptions? options) =>
+        options?.IsOptionSet("list-tests") == true
+        && options.TryGetOptionArgumentList("list-tests", out var arguments)
+        && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+
+    internal static (string? Json, string? Html, string? List) GetReportPaths(ICommandLineOptions? options)
+    {
+        if (options?.IsOptionSet(ListJsonOption) == true && !IsJsonListing(options))
+        {
+            throw new ArgumentException("--nextunit-list-json requires --list-tests json.");
+        }
+
+        var json = ReportFile.GetPath(options, JsonOption, ".json");
+        var html = ReportFile.GetPath(options, HtmlOption, ".html");
+        var list = ReportFile.GetPath(options, ListJsonOption, ".json");
+        if (list is not null && string.Equals(list, json,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            throw new ArgumentException("--nextunit-list-json and --nextunit-json require different paths.");
+        }
+
+        return (json, html, list);
     }
 
     internal static string[]? GetFilteredUids(ICommandLineOptions? options)

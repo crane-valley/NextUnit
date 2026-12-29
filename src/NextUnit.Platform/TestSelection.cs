@@ -91,7 +91,7 @@ internal static class TestSelection
         Diagnostics.SafeWriteError("[NextUnit] Warning: " + warning);
     }
 
-    private static bool IsUsableUid(string uid)
+    internal static bool IsUsableUid(string uid)
     {
         if (string.IsNullOrWhiteSpace(uid))
         {

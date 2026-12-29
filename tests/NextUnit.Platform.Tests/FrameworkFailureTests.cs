@@ -480,15 +480,89 @@ public sealed class FrameworkFailureTests
         }
     }
 
-    private sealed class ReportOptions(string path) : IServiceProvider, ICommandLineOptions
+    [Test]
+    public async Task SelectionList_CanceledDiscovery_DoesNotPublishOrFailTeardownAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var scope = new RegistryScope(new Registry { TestCases = [Case("Listed", () => { })] });
+            using var framework = new NextUnitFramework(new NextUnitFrameworkCapabilities(), new ReportOptions(path, listing: true));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            var canceled = new CancellationToken(canceled: true);
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                framework.DiscoverAsync(_session, new RecordingMessageBus(), canceled));
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SelectionList_RequiresOneDiscoveryEvenIfSecondRequestIsCanceledAsync(bool startTwice)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var scope = new RegistryScope(new Registry { TestCases = [Case("Listed", () => { })] });
+            using var framework = new NextUnitFramework(new NextUnitFrameworkCapabilities(), new ReportOptions(path, listing: true));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            if (startTwice)
+            {
+                await framework.DiscoverAsync(_session, new RecordingMessageBus(), CancellationToken.None);
+                await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                    framework.DiscoverAsync(_session, new RecordingMessageBus(), new CancellationToken(canceled: true)));
+            }
+
+            var result = await framework.CloseTestSessionAsync(CancellationToken.None);
+            Assert.False(result.IsSuccess);
+            Assert.Contains("could not save the selection list", result.ErrorMessage!);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task SelectionList_PathClaimedDuringDiscovery_FailsWithoutOverwriteAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var scope = new RegistryScope(new Registry { TestCases = [Case("Listed", () => { })] });
+            using var framework = new NextUnitFramework(new NextUnitFrameworkCapabilities(), new ReportOptions(path, listing: true));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            await framework.DiscoverAsync(_session, new RecordingMessageBus(), CancellationToken.None);
+            File.WriteAllText(path, "other writer");
+            var result = await framework.CloseTestSessionAsync(CancellationToken.None);
+            Assert.False(result.IsSuccess);
+            Assert.Contains("could not save the selection list", result.ErrorMessage!);
+            Assert.Equal("other writer", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class ReportOptions(string path, bool listing = false) : IServiceProvider, ICommandLineOptions
     {
         public object? GetService(Type serviceType) => serviceType == typeof(ICommandLineOptions) ? this : null;
 
-        public bool IsOptionSet(string optionName) => optionName == NextUnitCommandLineOptionsProvider.JsonOption;
+        public bool IsOptionSet(string optionName) => listing
+            ? optionName is "list-tests" or NextUnitCommandLineOptionsProvider.ListJsonOption
+            : optionName == NextUnitCommandLineOptionsProvider.JsonOption;
 
         public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
         {
-            arguments = IsOptionSet(optionName) ? [path] : [];
+            arguments = IsOptionSet(optionName) ? [optionName == "list-tests" ? "json" : path] : [];
             return IsOptionSet(optionName);
         }
     }

@@ -40,6 +40,7 @@ internal sealed class NextUnitFramework :
     private readonly string? _replayUid;
     private readonly HashSet<string>? _filteredUids;
     private readonly bool _guardPositions;
+    private readonly TestSelectionList? _selectionList;
     private readonly TestRunReport? _report;
     private readonly NextUnitTrxCapability? _trx;
 
@@ -59,13 +60,14 @@ internal sealed class NextUnitFramework :
     {
         _sessionHooks = new SessionLifecycleRunner(CloseBuildAsync);
         var options = services.GetService(typeof(ICommandLineOptions)) as ICommandLineOptions;
-        _listJson = options is not null && options.IsOptionSet("list-tests")
-            && options.TryGetOptionArgumentList("list-tests", out var arguments)
-            && arguments is [var format] && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+        _listJson = NextUnitCommandLineOptionsProvider.IsJsonListing(options);
         _replayUid = NextUnitCommandLineOptionsProvider.GetReplayUid(options);
-        var jsonPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.JsonOption, ".json");
-        var htmlPath = ReportFile.GetPath(options, NextUnitCommandLineOptionsProvider.HtmlOption, ".html");
-        if (jsonPath is not null || htmlPath is not null)
+        var (jsonPath, htmlPath, listPath) = NextUnitCommandLineOptionsProvider.GetReportPaths(options);
+        if (listPath is not null)
+        {
+            _selectionList = new TestSelectionList(listPath);
+        }
+        else if (jsonPath is not null || htmlPath is not null)
         {
             _report = new TestRunReport(jsonPath, htmlPath);
         }
@@ -249,6 +251,18 @@ internal sealed class NextUnitFramework :
             error = error is null ? failure : error + Environment.NewLine + failure;
         }
 
+        if (_selectionList is not null && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
+        {
+            try
+            {
+                _selectionList.Save(cancellationToken);
+            }
+            catch (Exception ex) when (!IsCriticalFailure(ex) &&
+                !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
+            {
+                error = $"NextUnit could not save the selection list: {Diagnostics.Describe(ex)}";
+            }
+        }
 
         return error is null
             ? new CloseTestSessionResult { IsSuccess = true }
@@ -664,6 +678,7 @@ internal sealed class NextUnitFramework :
         CancellationToken cancellationToken,
         ITestExecutionFilter? filter = null)
     {
+        _selectionList?.BeginDiscovery();
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
 
         foreach (var testCase in testCases)
@@ -685,6 +700,8 @@ internal sealed class NextUnitFramework :
 
             cancellationToken.ThrowIfCancellationRequested();
         }
+
+        _selectionList?.Record(testCases);
     }
 
     private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(
