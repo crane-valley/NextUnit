@@ -438,6 +438,7 @@ public class Sale
     [After(LifecycleScope.Test)] public void TearDown() => Mark("A");
 
     [Test] public void Fast() => Mark("P");
+    [Test, KeyedData("one")] public void Inline(string key) => Mark("K");
     [Test, DependsOn(nameof(Fast))] public void Dependent() => Mark("D");
     [Test, DependsOn(nameof(Fast)), KeyedData("two")] public void Keyed(string key) => Mark("K");
     [Test, Arguments(1)] public void Positional(int value) => Mark("Q");
@@ -470,6 +471,13 @@ public class Sale
     }
     [Test, TestData(nameof(Eager))] public void Lines(int value) { }
 
+    public static IEnumerable<int> Many()
+    {
+        Mark("L");
+        return System.Linq.Enumerable.Range(0, 10_000);
+    }
+    [Test, TestData(nameof(Many))] public void Bulk(int value) { }
+
     public static IEnumerable<object[]> Deferred() { Mark("Z"); yield return new object[] { 7 }; }
     [Test, TestData(nameof(Deferred), DeferredEnumeration = true), Repeat(2)]
     public void Group(int value) { }
@@ -498,12 +506,14 @@ public class Sale
     listed = json.loads(dotnet(directory, *args, "--list-tests", "json"))["tests"]
     extra = next(case["uid"] for case in listed if "Extra:" in case["uid"])
     providers = events.read_text().split("S")[0]
+    if providers.count("L") != 1 or sum(case["uid"].startswith("Sale.Bulk:") for case in listed) != 10_000:
+        raise RuntimeError("Discovery must enumerate the unrelated 10,000-row source once.")
     if not set("IUTFVC").issubset(providers) or "Z" in providers or providers.count("U") != 2:
         raise RuntimeError(f"Missing providers in full discovery: {events.read_text()}")
     events.write_text("")
-    dotnet(directory, *args, "--filter-uid", "Sale.Fast", "--minimum-expected-tests", "1")
+    dotnet(directory, *args, "--filter-uid", "Sale.Fast", "Sale.Missing", "--minimum-expected-tests", "1")
     if events.read_text() != providers + "SBPAEX":
-        raise RuntimeError(f"Ordinary UID filtering changed provider order: {events.read_text()!r}")
+        raise RuntimeError(f"Multi-UID filtering changed provider order: {events.read_text()!r}")
     events.write_text("")
     group = next(case["uid"] for case in listed if "Sale.Group:" in case["uid"])
     dotnet(directory, *args, "--nextunit-replay", group, failure="stable test or row")
@@ -522,9 +532,34 @@ public class Sale
     dotnet(directory, *args, "--nextunit-replay", "Sale.Dependent", failure="Test UID: Sale.Dependent")
     if events.read_text() != "SE":
         raise RuntimeError(f"Prerequisite handling changed: {events.read_text()!r}")
-    dotnet(directory, *args, "--filter-uid", "Sale.Fast", failure="Unrelated provider invoked")
+    for uid, expected in [("Sale.Fast", "SBPAE"), ("Sale.Inline[key-one]", "SBKAE")]:
+        events.write_text("")
+        dotnet(directory, *args, "--filter-uid", uid, "--minimum-expected-tests", "1")
+        if events.read_text() != expected:
+            raise RuntimeError(f"Unexpected provider or lifecycle for single UID {uid}: {events.read_text()!r}")
+    for selection in [
+        ["Sale.Fast", "Sale.Fast"], ["Sale.Unknown"], ["Sale.Disabled"], ["Sale.Dependent"],
+        ["Sale.Positional[0]"], [group], [extra], ["Sale.Fast", "--list-tests", "json"],
+        ["Sale.Fast", "--nextunit-allow-positional"], ["Sale.Fast", "--test-name", "*Lines*"],
+    ]:
+        dotnet(directory, *args, "--filter-uid", *selection, failure="Unrelated provider invoked")
     eager = next(case["uid"] for case in listed if "Sale.Lines:" in case["uid"])
     check_replay_batch(directory, args, events, group, eager)
+
+    # The SDK starts MTP in server mode even for a single command-line run.
+    events.write_text("")
+    env = os.environ.copy()
+    env.pop("DOTNET_TEST_RUNNER", None)
+    (directory / "global.json").write_text(json.dumps({
+        "sdk": {"version": dotnet(directory, "--version").strip(), "rollForward": "disable"},
+        "test": {"runner": "Microsoft.Testing.Platform"},
+    }))
+    dotnet(directory, "test", "--project", "IsolatedReplay.csproj", "--no-build",
+           "--filter-uid", "Sale.Fast", "--minimum-expected-tests", "1", env=env)
+    if events.read_text() != "SBPAE":
+        raise RuntimeError(f"Unexpected provider or lifecycle for dotnet test: {events.read_text()!r}")
+    dotnet(directory, "test", "--project", "IsolatedReplay.csproj", "--no-build",
+           "--filter-uid", "Sale.Fast", "--list-tests", failure="Unrelated provider invoked", env=env)
 
 
 def check_replay_batch(directory, args, events, group, eager):

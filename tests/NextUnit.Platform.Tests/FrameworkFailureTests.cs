@@ -371,6 +371,605 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public async Task SingleCliUid_LeavesDiscoveryAndOtherRequestsCompleteAsync()
+    {
+        var providers = 0;
+        var disposals = 0;
+        var setups = 0;
+        var runs = 0;
+        var shared = SharedSourceRegistry(() =>
+        {
+            Assert.Equal(1, setups);
+            providers++;
+            return new Source(() => disposals++);
+        }, static _ => [1]);
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", () => runs++), Case("Other", () => runs += 10)],
+            ClassDataSourceDescriptors = shared.ClassDataSourceDescriptors,
+            GlobalBeforeSessionMethods = [(_, _) => { setups++; return Task.CompletedTask; }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"]));
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(1, setups);
+        Assert.Equal(0, providers);
+        var bus = new RecordingMessageBus();
+        await framework.RunAsync(_session, bus, CancellationToken.None, new TestNodeUidListFilter([new("First")]));
+        Assert.Equal(1, runs);
+        Assert.Equal(0, providers);
+        Assert.Equal("First", Assert.Single(bus.TestNodeUpdates).TestNode.Uid.Value);
+
+        // Requests from the same host must still see the registry that supplied session setup.
+        using var replacement = new RegistryScope(new Registry());
+        var discovered = new RecordingMessageBus();
+        await framework.DiscoverAsync(_session, discovered, CancellationToken.None);
+        Assert.Equal(3, discovered.TestNodeUpdates.Count);
+        var other = new RecordingMessageBus();
+        await framework.RunAsync(_session, other, CancellationToken.None, new TestNodeUidListFilter([new("Other")]));
+        Assert.Equal("Other", Assert.Single(other.TestNodeUpdates).TestNode.Uid.Value);
+        Assert.Equal(11, runs);
+        Assert.Equal(1, setups);
+        Assert.Equal(1, providers);
+        Assert.Equal(0, disposals);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        Assert.Equal(1, disposals);
+    }
+
+    [Test]
+    [Arguments("success")]
+    [Arguments("skip")]
+    [Arguments("failure")]
+    [Arguments("retry")]
+    public async Task SingleCliUid_OverlappingRequestsWaitForSetupAsync(string outcome)
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failFirst = outcome == "retry";
+        var succeeds = outcome is "success" or "retry";
+        var providers = 0;
+        var runs = 0;
+        var source = SharedSourceRegistry(() =>
+        {
+            providers++;
+            return new Source(static () => { });
+        }, static _ => [1]);
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", () => runs++)],
+            ClassDataSourceDescriptors = source.ClassDataSourceDescriptors,
+            GlobalBeforeSessionMethods = [async (_, _) =>
+            {
+                if (failFirst)
+                {
+                    failFirst = false;
+                    throw new InvalidOperationException("first setup failed");
+                }
+
+                entered.SetResult();
+                await resume.Task.WaitAsync(timeout);
+                if (outcome == "skip")
+                {
+                    Assert.Skip("session skipped");
+                }
+                if (outcome == "failure")
+                {
+                    throw new InvalidOperationException("session setup failed");
+                }
+            }]
+        });
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"], report: path));
+            if (outcome == "retry")
+            {
+                Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            }
+            var opening = framework.CreateTestSessionAsync(CancellationToken.None);
+            await entered.Task.WaitAsync(timeout);
+            var bus = new RecordingMessageBus();
+            var run = framework.RunAsync(_session, bus, CancellationToken.None, new TestNodeUidListFilter([new("First")]));
+            var discovery = new RecordingMessageBus();
+            var listing = framework.DiscoverAsync(_session, discovery, CancellationToken.None);
+            try
+            {
+                Assert.False(run.IsCompleted);
+                Assert.False(listing.IsCompleted);
+                using var canceled = new CancellationTokenSource();
+                var waiter = framework.DiscoverAsync(_session, new RecordingMessageBus(), canceled.Token);
+                canceled.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => waiter.WaitAsync(timeout));
+                Assert.Equal(0, providers);
+                Assert.Equal(0, runs);
+            }
+            finally
+            {
+                resume.TrySetResult();
+            }
+
+            Assert.Equal(outcome != "failure", (await opening.WaitAsync(timeout)).IsSuccess);
+            await Task.WhenAll(listing, run).WaitAsync(timeout);
+            var node = Assert.Single(bus.TestNodeUpdates).TestNode;
+            Assert.Equal("First", node.Uid.Value);
+            if (succeeds)
+            {
+                Assert.Equal(2, discovery.TestNodeUpdates.Count);
+                Assert.Single(node.Properties.OfType<PassedTestNodeStateProperty>());
+            }
+            else
+            {
+                Assert.Equal("First", Assert.Single(discovery.TestNodeUpdates).TestNode.Uid.Value);
+                if (outcome == "skip")
+                {
+                    Assert.Single(node.Properties.OfType<SkippedTestNodeStateProperty>());
+                }
+                else
+                {
+                    Assert.Single(node.Properties.OfType<ErrorTestNodeStateProperty>());
+                }
+            }
+
+            Assert.Equal(succeeds ? 1 : 0, providers);
+            Assert.Equal(succeeds ? 1 : 0, runs);
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.Equal(outcome != "failure", report.RootElement.GetProperty("completed").GetBoolean());
+            if (outcome == "failure")
+            {
+                Assert.Equal("setup", report.RootElement.GetProperty("startupFailure").GetString());
+            }
+            else
+            {
+                Assert.False(report.RootElement.TryGetProperty("startupFailure", out _));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    [Arguments(false, false, true)]
+    [Arguments(false, true, true)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, true)]
+    public async Task SingleCliUid_PreservesKnownSetupFailureAsync(bool cancelSetup, bool cancelRollback, bool cancelRun)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var setup = new CancellationTokenSource();
+            using var rollback = new CancellationTokenSource();
+            var attempts = 0;
+            var source = SharedSourceRegistry(() => throw new InvalidOperationException("unexpected provider"), static _ => [1]);
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = [Case("First", static () => { })],
+                ClassDataSourceDescriptors = source.ClassDataSourceDescriptors,
+                GlobalBeforeSessionMethods = [(_, ct) =>
+                {
+                    attempts++;
+                    if (cancelSetup)
+                    {
+                        setup.Cancel();
+                        ct.ThrowIfCancellationRequested();
+                    }
+                    throw new InvalidOperationException("setup failed");
+                }],
+                GlobalAfterSessionMethods = [(_, ct) =>
+                {
+                    if (cancelRollback)
+                    {
+                        rollback.Cancel();
+                        ct.ThrowIfCancellationRequested();
+                    }
+                    return Task.CompletedTask;
+                }]
+            });
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"], report: path));
+            if (cancelSetup)
+            {
+                await Assert.ThrowsAsync<OperationCanceledException>(() => framework.CreateTestSessionAsync(setup.Token));
+            }
+            else
+            {
+                Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            }
+            if (cancelRollback)
+            {
+                var canceled = await Assert.ThrowsAsync<OperationCanceledException>(() => framework.CreateTestSessionAsync(rollback.Token));
+                Assert.Equal(rollback.Token, canceled.CancellationToken);
+            }
+
+            var bus = new RecordingMessageBus();
+            var run = framework.RunAsync(_session, bus, new CancellationToken(cancelRun), new TestNodeUidListFilter([new("First")]));
+            if (cancelRun)
+            {
+                await Assert.ThrowsAsync<OperationCanceledException>(() => run);
+                Assert.Empty(bus.TestNodeUpdates);
+            }
+            else
+            {
+                await run;
+                var node = Assert.Single(bus.TestNodeUpdates).TestNode;
+                Assert.Single(node.Properties.OfType<ErrorTestNodeStateProperty>());
+                Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+            }
+
+            // A canceled run must publish the failure even before the host closes the session.
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
+            Assert.Equal("setup", report.RootElement.GetProperty("startupFailure").GetString());
+            if (cancelRun)
+            {
+                if (cancelRollback)
+                {
+                    Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+                    Assert.Equal(1, attempts);
+                }
+                Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task SingleCliUid_CanceledRunWhileReportingRollbackFailureAsync()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"], report: path));
+            var bus = new RecordingMessageBus();
+            Task CancelRunAsync() => framework.RunAsync(_session, bus, new CancellationToken(true), new TestNodeUidListFilter([new("First")]));
+
+            // Local diagnostics format the rollback error after it is recorded, before the opener returns.
+            Task? duringRollback = null;
+            var failure = new RollbackException("rollback failed") { OnRead = () => duringRollback ??= CancelRunAsync() };
+            var source = SharedSourceRegistry(() => throw new InvalidOperationException("unexpected provider"), static _ => [1]);
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = [Case("First", static () => { })],
+                ClassDataSourceDescriptors = source.ClassDataSourceDescriptors,
+                GlobalBeforeSessionMethods = [(_, _) => throw new InvalidOperationException("setup failed")],
+                GlobalAfterSessionMethods = [(_, _) => throw failure]
+            });
+            Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            Assert.Equal(!DiagnosticPolicy.Shared, duringRollback is not null);
+            var canceled = duringRollback ?? CancelRunAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => canceled);
+            Assert.Empty(bus.TestNodeUpdates);
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.Equal("setup", report.RootElement.GetProperty("startupFailure").GetString());
+            Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
+            Assert.False((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class RollbackException : Exception
+    {
+        public RollbackException() { }
+        public RollbackException(string message) : base(message) { }
+        public RollbackException(string message, Exception innerException) : base(message, innerException) { }
+
+        public Action? OnRead { get; init; }
+
+        public override string Message
+        {
+            get
+            {
+                OnRead?.Invoke();
+                return base.Message;
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task SingleCliUid_CanceledSetupReleasesWaitersAndAllowsRetryAsync(bool concurrentRetry, bool failedEarlier)
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var runs = 0;
+        var source = SharedSourceRegistry(() => throw new InvalidOperationException("unexpected provider"), static _ => [1]);
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", () => runs++)],
+            ClassDataSourceDescriptors = source.ClassDataSourceDescriptors,
+            GlobalBeforeSessionMethods = [async (_, ct) =>
+            {
+                if (++attempts == 1 && failedEarlier)
+                {
+                    throw new InvalidOperationException("first setup failed");
+                }
+                if (attempts == (failedEarlier ? 2 : 1))
+                {
+                    entered.SetResult();
+                    await Task.Delay(timeout, ct);
+                }
+            }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"]));
+        if (failedEarlier)
+        {
+            Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        }
+        using var canceled = new CancellationTokenSource();
+        var opening = framework.CreateTestSessionAsync(canceled.Token);
+        await entered.Task.WaitAsync(timeout);
+        var filter = new TestNodeUidListFilter([new("First")]);
+        var waiter = framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, filter);
+        var retry = concurrentRetry ? framework.CreateTestSessionAsync(CancellationToken.None) : null;
+        canceled.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => opening.WaitAsync(timeout));
+        if (retry is null)
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => waiter.WaitAsync(timeout));
+            Assert.Equal(0, runs);
+            retry = framework.CreateTestSessionAsync(CancellationToken.None);
+            waiter = framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, filter);
+        }
+        Assert.True((await retry.WaitAsync(timeout)).IsSuccess);
+        await waiter.WaitAsync(timeout);
+        Assert.Equal(failedEarlier ? 3 : 2, attempts);
+        Assert.Equal(1, runs);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+    }
+
+    [Test]
+    [Arguments("cancel")]
+    [Arguments("close")]
+    [Arguments("dispose")]
+    public async Task SingleCliUid_AbandonedDiscoveryRemainsCanceledAsync(string reason)
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        async Task<int[]> ReadAsync(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                entered.SetResult();
+                try
+                {
+                    await Task.Delay(timeout, token);
+                }
+                finally
+                {
+                    stopped.TrySetResult(token.IsCancellationRequested);
+                }
+            }
+            return [1];
+        }
+
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", static () => { })],
+            TestDataDescriptors = [new TestDataDescriptor
+            {
+                BaseId = "Suite.Case",
+                MethodName = "Case",
+                DataSourceName = "Rows",
+                AsyncDataSourceProvider = ct => AsyncDataSourceAdapter.FromTaskAsync(ReadAsync(ct), ct),
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"]));
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        using var canceled = new CancellationTokenSource();
+        var request = framework.DiscoverAsync(_session, new RecordingMessageBus(), canceled.Token);
+        await entered.Task.WaitAsync(timeout);
+        if (reason == "close")
+        {
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None).WaitAsync(timeout)).IsSuccess);
+        }
+        else if (reason == "dispose")
+        {
+            framework.Dispose();
+        }
+        else
+        {
+            canceled.Cancel();
+        }
+        await Assert.ThrowsAsync<OperationCanceledException>(() => request.WaitAsync(timeout));
+        Assert.True(await stopped.Task.WaitAsync(timeout));
+        if (reason != "cancel")
+        {
+            Assert.False(canceled.IsCancellationRequested);
+            return;
+        }
+
+        var bus = new RecordingMessageBus();
+        await framework.DiscoverAsync(_session, bus, CancellationToken.None).WaitAsync(timeout);
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, bus.TestNodeUpdates.Count);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SingleCliUid_LaterDiscoveryFailureStopsTheSessionAsync(bool discover)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            var reads = 0;
+            var disposals = 0;
+            var runs = 0;
+            var shared = SharedSourceRegistry(() => new Source(() => disposals++),
+                _ => { reads++; throw new InvalidOperationException("late provider failure"); });
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = [Case("First", () => runs++)],
+                ClassDataSourceDescriptors = shared.ClassDataSourceDescriptors
+            });
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"], report: path));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            var selected = new TestNodeUidListFilter([new("First")]);
+            await framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, selected);
+            var bus = new RecordingMessageBus();
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => discover
+                ? framework.DiscoverAsync(_session, bus, CancellationToken.None)
+                : framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter()));
+            Assert.Empty(bus.TestNodeUpdates);
+            Assert.Contains("Test discovery failed", error.Message);
+            await framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, selected);
+            var closed = await framework.CloseTestSessionAsync(CancellationToken.None);
+            Assert.False(closed.IsSuccess);
+            Assert.Contains("Test discovery failed", closed.ErrorMessage!);
+            Assert.Equal(1, reads);
+            Assert.Equal(1, runs);
+            Assert.Equal(1, disposals);
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
+            Assert.True(report.RootElement.GetProperty("sessionFailed").GetBoolean());
+            Assert.False(report.RootElement.TryGetProperty("startupFailure", out _));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    [Arguments(false, false)]
+    public async Task SingleCliUid_WaitsForOverlappingDiscoveryAsync(bool openFirst, bool failDiscovery)
+    {
+        var timeout = TimeSpan.FromSeconds(10);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<int[]> ReadAsync()
+        {
+            entered.SetResult();
+            await resume.Task.WaitAsync(timeout);
+            if (failDiscovery)
+            {
+                throw new InvalidOperationException("late provider failure");
+            }
+            return [1];
+        }
+
+        var runs = 0;
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", () => runs++)],
+            TestDataDescriptors = [new TestDataDescriptor
+            {
+                BaseId = "Suite.Case",
+                MethodName = "Case",
+                DataSourceName = "Rows",
+                AsyncDataSourceProvider = ct => AsyncDataSourceAdapter.FromTaskAsync(ReadAsync(), ct),
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            }]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(["First"]));
+        async Task OpenAsync() =>
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None).WaitAsync(timeout)).IsSuccess);
+
+        if (openFirst)
+        {
+            await OpenAsync();
+        }
+
+        var bus = new RecordingMessageBus();
+        var discovery = framework.DiscoverAsync(_session, bus, CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            if (openFirst)
+            {
+                using var canceled = new CancellationTokenSource();
+                var pending = framework.RunAsync(_session, new RecordingMessageBus(), canceled.Token,
+                    new TestNodeUidListFilter([new("First")]));
+                canceled.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(timeout));
+            }
+
+            var waiting = openFirst
+                ? framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None,
+                    new TestNodeUidListFilter([new("First")]))
+                : OpenAsync();
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(0, runs);
+            resume.SetResult();
+            if (failDiscovery)
+            {
+                foreach (var pending in new[] { discovery, waiting })
+                {
+                    var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pending.WaitAsync(timeout));
+                    Assert.Contains("Test discovery failed", error.Message);
+                }
+                Assert.Empty(bus.TestNodeUpdates);
+                Assert.Equal(0, runs);
+            }
+            else
+            {
+                await Task.WhenAll(discovery, waiting).WaitAsync(timeout);
+                Assert.Equal(2, bus.TestNodeUpdates.Count);
+                Assert.Equal(openFirst ? 1 : 0, runs);
+            }
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        Assert.Equal(!failDiscovery, (await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+    }
+
+    [Test]
+    public async Task SingleCliUid_RequiresAnUnambiguousStandaloneSelectionAsync()
+    {
+        var first = Case("First", static () => { });
+        foreach (var (cases, uids, option) in new (TestCaseDescriptor[], string[], string?)[]
+        {
+            ([first, first], ["First"], null),
+            ([Case("First:Data", static () => { })], ["First:Data"], null),
+            ([first], ["Missing"], null),
+            ([first], ["First", "First"], null),
+            ([first], ["First", "Other"], null),
+            ([first], ["First"], "server"),
+            ([first], ["First"], "list-tests"),
+            ([first], ["First"], NextUnitCommandLineOptionsProvider.AllowPositionalOption),
+            ([new TestCaseDescriptor { Id = new("First") }], ["First"], null)
+        })
+        {
+            var providers = 0;
+            var shared = SharedSourceRegistry(() =>
+            {
+                providers++;
+                return new Source(static () => { });
+            }, static _ => [1]);
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = cases,
+                ClassDataSourceDescriptors = shared.ClassDataSourceDescriptors
+            });
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new FilterOptions(uids, option));
+            Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            Assert.Equal(1, providers);
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        }
+    }
+
+    [Test]
     public async Task ReplayBatch_RejectsPartialRequestWithoutRunningAnyTestAsync()
     {
         var calls = 0;
@@ -638,6 +1237,21 @@ public sealed class FrameworkFailureTests
         finally
         {
             File.Delete(path);
+        }
+    }
+
+    private sealed class FilterOptions(string[] uids, string? additional = null, string? report = null)
+        : IServiceProvider, ICommandLineOptions
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(ICommandLineOptions) ? this : null;
+        public bool IsOptionSet(string optionName) => optionName == "filter-uid" || optionName == additional
+            || (report is not null && optionName == NextUnitCommandLineOptionsProvider.JsonOption);
+
+        public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
+        {
+            arguments = optionName == "filter-uid" ? uids
+                : optionName == NextUnitCommandLineOptionsProvider.JsonOption && report is not null ? [report] : [];
+            return IsOptionSet(optionName);
         }
     }
 

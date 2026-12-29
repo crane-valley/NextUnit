@@ -29,13 +29,15 @@ internal sealed class NextUnitFramework :
     // requests may overlap, so the one-time initialization below has to be guarded rather than relying
     // on a single caller. The memoized value is the build *task*, not the finished list: expanding a
     // data source can now await an asynchronous member, and nothing may be awaited while a lock is
-    // held. _testCasesGate covers both _currentBuild and _assemblyLifecycleInitialized because they
-    // are published together by the same one-time build in GetTestCasesAsync.
+    // held. The gate also protects session lifecycle registration and the single CLI selection,
+    // which must never be published as the full discovery result.
     private readonly Lock _testCasesGate = new();
     // The build is shared by every request, so it cannot borrow any single request's token; each
     // generation carries its own token source and its own waiter count, which is what lets an
     // unfinished build be cancelled once its last waiter leaves without disturbing the others.
     private TestCaseBuild? _currentBuild;
+    private PreparedRun? _singleRun;
+    private readonly string? _singleCliUid;
     private readonly TestFilterConfiguration _filterConfig;
     private readonly string? _replayUid;
     private readonly ReplayBatch? _batch;
@@ -46,7 +48,8 @@ internal sealed class NextUnitFramework :
     private readonly NextUnitTrxCapability? _trx;
 
     private readonly SessionLifecycleRunner _sessionHooks;
-    private volatile string? _discoveryError;
+    private sealed record DiscoveryFailure(string Message, bool DuringRequest);
+    private volatile DiscoveryFailure? _discoveryError;
     private bool _assemblyLifecycleInitialized;
     private bool _disposed;
 
@@ -79,6 +82,11 @@ internal sealed class NextUnitFramework :
         if (NextUnitCommandLineOptionsProvider.GetFilteredUids(options) is { } uids)
         {
             _filteredUids = uids.ToHashSet(StringComparer.Ordinal);
+            // The SDK passes both server flags even for a single dotnet test invocation.
+            if (uids is [var uid] && (options?.IsOptionSet("server") != true || options.IsOptionSet("dotnet-test-pipe")))
+            {
+                _singleCliUid = uid;
+            }
             _guardPositions = _report is not null
                 || (AppContext.TryGetSwitch("NextUnit.GuardPositionalUids", out var guard) && guard);
         }
@@ -153,30 +161,22 @@ internal sealed class NextUnitFramework :
 
         // The host can still send a request after a failed create. Do not re-enumerate
         // a failed source in that request or run tests against a partial registry.
-        if (_discoveryError is not null)
+        if (_discoveryError is { } previous)
         {
-            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
+            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = previous.Message };
         }
 
+        PreparedRun? prepared;
         IReadOnlyList<TestCaseDescriptor> testCases;
         try
         {
-            testCases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+            prepared = PrepareSingleRun(cancellationToken);
+            testCases = prepared?.Cases ?? await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (!IsCriticalFailure(ex) &&
-            !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken)))
+        catch (Exception ex) when (IsDiscoveryFailure(ex, cancellationToken))
         {
-            var failure = RunCancellationClassifier.ToFailure(ex,
-                "Test discovery threw OperationCanceledException that does not represent run cancellation.");
-            // Shared diagnostics can print fixed guidance, never text from an exception.
-            var detail = failure switch
-            {
-                TestSelection.SharedPositionException => TestSelection.SharedPositionError,
-                ReplayBatch.SharedSelectionException => ReplayBatch.SharedDiscoveryError,
-                _ => Diagnostics.Describe(failure)
-            };
-            _discoveryError = $"Test discovery failed: {detail}";
-            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = _discoveryError };
+            var errorMessage = _discoveryError?.Message ?? RecordDiscoveryFailure(ex, duringRequest: false);
+            return new CreateTestSessionResult { IsSuccess = false, ErrorMessage = errorMessage };
         }
 
         if (testCases.Count == 0)
@@ -187,12 +187,26 @@ internal sealed class NextUnitFramework :
             return new CreateTestSessionResult { IsSuccess = true };
         }
 
-        // Session lifecycle methods are now collected globally via GetTestCases
-        var error = await _sessionHooks.RunSetupOnceAsync(cancellationToken).ConfigureAwait(false);
+        var setupReturned = false;
+        try
+        {
+            var error = await _sessionHooks.RunSetupOnceAsync(cancellationToken).ConfigureAwait(false);
+            setupReturned = true;
 
-        return error is null
-            ? new CreateTestSessionResult { IsSuccess = true }
-            : new CreateTestSessionResult { IsSuccess = false, ErrorMessage = error };
+            return error is null
+                ? new CreateTestSessionResult { IsSuccess = true }
+                : new CreateTestSessionResult { IsSuccess = false, ErrorMessage = error };
+        }
+        finally
+        {
+            if (prepared is not null)
+            {
+                lock (_testCasesGate)
+                {
+                    prepared.EndSetup(setupReturned || _sessionHooks.HasFinalSetupOutcome);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -246,7 +260,11 @@ internal sealed class NextUnitFramework :
             throw;
         }
 
-        if (_discoveryError is null && _sessionHooks.SetupFailure is null && _batch is { IsComplete: false })
+        if (_discoveryError is { DuringRequest: true } late)
+        {
+            error = error is null ? late.Message : error + Environment.NewLine + late.Message;
+        }
+        else if (_discoveryError is null && _sessionHooks.SetupFailure is null && _batch is { IsComplete: false })
         {
             error = error is null ? ReplayBatch.IncompleteError : error + Environment.NewLine + ReplayBatch.IncompleteError;
         }
@@ -286,8 +304,8 @@ internal sealed class NextUnitFramework :
     /// The build task is shared, so the data source members run once per successful build however many
     /// requests the platform issues. It runs on its own token rather than any single request's, and
     /// each caller cancels only its own wait, so one cancelled request cannot abort another that is
-    /// merely awaiting the same result. A build that ends in failure is dropped rather than
-    /// memoized, so the next request rebuilds instead of replaying the failure.
+    /// merely awaiting the same result. A failed build is retried unless it failed after a single
+    /// CLI selection opened the session, when the failure must stop the whole session.
     /// <para>
     /// Waiters are counted per build, not globally. When the last waiter walks away from a build
     /// that is still running, nothing will ever observe it, so it is cancelled and dropped instead
@@ -299,48 +317,55 @@ internal sealed class NextUnitFramework :
     /// exclusive external access must coordinate across these independent lifetimes.
     /// </para>
     /// </remarks>
-    private async Task<IReadOnlyList<TestCaseDescriptor>> GetTestCasesAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TestCaseDescriptor>> GetTestCasesAsync(CancellationToken cancellationToken) =>
+        (await GetOrBuildCasesAsync(usePreparedRun: false, cancellationToken).ConfigureAwait(false)).Cases;
+
+    // Keep the failure that limited this request to the prepared cases. A concurrent setup
+    // retry must never turn that partial selection into an executable full run.
+    private readonly record struct CaseSelection(IReadOnlyList<TestCaseDescriptor> Cases, Exception? SetupFailure = null);
+
+    private async ValueTask<CaseSelection> GetOrBuildCasesAsync(
+        bool usePreparedRun, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         TestCaseBuild build;
-        TestCaseBuild? failed = null;
-
-        lock (_testCasesGate)
+        bool delayedDiscovery;
+        while (true)
         {
-            // Starting a build after disposal would hand the data sources an already-cancelled
-            // token; failing here instead names the object the caller actually misused.
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            // A build can fail after the caller that started it has already walked away, leaving a
-            // faulted task nobody observed. Dropping it on acquisition means the next request
-            // rebuilds, rather than being handed a failure that belonged to someone else.
-            if (_currentBuild is { Task: { IsCompleted: true, IsCompletedSuccessfully: false } })
+            cancellationToken.ThrowIfCancellationRequested();
+            Task opening;
+            lock (_testCasesGate)
             {
-                failed = _currentBuild;
-                _currentBuild = null;
-            }
-
-            if (_currentBuild is null)
-            {
-                var cancellation = new DiscoveryCancellation();
-
-                var store = new SharedInstanceStore(cancellation.Token);
-                var registry = GeneratedTestRegistryStore.Current;
-                // Queue even the synchronous prefix. Providers must never execute under this gate.
-                _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(async () =>
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                // Decide whether to wait, reuse the selection or join full discovery atomically.
+                // No provider or test may race the hooks that prepare this session.
+                if (_singleRun?.Opening is { } pending)
                 {
-                    // Retire failed sources before reopening exclusive resources. Each waiter can
-                    // still leave independently while provider cleanup is in progress.
-                    if (failed is not null)
+                    opening = pending.Task;
+                }
+                else
+                {
+                    delayedDiscovery = _singleRun is not null;
+                    if (_singleRun is { } prepared)
                     {
-                        await ReleaseDetachedAsync(failed).ConfigureAwait(false);
+                        if (_discoveryError is not null)
+                        {
+                            return new CaseSelection([]);
+                        }
+
+                        var failure = _sessionHooks.SetupFailure;
+                        if (failure is not null || _sessionHooks.SkipReason is not null
+                            || (usePreparedRun && _currentBuild is null))
+                        {
+                            return new CaseSelection(prepared.Cases, failure);
+                        }
                     }
-                    return await cancellation.RunAsync(() => BuildTestCasesAsync(store, registry)).ConfigureAwait(false);
-                }));
+
+                    build = AcquireBuild(delayedDiscovery);
+                    break;
+                }
             }
 
-            build = _currentBuild;
-            build.Waiters++;
+            await opening.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         try
@@ -350,12 +375,54 @@ internal sealed class NextUnitFramework :
             // awaiting the same result.
             var result = await build.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return result;
+            return new CaseSelection(result, _sessionHooks.SetupFailure);
+        }
+        // Closing the framework cancels the build itself, even if its waiters are still active.
+        catch (Exception ex) when (delayedDiscovery && IsDiscoveryFailure(ex, cancellationToken)
+            && !(ex is OperationCanceledException canceled
+                && RunCancellationClassifier.IsRunCancellation(canceled, build.Store.CancellationToken)))
+        {
+            throw new InvalidOperationException(RecordDiscoveryFailure(ex, duringRequest: true));
         }
         finally
         {
             ReleaseBuild(build);
         }
+    }
+
+    private TestCaseBuild AcquireBuild(bool delayedDiscovery)
+    {
+        TestCaseBuild? failed = null;
+        // A build can fail after the caller that started it has already walked away, leaving a
+        // faulted task nobody observed. A late failure belongs to the whole prepared session,
+        // so racing requests must observe that same failure instead of retrying its providers.
+        if (!delayedDiscovery && _currentBuild is { Task: { IsCompleted: true, IsCompletedSuccessfully: false } })
+        {
+            failed = _currentBuild;
+            _currentBuild = null;
+        }
+
+        if (_currentBuild is null)
+        {
+            var cancellation = new DiscoveryCancellation();
+
+            var store = new SharedInstanceStore(cancellation.Token);
+            var registry = _singleRun?.Registry ?? GeneratedTestRegistryStore.Current;
+            // Queue even the synchronous prefix. Providers must never execute under this gate.
+            _currentBuild = new TestCaseBuild(cancellation, store, Task.Run(async () =>
+            {
+                // Retire failed sources before reopening exclusive resources. Each waiter can
+                // still leave independently while provider cleanup is in progress.
+                if (failed is not null)
+                {
+                    await ReleaseDetachedAsync(failed).ConfigureAwait(false);
+                }
+                return await cancellation.RunAsync(() => BuildTestCasesAsync(store, registry)).ConfigureAwait(false);
+            }));
+        }
+
+        _currentBuild.Waiters++;
+        return _currentBuild;
     }
 
     /// <summary>
@@ -515,6 +582,8 @@ internal sealed class NextUnitFramework :
         lock (_testCasesGate)
         {
             _disposed = true;
+            _singleRun?.Opening?.TrySetCanceled();
+            _singleRun = null;
             build = _currentBuild;
             _currentBuild = null;
             cancellation = build?.TakeCancellation();
@@ -549,6 +618,109 @@ internal sealed class NextUnitFramework :
 
         // An interrupted host can dispose the framework without closing the session.
         _report?.SavePartialReport();
+    }
+
+    private static bool IsDiscoveryFailure(Exception ex, CancellationToken cancellationToken) =>
+        !IsCriticalFailure(ex) &&
+        !(ex is OperationCanceledException canceled && RunCancellationClassifier.IsRunCancellation(canceled, cancellationToken));
+
+    private string RecordDiscoveryFailure(Exception ex, bool duringRequest)
+    {
+        var failure = RunCancellationClassifier.ToFailure(ex,
+            "Test discovery threw OperationCanceledException that does not represent run cancellation.");
+        // Shared diagnostics can print fixed guidance, never text from an exception.
+        var detail = failure switch
+        {
+            TestSelection.SharedPositionException => TestSelection.SharedPositionError,
+            ReplayBatch.SharedSelectionException => ReplayBatch.SharedDiscoveryError,
+            _ => Diagnostics.Describe(failure)
+        };
+        var message = $"Test discovery failed: {detail}";
+        _discoveryError = new DiscoveryFailure(message, duringRequest);
+        return message;
+    }
+
+    // Guarded by _testCasesGate. The lifecycle gate permits overlapping opens and retries.
+    // A canceled attempt releases waiters without authorizing a run before a successful retry.
+    private sealed class PreparedRun(IGeneratedTestRegistry registry, TestCaseDescriptor test)
+    {
+        private int _openers;
+        private bool _hasOutcome;
+
+        public IGeneratedTestRegistry Registry { get; } = registry;
+        public TestCaseDescriptor[] Cases { get; } = [test];
+        public TaskCompletionSource? Opening { get; private set; }
+
+        public PreparedRun BeginSetup()
+        {
+            if (++_openers == 1)
+            {
+                _hasOutcome = false;
+                Opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            return this;
+        }
+
+        public void EndSetup(bool hasOutcome)
+        {
+            _hasOutcome |= hasOutcome;
+            if (--_openers == 0)
+            {
+                if (_hasOutcome)
+                {
+                    Opening!.TrySetResult();
+                    Opening = null;
+                }
+                else
+                {
+                    Opening!.TrySetCanceled();
+                }
+            }
+        }
+    }
+
+    private PreparedRun? PrepareSingleRun(CancellationToken cancellationToken)
+    {
+        if (_singleCliUid is not { } uid)
+        {
+            return null;
+        }
+
+        lock (_testCasesGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_currentBuild is not null)
+            {
+                return null;
+            }
+
+            if (_singleRun is { } prepared)
+            {
+                return prepared.BeginSetup();
+            }
+        }
+
+        if (GeneratedTestRegistryStore.Current is not { } registry
+            || TestSelection.FindStaticTarget(registry, uid) is not { } test
+            || !_filterConfig.ShouldIncludeTest(test.Categories, test.Tags, test.DisplayName, test.IsExplicit))
+        {
+            return null;
+        }
+
+        lock (_testCasesGate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            // A concurrent discovery takes precedence, including its failures and cleanup.
+            if (_currentBuild is not null)
+            {
+                return null;
+            }
+
+            RegisterLifecycle(registry);
+            _singleRun ??= new PreparedRun(registry, test);
+            return _singleRun.BeginSetup();
+        }
     }
 
     private async Task<IReadOnlyList<TestCaseDescriptor>> BuildTestCasesAsync(
@@ -632,24 +804,23 @@ internal sealed class NextUnitFramework :
             TestSelection.CheckPositions(allTestCases, _filteredUids, _guardPositions);
         }
 
-        // Get global lifecycle methods from the registry and set on engine (one-time).
         lock (_testCasesGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_assemblyLifecycleInitialized)
-            {
-                _engine.SetGlobalAssemblyLifecycle(
-                    generatedRegistry.GlobalBeforeAssemblyMethods,
-                    generatedRegistry.GlobalAfterAssemblyMethods);
-                _sessionHooks.AddMethods(
-                    generatedRegistry.GlobalBeforeSessionMethods,
-                    generatedRegistry.GlobalAfterSessionMethods);
-
-                _assemblyLifecycleInitialized = true;
-            }
+            RegisterLifecycle(generatedRegistry);
         }
 
         return allTestCases;
+    }
+
+    private void RegisterLifecycle(IGeneratedTestRegistry registry)
+    {
+        if (!_assemblyLifecycleInitialized)
+        {
+            _engine.SetGlobalAssemblyLifecycle(registry.GlobalBeforeAssemblyMethods, registry.GlobalAfterAssemblyMethods);
+            _sessionHooks.AddMethods(registry.GlobalBeforeSessionMethods, registry.GlobalAfterSessionMethods);
+            _assemblyLifecycleInitialized = true;
+        }
     }
 
     private bool CanProvide<T>(string baseId, T source, Func<string?, T, bool> matches) =>
@@ -696,7 +867,7 @@ internal sealed class NextUnitFramework :
         ITestExecutionFilter? filter = null)
     {
         _selectionList?.BeginDiscovery();
-        var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
+        var testCases = (await SelectTestCasesAsync(filter, isRun: false, cancellationToken).ConfigureAwait(false)).Cases;
 
         foreach (var testCase in testCases)
         {
@@ -721,19 +892,21 @@ internal sealed class NextUnitFramework :
         _selectionList?.Record(testCases);
     }
 
-    private async Task<IReadOnlyList<TestCaseDescriptor>> SelectTestCasesAsync(
-        ITestExecutionFilter? filter, CancellationToken cancellationToken)
+    private async ValueTask<CaseSelection> SelectTestCasesAsync(
+        ITestExecutionFilter? filter, bool isRun, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_discoveryError is not null)
         {
-            return [];
+            return new CaseSelection([]);
         }
 
-        var cases = await GetTestCasesAsync(cancellationToken).ConfigureAwait(false);
+        var usePreparedRun = isRun && _singleCliUid is not null
+            && filter is TestNodeUidListFilter { TestNodeUids: [var target] } && target.Value == _singleCliUid;
+        var selection = await GetOrBuildCasesAsync(usePreparedRun, cancellationToken).ConfigureAwait(false);
         if (filter is not TestNodeUidListFilter selected)
         {
-            return cases;
+            return selection;
         }
 
         // The cached discovery set serves multiple requests, each with its own selection.
@@ -744,7 +917,7 @@ internal sealed class NextUnitFramework :
             throw new InvalidOperationException("The request filter excludes the replay target.");
         }
 
-        return cases.Where(test => ids.Contains(test.Id.Value)).ToArray();
+        return selection with { Cases = selection.Cases.Where(test => ids.Contains(test.Id.Value)).ToArray() };
     }
 
     internal Task RunAsync(
@@ -765,9 +938,14 @@ internal sealed class NextUnitFramework :
         CancellationToken cancellationToken,
         ITestExecutionFilter filter)
     {
-        // MTP can send a run after session creation failed, even with no tests to report.
-        TestRunReport.StartupFailure? startup = _discoveryError is not null ? TestRunReport.StartupFailure.Discovery
-            : _sessionHooks.SetupFailure is not null ? TestRunReport.StartupFailure.Setup : null;
+        // A prepared selection can still be waiting for setup or a retry when the request arrives.
+        // Record its setup failure only when execution observes that outcome.
+        TestRunReport.StartupFailure? startup;
+        lock (_testCasesGate)
+        {
+            startup = _discoveryError is { DuringRequest: false } ? TestRunReport.StartupFailure.Discovery
+                : _singleRun is null && _sessionHooks.SetupFailure is not null ? TestRunReport.StartupFailure.Setup : null;
+        }
         return report.ObserveAsync(() => ExecuteTestsAsync(sessionUid, messageBus, cancellationToken, filter), cancellationToken, startup);
     }
 
@@ -778,10 +956,33 @@ internal sealed class NextUnitFramework :
         ITestExecutionFilter filter)
     {
         _batch?.BeginRun();
-        var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
-        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true);
-        if (_sessionHooks.SetupFailure is { } failure)
+        CaseSelection selection;
+        try
         {
+            selection = await SelectTestCasesAsync(filter, isRun: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_report is not null && _singleCliUid is not null)
+        {
+            // ObserveAsync publishes a partial report as soon as this request unwinds.
+            bool failed;
+            lock (_testCasesGate)
+            {
+                // Rollback failure is permanent even while the last opener is unwinding.
+                failed = _sessionHooks.HasRollbackFailure
+                    || (_singleRun is { Opening: null } && _sessionHooks.SetupFailure is not null);
+            }
+            if (failed)
+            {
+                _report.RecordSetupFailure();
+            }
+            throw;
+        }
+
+        var (testCases, setupFailure) = selection;
+        var sink = new MessageBusSink(messageBus, sessionUid, this, _trx?.IsEnabled == true);
+        if (setupFailure is { } failure)
+        {
+            _report?.RecordSetupFailure();
             foreach (var test in testCases)
             {
                 cancellationToken.ThrowIfCancellationRequested();

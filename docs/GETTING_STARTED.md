@@ -691,8 +691,22 @@ Both replay options skip unrelated runtime data sources. A plain test does not n
 another method's rows. A selected member or class source still runs through the end, including
 row validation, duplicate-key checks, cleanup and case limits. Classes combined into one source
 still run together because they share the row key space. Keep providers independent. Put
-shared preparation in lifecycle hooks. Ordinary discovery and `--filter-uid` keep eager provider
-ordering, including side effects. Dependencies still have to be present in the selection.
+shared preparation in lifecycle hooks. Dependencies still have to be present in the selection.
+
+In development builds after 4.2.0, a single CLI `--filter-uid` can skip unrelated data providers
+when the generated registry identifies one eligible plain test or inline keyed row before setup.
+The UID must be unambiguous, with no prerequisites or static skip. This also works with
+`dotnet test` using Microsoft.Testing.Platform. Do not depend on a provider running to prepare
+an unrelated test.
+
+Listing with `--list-tests`, request-only filters from IDEs, multiple or unknown UIDs, runtime rows,
+deferred groups and `--nextunit-allow-positional` retain the usual provider order.
+Use `--nextunit-replay-batch` when every selected UID must run.
+
+If a host asks for more tests after a single CLI selection completes session setup, it can still discover
+every eligible test. That later request loads the remaining providers **after** session setup.
+If discovery then fails, the session fails and its report is incomplete.
+If setup fails or skips the session, NextUnit reports the prepared selection without starting more providers.
 
 To save the run summary, source locations and replay selectors for tools, use
 [`--nextunit-json failures.json`](TEST_REPORTS.md) with a new file name (development builds after 4.2.0).

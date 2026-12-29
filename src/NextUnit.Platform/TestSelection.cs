@@ -153,8 +153,24 @@ internal static class TestSelection
     private static bool HasRowPrefix(string uid, string prefix) =>
         uid.Length > prefix.Length && uid[prefix.Length] == '[' && uid.StartsWith(prefix, StringComparison.Ordinal);
 
-    public static TestCaseDescriptor RequireReplay(IReadOnlyList<TestCaseDescriptor> cases, string uid)
+    public static TestCaseDescriptor? FindStaticTarget(IGeneratedTestRegistry registry, string uid)
     {
+        // Runtime rows and deferred groups always include a colon. A static hit alone cannot
+        // rule out a collision in that namespace until the providers have been expanded.
+        if (uid.Contains(':') || (registry.TestDataDescriptors.Count == 0
+            && registry.ClassDataSourceDescriptors.Count == 0 && registry.CombinedDataSourceDescriptors.Count == 0))
+        {
+            return null;
+        }
+
+        var match = FindUnique(registry.TestCases, uid, out _);
+        return match is { IsSkipped: false, Dependencies.Count: 0, DependencyInfos.Count: 0 }
+            && Kind(match) is SelectionKind.Test or SelectionKind.KeyedRow ? match : null;
+    }
+
+    private static TestCaseDescriptor? FindUnique(IReadOnlyList<TestCaseDescriptor> cases, string uid, out bool ambiguous)
+    {
+        ambiguous = false;
         TestCaseDescriptor? match = null;
         foreach (var candidate in cases)
         {
@@ -165,10 +181,22 @@ internal static class TestSelection
 
             if (match is not null)
             {
-                throw new InvalidOperationException("Replay UID is ambiguous. Select a unique test or key.");
+                ambiguous = true;
+                return null;
             }
 
             match = candidate;
+        }
+
+        return match;
+    }
+
+    public static TestCaseDescriptor RequireReplay(IReadOnlyList<TestCaseDescriptor> cases, string uid)
+    {
+        var match = FindUnique(cases, uid, out var ambiguous);
+        if (ambiguous)
+        {
+            throw new InvalidOperationException("Replay UID is ambiguous. Select a unique test or key.");
         }
 
         if (match is null)

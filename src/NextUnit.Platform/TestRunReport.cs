@@ -63,6 +63,17 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         }
     }
 
+    public void RecordSetupFailure()
+    {
+        lock (_gate)
+        {
+            if (!_closed)
+            {
+                _startupFailure ??= StartupFailure.Setup;
+            }
+        }
+    }
+
     public void SavePartialReport()
     {
         try
