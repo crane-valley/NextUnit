@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Replay [a batch of stable UIDs](docs/GETTING_STARTED.md#replay-all-selected-tests-together)
+  with `--nextunit-replay-batch`. An incomplete selection stops before setup. Runtime skips fail the batch.
 - Explain how to run a standalone template project when the parent directory selects
   VSTest. The `NEXTUNIT-RUNNER` hint includes a local command and leaves existing `global.json` files unchanged.
 - Pair `--list-tests json` with [`--nextunit-list-json`](docs/TEST_INDEX.md#check-replay-safety-during-discovery)

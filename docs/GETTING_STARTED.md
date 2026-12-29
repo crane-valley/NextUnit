@@ -631,6 +631,31 @@ It does not add prerequisites or override runtime skips. Use it instead of `--fi
 replaying a saved selection. For a worked example, see
 [replaying a failure from JSON](TEST_REPORTS.md#replay-a-failure-from-json).
 
+#### Replay all selected tests together
+
+In development builds after 4.2.0, use `--nextunit-replay-batch` when every selected test must run.
+Pass each UID from [the current discovery list](TEST_INDEX.md#check-replay-safety-during-discovery)
+as a separate argument. Choose entries with `replayable: true` from one test application.
+
+```sh
+dotnet run --no-build -- --nextunit-replay-batch 'Orders.Smoke' 'Orders.Amount:Orders.Cases[key-small]' --nextunit-json batch.json
+```
+
+A minimum test count alone cannot tell you which test ran. This mode checks every UID against
+CLI and environment filters before session setup. A missing, duplicate, ambiguous, filtered,
+statically skipped, positional or deferred target prevents all test bodies from running.
+Local diagnostics identify up to three
+problem arguments by number, starting at 1. Matching data providers can still run during validation.
+Include any prerequisites in the same batch to pass validation. The usual scheduler determines
+execution order. Use a single run request without `--filter-uid`, `--nextunit-replay`,
+`--nextunit-allow-positional` or `--list-tests`. A host that supplies a narrower UID filter
+in its run request is rejected before any test body runs, after session setup.
+
+A runtime skip fails the batch even when the other tests pass. On cancellation the report
+can be incomplete or absent. For automation, require exit code zero, a fresh report with
+`completed: true` and exactly as many passes as requested UIDs. An assertion failure still
+reports its original outcome. The batch never rolls back tests that already ran.
+
 #### Positional UID safety
 
 Suppose row 2 fails for the input named `west`. After reordering, row 2 contains `east`.
@@ -659,7 +684,7 @@ allows plain tests, keyed rows and entire deferred groups. When you really want 
 rediscover, confirm the data order and use `--nextunit-allow-positional` with `--filter-uid`.
 If you cannot confirm the input, run the enclosing suite.
 
-`--nextunit-replay` skips unrelated runtime data sources. A plain test does not need to enumerate
+Both replay options skip unrelated runtime data sources. A plain test does not need to enumerate
 another method's rows. A selected member or class source still runs through the end, including
 row validation, duplicate-key checks, cleanup and case limits. Classes combined into one source
 still run together because they share the row key space. Keep providers independent. Put

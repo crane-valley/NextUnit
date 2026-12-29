@@ -103,6 +103,8 @@ Statically skipped cases have `skipped: true` and `replayable: false`. Duplicate
 invalid UIDs fail the export. Discard the file on a nonzero exit. A true `replayable`
 flag describes this discovery. Keep the same filters, including `--explicit` when needed.
 The runner still validates the UID, filters and current data on replay.
+To require every selected entry in one run, pass each distinct replayable UID to
+[`--nextunit-replay-batch`](GETTING_STARTED.md#replay-all-selected-tests-together).
 See [positional UID safety](GETTING_STARTED.md#positional-uid-safety).
 
 ## JSON schema 1

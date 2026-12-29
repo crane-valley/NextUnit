@@ -344,6 +344,95 @@ public sealed class FrameworkFailureTests
     }
 
     [Test]
+    public async Task ReplayBatch_RejectsAmbiguityAndMissingInvokersBeforeSetupAsync()
+    {
+        var calls = 0;
+        var first = Case("First", () => calls++);
+        var other = Case("Other", () => calls++);
+        foreach (var cases in new TestCaseDescriptor[][]
+        {
+            [first, other, first],
+            [first, new TestCaseDescriptor { Id = new("Other") }],
+            [first, Case("other", () => calls++)]
+        })
+        {
+            using var scope = new RegistryScope(new Registry
+            {
+                TestCases = cases,
+                GlobalBeforeSessionMethods = [(_, _) => { calls++; return Task.CompletedTask; }]
+            });
+            using var framework = FilterEnvironmentConstraint.CreateFramework(services: new BatchOptions("First", "Other"));
+            Assert.False((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+            var bus = new RecordingMessageBus();
+            await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+            Assert.Empty(bus.TestNodeUpdates);
+            Assert.Equal(0, calls);
+        }
+    }
+
+    [Test]
+    public async Task ReplayBatch_RejectsPartialRequestWithoutRunningAnyTestAsync()
+    {
+        var calls = 0;
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("First", () => calls++), Case("Other", () => calls++)]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new BatchOptions("First", "Other"));
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => framework.RunAsync(
+            _session, new RecordingMessageBus(), CancellationToken.None, new TestNodeUidListFilter([new("First")])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            framework.RunAsync(_session, new RecordingMessageBus(), CancellationToken.None, new NopFilter()));
+        Assert.Equal(0, calls);
+        Assert.False((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+    }
+
+    [Test]
+    public async Task ReplayBatch_PreservesSeparateTeardownErrorsAsync()
+    {
+        using var scope = new RegistryScope(new Registry
+        {
+            TestCases = [Case("Only", () => { })],
+            GlobalAfterAssemblyMethods = [(_, _) => throw new InvalidOperationException("assembly cleanup")]
+        });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new BatchOptions("Only"));
+        var bus = new RecordingMessageBus();
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
+        Assert.Single(bus.TestNodeUpdates.SelectMany(node => node.TestNode.Properties.OfType<PassedTestNodeStateProperty>()));
+        var errors = bus.TestNodeUpdates.SelectMany(node => node.TestNode.Properties.OfType<ErrorTestNodeStateProperty>());
+        Assert.Equal("assembly cleanup", Assert.Single(errors).Exception!.Message);
+        Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+    }
+
+    [Test]
+    public async Task ReplayBatch_CancellationDuringLastPublicationCannotSucceedAsync()
+    {
+        using var run = new CancellationTokenSource();
+        using var scope = new RegistryScope(new Registry { TestCases = [Case("Only", () => { })] });
+        using var framework = FilterEnvironmentConstraint.CreateFramework(services: new BatchOptions("Only"));
+        Assert.True((await framework.CreateTestSessionAsync(CancellationToken.None)).IsSuccess);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            framework.RunAsync(_session, new CancellingBus(run), run.Token, new NopFilter()));
+        var closed = await framework.CloseTestSessionAsync(CancellationToken.None);
+        Assert.False(closed.IsSuccess);
+        Assert.Contains("NEXTUNIT-BATCH-INCOMPLETE", closed.ErrorMessage!);
+    }
+
+    [Test]
+    public async Task ReplayBatch_ValidatesEveryArgumentWithoutPrintingItAsync()
+    {
+        var provider = new NextUnitCommandLineOptionsProvider();
+        foreach (var uids in new string[][] { [], [""], ["private", "private"], ["First", "private\n"] })
+        {
+            var result = await provider.ValidateCommandLineOptionsAsync(new BatchOptions(uids));
+            Assert.False(result.IsValid);
+            Assert.False(result.ErrorMessage!.Contains("private", StringComparison.Ordinal));
+        }
+    }
+
+    [Test]
     public async Task UidFilter_RejectsMissingArgumentsAsync()
     {
         var provider = new NextUnitCommandLineOptionsProvider();
@@ -549,6 +638,19 @@ public sealed class FrameworkFailureTests
         finally
         {
             File.Delete(path);
+        }
+    }
+
+    private sealed class BatchOptions(params string[] uids) : IServiceProvider, ICommandLineOptions
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(ICommandLineOptions) ? this : null;
+
+        public bool IsOptionSet(string optionName) => optionName == NextUnitCommandLineOptionsProvider.ReplayBatchOption;
+
+        public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
+        {
+            arguments = IsOptionSet(optionName) ? uids : [];
+            return IsOptionSet(optionName);
         }
     }
 

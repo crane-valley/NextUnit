@@ -439,6 +439,12 @@ public class Sale
 
     [Test] public void Fast() => Mark("P");
     [Test, DependsOn(nameof(Fast))] public void Dependent() => Mark("D");
+    [Test, DependsOn(nameof(Fast)), KeyedData("two")] public void Keyed(string key) => Mark("K");
+    [Test, Arguments(1)] public void Positional(int value) => Mark("Q");
+    [Test, Skip("not available")] public void Disabled() => Mark("X");
+    [Test, DependsOn(nameof(Fast))] public void Offline() => Assert.Skip("offline");
+    [Test, DependsOn(nameof(Fast))] public void Broken() => Assert.Equal(1, 2);
+    [Test, DependsOn(nameof(Fast)), TestData(nameof(Items))] public void Selected(int value) => Mark(value.ToString());
 
     public static async IAsyncEnumerable<TestDataRow<int>> Items()
     {
@@ -517,6 +523,71 @@ public class Sale
     if events.read_text() != "SE":
         raise RuntimeError(f"Prerequisite handling changed: {events.read_text()!r}")
     dotnet(directory, *args, "--filter-uid", "Sale.Fast", failure="Unrelated provider invoked")
+    eager = next(case["uid"] for case in listed if "Sale.Lines:" in case["uid"])
+    check_replay_batch(directory, args, events, group, eager)
+
+
+def check_replay_batch(directory, args, events, group, eager):
+    batch = ["--nextunit-replay-batch", "Sale.Fast"]
+    events.write_text("")
+    for tail, message in [
+        (["Sale.Stale"], "missing or filtered out"),
+        (["Sale.Fast"], "duplicate"),
+        (["Sale.Disabled"], "statically skipped"),
+        (["Sale.Positional[0]"], "stable test or row"),
+        ([group], "stable test or row"),
+        (["Sale.Dependent", "--test-name", "*Fast*"], "missing or filtered out"),
+        (["--filter-uid", "Sale.Fast"], "cannot be combined"),
+        (["--nextunit-replay", "Sale.Fast"], "cannot be combined"),
+        (["--list-tests", "json"], "cannot be combined"),
+        (["--nextunit-allow-positional"], "cannot be combined"),
+    ]:
+        dotnet(directory, *args, *batch, *tail, failure=message)
+    problems = dotnet(directory, *args, *batch, "Sale.Missing", "Sale.Disabled", "Sale.Unknown", "Sale.Old",
+                      failure="Argument 2:")
+    if not all(fragment in problems for fragment in ("Argument 3:", "Argument 4:", "(+1 more)")):
+        raise RuntimeError("Expected a bounded list of invalid batch argument numbers.")
+    missing = dotnet(directory, *args, "--nextunit-replay-batch", "Sale.Offline", "Sale.Dependent", "Sale.Broken",
+                     "Sale.Keyed[key-two]", failure="missing prerequisite")
+    if not all(fragment in missing for fragment in ("Argument 1:", "Argument 2:", "Argument 3:", "(+1 more)")):
+        raise RuntimeError("Missing prerequisites should refer to the original batch arguments.")
+    rejected = directory / "missing.json"
+    shared = {**os.environ, "NEXTUNIT_SHARED_DIAGNOSTICS": "1"}
+    output = dotnet(directory, *args, *batch, "Sale.Private", "--nextunit-json", rejected,
+                    failure="NEXTUNIT-BATCH", env=shared)
+    raw = rejected.read_text(encoding="utf-8")
+    if "Sale." in output + raw or json.loads(raw)["completed"] or events.read_text():
+        raise RuntimeError("A rejected batch must omit identifiers and stop before session setup or execution.")
+    output = dotnet(directory, *args, *batch, eager, failure="Details omitted by NextUnit.SharedDiagnostics", env=shared)
+    if ("Sale." in output or "Unrelated provider" in output or "NEXTUNIT-BATCH" in output
+            or events.read_text() != "U"):
+        raise RuntimeError("Shared provider failures must stay redacted and distinct from selection errors.")
+
+    passed = directory / "batch.json"
+    events.write_text("")
+    dotnet(directory, *args, *batch, "Sale.Keyed[key-two]", "--nextunit-json", passed)
+    result = json.loads(passed.read_text(encoding="utf-8"))
+    if not result["completed"] or result["summary"]["passed"] != 2 or events.read_text() != "SBPABKAE":
+        raise RuntimeError(f"Expected exactly the two requested tests in dependency order: {events.read_text()!r}")
+
+    events.write_text("")
+    dotnet(directory, *args, *batch, "Sale.Selected:Sale.Items[key-large]", "--minimum-expected-tests", "2")
+    if events.read_text() != "ITFSBPAB2AE":
+        raise RuntimeError(f"Expected only the matching data source and keyed row: {events.read_text()!r}")
+
+    failed = directory / "failed-batch.json"
+    dotnet(directory, *args, *batch, "Sale.Broken", "--nextunit-json", failed, failure="Test UID: Sale.Broken")
+    result = json.loads(failed.read_text(encoding="utf-8"))
+    if not result["completed"] or result["summary"]["failed"] != 1 or result["summary"]["passed"] != 1:
+        raise RuntimeError("An assertion failure must retain its outcome in a completed batch.")
+
+    skipped = directory / "skip.json"
+    events.write_text("")
+    dotnet(directory, *args, *batch, "Sale.Offline", "--nextunit-json", skipped, failure="NEXTUNIT-BATCH-INCOMPLETE")
+    result = json.loads(skipped.read_text(encoding="utf-8"))
+    if (result["completed"] or not result["sessionFailed"] or result["summary"]["skipped"] != 1
+            or result["summary"]["passed"] != 1 or not events.read_text().endswith("E")):
+        raise RuntimeError("A runtime skip must leave the batch incomplete without bypassing teardown.")
 
 
 def check_descriptor_defaults(root):

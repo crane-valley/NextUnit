@@ -176,25 +176,34 @@ internal static class TestSelection
             throw new InvalidOperationException("Replay UID is missing or filtered out. Rediscover the test.");
         }
 
+        if (ReplayError(match) is { } error)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return match;
+    }
+
+    public static string? ReplayError(TestCaseDescriptor match)
+    {
         if (match.IsSkipped)
         {
-            throw new InvalidOperationException("Replay target is statically skipped. Check its skip conditions.");
+            return "Replay target is statically skipped. Check its skip conditions.";
         }
 
         var kind = Kind(match);
         if (kind == SelectionKind.Unavailable)
         {
-            throw new InvalidOperationException("Replay target has no test invoker. Check the test registration.");
+            return "Replay target has no test invoker. Check the test registration.";
         }
 
         if (kind is SelectionKind.Position or SelectionKind.DeferredGroup)
         {
-            throw new InvalidOperationException(
-                "Replay needs one stable test or row. " + (kind == SelectionKind.DeferredGroup
-                    ? "Use --filter-uid to run the entire deferred group."
-                    : PositionAdvice));
+            return "Replay needs one stable test or row. " + (kind == SelectionKind.DeferredGroup
+                ? "Use --filter-uid to run the entire deferred group."
+                : PositionAdvice);
         }
 
-        return match;
+        return null;
     }
 }
