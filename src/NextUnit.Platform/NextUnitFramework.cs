@@ -251,8 +251,7 @@ internal sealed class NextUnitFramework :
             error = error is null ? failure : error + Environment.NewLine + failure;
         }
 
-        // A canceled or failed publication never records a complete discovery request.
-        if (_selectionList is { HasDiscovery: true } && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
+        if (_selectionList is not null && error is null && _discoveryError is null && _sessionHooks.SetupFailure is null)
         {
             try
             {
@@ -679,6 +678,7 @@ internal sealed class NextUnitFramework :
         CancellationToken cancellationToken,
         ITestExecutionFilter? filter = null)
     {
+        _selectionList?.BeginDiscovery();
         var testCases = await SelectTestCasesAsync(filter, cancellationToken).ConfigureAwait(false);
 
         foreach (var testCase in testCases)

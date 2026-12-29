@@ -8,22 +8,23 @@ internal sealed class TestSelectionList(string path)
     private IReadOnlyList<TestCaseDescriptor>? _cases;
     private int _requests;
 
-    public bool HasDiscovery => Volatile.Read(ref _cases) is not null;
+    // Count attempts because an interrupted second request may already have published nodes.
+    public void BeginDiscovery() => Interlocked.Increment(ref _requests);
 
-    public void Record(IReadOnlyList<TestCaseDescriptor> cases)
-    {
-        // Only a single CLI discovery request has a one-to-one mapping to the MTP listing.
-        if (Interlocked.Increment(ref _requests) == 1)
-        {
-            Volatile.Write(ref _cases, cases);
-        }
-    }
+    public void Record(IReadOnlyList<TestCaseDescriptor> cases) => Volatile.Write(ref _cases, cases);
 
     public void Save(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        var requests = Volatile.Read(ref _requests);
         var cases = Interlocked.Exchange(ref _cases, null);
-        if (cases is null || _requests != 1)
+        if (requests == 1 && cases is null)
+        {
+            // Discovery already failed or was canceled. Preserve the original failure.
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (requests != 1 || cases is null)
         {
             throw new InvalidOperationException("A selection list requires exactly one completed discovery request.");
         }

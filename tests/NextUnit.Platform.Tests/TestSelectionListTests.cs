@@ -17,22 +17,27 @@ public sealed class TestSelectionListTests
             foreach (var invalid in new[] { "first", "bad\nuid", "bad\ud800" })
             {
                 var list = new TestSelectionList(path);
+                list.BeginDiscovery();
                 list.Record([Plain("first"), Plain(invalid)]);
                 var error = Assert.Throws<InvalidOperationException>(() => list.Save(CancellationToken.None));
                 Assert.Contains("index 1", error.Message);
             }
 
             var multiple = new TestSelectionList(path);
+            multiple.BeginDiscovery();
             multiple.Record([Plain("first")]);
+            multiple.BeginDiscovery();
             multiple.Record([Plain("second")]);
             Assert.Throws<InvalidOperationException>(() => multiple.Save(CancellationToken.None));
 
             var canceled = new TestSelectionList(path);
+            canceled.BeginDiscovery();
             canceled.Record([Plain("first")]);
             Assert.Throws<OperationCanceledException>(() => canceled.Save(new CancellationToken(canceled: true)));
             Assert.Empty(directory.EnumerateFileSystemInfos());
 
             var empty = new TestSelectionList(path);
+            empty.BeginDiscovery();
             empty.Record([]);
             empty.Save(CancellationToken.None);
             using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -52,6 +57,7 @@ public sealed class TestSelectionListTests
         {
             var path = Path.Combine(directory.FullName, "selection.json");
             var list = new TestSelectionList(path);
+            list.BeginDiscovery();
             list.Record([
                 Plain("Test[0]😀"),
                 new TestCaseDescriptor
