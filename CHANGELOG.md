@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Skip unrelated data providers when a single CLI `--filter-uid` uniquely identifies an eligible
+  plain test or inline keyed row. Discovery and other requests still see the full set of tests.
 - Split large static test registries into smaller initialization methods and reuse identical
   factory delegates. Test and class instance lifetimes stay the same.
 - Reduce generator work after an edit by resolving each test method's inheritance chain once
@@ -42,8 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery and normal
-  MTP filters retain their existing expansion order.
+- Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery, request-only
+  MTP filters and other CLI selections retain their existing provider order.
 
 ## [4.2.0] - 2026-12-26
 

@@ -91,6 +91,11 @@ internal sealed class SessionLifecycleRunner
 
     public Exception? SetupFailure => Volatile.Read(ref _setupFailure);
 
+    // A failed rollback also closes the retry path, even when the opening request was canceled.
+    public bool HasFinalSetupOutcome => _setupGate.HasCompleted || HasRollbackFailure;
+
+    public bool HasRollbackFailure => Volatile.Read(ref _rollbackFailure) is not null;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionLifecycleRunner"/> class.
     /// </summary>
