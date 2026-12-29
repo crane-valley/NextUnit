@@ -88,6 +88,39 @@ intact and creates no local `global.json`. Review the repository's runner settin
 changing them. Use `dotnet run -- --minimum-expected-tests 1` without changing the SDK
 configuration.
 
+#### A test passes in the project but fails from its parent
+
+The .NET CLI selects the SDK and test runner from your **working directory**. Passing a
+project path does not switch to the project's `global.json`. Compare `dotnet --version`
+in both directories, then check the nearest `global.json` in each directory or its ancestors.
+The SDK versions can match while the runners differ. With SDK 11 or later, check
+`DOTNET_TEST_RUNNER` too. It can override the runner in `global.json`.
+
+If the parent uses VSTest, run the standalone example from that directory without
+changing either configuration. Expect one passing test.
+
+```sh
+dotnet run --project "Checkout.Tests/Checkout.Tests.csproj" -- --minimum-expected-tests 1
+```
+
+If you added multiple target frameworks, choose one by adding `--framework net10.0`
+to the `dotnet run` command before the `--` separator. If the parent SDK cannot build
+the project, change to `Checkout.Tests` and use the
+[standalone commands](#standalone-project-with-dotnet-test).
+
+With development packages after 4.2.0, running `dotnet test Checkout.Tests/Checkout.Tests.csproj`
+from an ancestor directory can print `NEXTUNIT-RUNNER` before the VSTest error for a
+single-target project with the template's `--use-mtp` configuration. MSBuild can show
+the hint as an error when warnings are treated as errors. If the CLI rejects `--project`
+before NextUnit loads, use the same `dotnet run` command above.
+
+To use `dotnet test` from the parent, first check that all affected projects support
+Microsoft.Testing.Platform. Merge the [runner setting](#using-dotnet-test) into the active
+`global.json`, preserving the SDK settings. If none applies, create one in the parent. Then run
+`dotnet test --project Checkout.Tests/Checkout.Tests.csproj --minimum-expected-tests 1`.
+For migrations, the template enables [NU0025](#collection-assertions) to catch reference
+comparisons on arrays and lists. Review these warnings before trusting a passing suite.
+
 ### Manual project setup
 
 To create a test project without the template, start with a class library.
