@@ -333,9 +333,15 @@ public void Add_TypedRows(int a, int b, int expected)
 ```
 
 `TestDataRow<T>` works with both `[TestData]` members and `[ClassDataSource<T>]` enumerables.
-Method- and class-level categories or tags are combined with row metadata. A row display name and
-skip reason apply only to that generated test case. Tuples and values assignable to `object[]`
-expand across parameters. Other values, including `null`, remain a single argument.
+A row display name and skip reason apply only to that generated test case. Tuples and values
+assignable to `object[]` expand across parameters. Other values, including `null`, remain a single
+argument.
+
+When a row supplies categories, NextUnit combines method, class and row categories in that order.
+It keeps the first occurrence of each value. Matching is ordinal and case-sensitive, so
+`Fast` and `fast` remain distinct. A row without categories leaves the test's categories intact,
+including duplicates. Tags follow the same rule independently. This also applies to
+[`TestDataReference<T>`](#load-only-selected-values).
 
 Eager data sources are enumerated before filters are evaluated against row metadata, so a provider
 can run even when none of its rows are selected. For `[TestData]`, use `DeferredEnumeration = true`
