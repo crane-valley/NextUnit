@@ -7,18 +7,8 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Helpers;
 
-/// <summary>
-/// Converts Roslyn <see cref="TypedConstant"/> values into <see cref="ConstantValue"/> models.
-/// </summary>
-/// <remarks>
-/// The conversion happens while the semantic model is still at hand, which is what keeps the
-/// pipeline models free of symbols.
-/// </remarks>
 internal static class ConstantValueFactory
 {
-    /// <summary>
-    /// Identifies a <c>typeof()</c> constant, whose boxed value is a symbol rather than a primitive.
-    /// </summary>
     private const string SymbolTypeMarker = "Microsoft.CodeAnalysis.ISymbol";
 
     public static EquatableArray<ConstantValue> CreateRange(ImmutableArray<TypedConstant> constants)
@@ -52,14 +42,7 @@ internal static class ConstantValueFactory
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Appends a self-delimiting encoding of one constant.
-    /// </summary>
-    /// <remarks>
-    /// Every part is length-prefixed and the three kinds start with distinct markers, so the encoding
-    /// is injective: no value can produce the key of a different value, which a separator-joined
-    /// encoding would allow for text containing the separator.
-    /// </remarks>
+    // Every part is length-prefixed, so text that contains a separator cannot collide with another value.
     private static void AppendEqualityKey(StringBuilder builder, TypedConstant constant)
     {
         if (constant.IsNull)
@@ -87,8 +70,7 @@ internal static class ConstantValueFactory
             return;
         }
 
-        // The runtime type is part of the key because the previous matcher compared boxed values with
-        // object.Equals, where an int and a long holding the same number are not equal.
+        // An exclusion matches like object.Equals on boxed values, where an int never equals a long.
         var typeName = value is ISymbol ? SymbolTypeMarker : value.GetType().FullName ?? string.Empty;
         var text = value is ISymbol symbol ? FormatSymbol(symbol) : FormatScalar(value);
 
@@ -114,14 +96,7 @@ internal static class ConstantValueFactory
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Appends a self-delimiting encoding of a type symbol.
-    /// </summary>
-    /// <remarks>
-    /// Two types can carry the same fully qualified name in different assemblies (extern alias), and
-    /// the symbol comparison this key replaces told them apart - including when they only appear as a
-    /// type argument, so every part of a constructed type is encoded with its own assembly identity.
-    /// </remarks>
+    // Types in two assemblies can share a qualified name through extern aliases.
     private static void AppendTypeKey(StringBuilder builder, ITypeSymbol type)
     {
         switch (type)
@@ -139,9 +114,7 @@ internal static class ConstantValueFactory
             case INamedTypeSymbol named:
                 builder.Append("nt");
 
-                // A nested type is encoded through its containing type: the constructed outer type
-                // carries type arguments that neither the nested type's own name nor its own type
-                // arguments mention, so Outer<int>.Inner and Outer<string>.Inner must not collapse.
+                // The outer type carries type arguments that the nested type does not mention.
                 if (named.ContainingType is { } containingType)
                 {
                     builder.Append("n;");
@@ -172,13 +145,6 @@ internal static class ConstantValueFactory
         }
     }
 
-    /// <summary>
-    /// Returns the part of a named type's identity that its containing type does not already carry.
-    /// </summary>
-    /// <remarks>
-    /// The metadata name is used because it encodes generic arity, so <c>Handler</c> and
-    /// <c>Handler{T}</c> stay distinct.
-    /// </remarks>
     private static string GetTypeKeyName(INamedTypeSymbol type)
     {
         if (type.ContainingType is not null)
@@ -211,10 +177,8 @@ internal static class ConstantValueFactory
         };
     }
 
-    // "G9"/"G17" instead of the default format: this generator can run in-proc under .NET Framework
-    // (VBCSCompiler inside Visual Studio), where the default rounds to 7/15 significant digits and
-    // two distinct values would then share a key. NaN and signed zero are normalized because the
-    // Equals comparison this key replaces treats all NaNs, and +0 and -0, as equal.
+    // The default format on .NET Framework would give close values one key. NaN and signed zero are
+    // normalized, because Equals treats them as equal.
     private static string FormatFloat(float value)
     {
         if (float.IsNaN(value))

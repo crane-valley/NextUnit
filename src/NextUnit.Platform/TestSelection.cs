@@ -76,7 +76,7 @@ internal static class TestSelection
                 return false;
             }
 
-            // JSON replaces unpaired surrogates. That must never produce a different selector.
+            // JSON replaces unpaired surrogates, which could produce a different selector.
             if (char.IsSurrogate(uid[i]))
             {
                 if (!char.IsSurrogatePair(uid, i))
@@ -91,8 +91,7 @@ internal static class TestSelection
         return true;
     }
 
-    // Every runtime source appends a colon to the declaration ID. This is a necessary
-    // condition only: final selection still checks filters, ambiguity and row stability.
+    // A necessary condition only: final selection still checks filters, ambiguity and row stability.
     public static bool CanProvide(string? replayUid, string baseId) =>
         replayUid is null || (replayUid.Length > baseId.Length && replayUid[baseId.Length] == ':'
             && replayUid.StartsWith(baseId, StringComparison.Ordinal));
@@ -126,8 +125,7 @@ internal static class TestSelection
 
     public static TestCaseDescriptor? FindStaticTarget(IGeneratedTestRegistry registry, string uid)
     {
-        // Runtime rows and deferred groups always include a colon. A static hit alone cannot
-        // rule out a collision in that namespace until the providers have been expanded.
+        // A static hit alone cannot rule out a collision with rows that the providers have not produced yet.
         if (uid.Contains(':') || (registry.TestDataDescriptors.Count == 0
             && registry.ClassDataSourceDescriptors.Count == 0 && registry.CombinedDataSourceDescriptors.Count == 0))
         {

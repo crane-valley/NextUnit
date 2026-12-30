@@ -6,15 +6,11 @@ using NextUnit.AspNetCore;
 
 namespace WebApi.Sample.Tests;
 
-/// <summary>
-/// Integration tests demonstrating service mocking with NextUnit.AspNetCore.
-/// </summary>
 [NotInParallel("WebApplicationFactory")]
 public class WeatherApiWithMockTests : WebApiTestBase
 {
     protected override void ConfigureTestServices(IServiceCollection services)
     {
-        // Replace IWeatherService with a mock implementation
         services.Replace<IWeatherService>(new MockWeatherService());
     }
 
@@ -47,9 +43,6 @@ public class WeatherApiWithMockTests : WebApiTestBase
     }
 }
 
-/// <summary>
-/// A mock implementation of IWeatherService for testing.
-/// </summary>
 public class MockWeatherService : IWeatherService
 {
     private static readonly DateOnly _fixedDate = new(2026, 1, 25);

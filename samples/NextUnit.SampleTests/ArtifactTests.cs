@@ -2,21 +2,16 @@ using NextUnit.Core;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Sample tests demonstrating test artifact functionality.
-/// </summary>
 public class ArtifactTests
 {
     [Test]
     public void TestWithTextArtifact()
     {
-        // Create a temporary text file as an artifact
         var tempDir = Path.GetTempPath();
         var fileName = $"nextunit_test_{Guid.NewGuid()}.txt";
         var path = Path.Join(tempDir, fileName);
         File.WriteAllText(path, "This is a test log file.\nLine 2\nLine 3");
 
-        // Attach the artifact
         TestContext.Current?.AttachArtifact(path, "Test Log File");
 
         Assert.True(File.Exists(path));
@@ -29,11 +24,9 @@ public class ArtifactTests
         var logPath = Path.Join(tempDir, $"nextunit_log_{Guid.NewGuid()}.log");
         var jsonPath = Path.Join(tempDir, $"nextunit_data_{Guid.NewGuid()}.json");
 
-        // Create test files
         File.WriteAllText(logPath, "Log output content");
         File.WriteAllText(jsonPath, """{"result": "success", "count": 42}""");
 
-        // Attach multiple artifacts
         TestContext.Current?.AttachArtifact(logPath, "Execution Log");
         TestContext.Current?.AttachArtifact(new Artifact
         {
@@ -54,7 +47,6 @@ public class ArtifactTests
         var path = Path.Join(tempDir, fileName);
         File.WriteAllText(path, "<html><body><h1>Test Report</h1></body></html>");
 
-        // Use the full Artifact object
         TestContext.Current?.AttachArtifact(new Artifact
         {
             FilePath = path,
@@ -62,7 +54,6 @@ public class ArtifactTests
             MimeType = "text/html"
         });
 
-        // Verify artifact was added
         var artifacts = TestContext.Current?.Artifacts;
         Assert.NotNull(artifacts);
         Assert.Equal(1, artifacts!.Count);
@@ -80,7 +71,7 @@ public class ArtifactTests
 
         File.WriteAllText(txtPath, "text");
         File.WriteAllText(jsonPath, "{}");
-        File.WriteAllBytes(pngPath, [0x89, 0x50, 0x4E, 0x47]); // PNG magic bytes
+        File.WriteAllBytes(pngPath, [0x89, 0x50, 0x4E, 0x47]);
 
         TestContext.Current?.AttachArtifact(txtPath);
         TestContext.Current?.AttachArtifact(jsonPath);

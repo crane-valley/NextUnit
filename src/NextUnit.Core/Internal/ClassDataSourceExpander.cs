@@ -2,37 +2,11 @@ using System.Collections;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Expands <see cref="ClassDataSourceDescriptor"/> instances into concrete <see cref="TestCaseDescriptor"/> instances
-/// by instantiating data source classes and enumerating their data at runtime.
-/// </summary>
-/// <remarks>
-/// <c>[Repeat]</c> multiplies the rows here rather than in the generator. The two compile-time
-/// buckets expand it by emitting one test case per iteration, but this descriptor is emitted once
-/// per attribute and its rows appear only once the source types are instantiated, so the count rides
-/// on the descriptor and is applied per row.
-/// <para>
-/// Shared instances come from <see cref="SharedInstanceStore"/>, which <c>[ValuesFrom]</c> shares
-/// through <see cref="CombinedDataSourceExpander"/>: one data source type used through both
-/// attributes under the same sharing scope is one instance, and the store disposes it at the end of
-/// the session.
-/// </para>
-/// </remarks>
 internal static class ClassDataSourceExpander
 {
     internal static string BuildRowIdPrefix(ClassDataSourceDescriptor descriptor) =>
         $"{descriptor.BaseId}:ClassData:{string.Join("+", descriptor.DataSourceTypes.Select(type => type.Name))}";
 
-    /// <summary>
-    /// Expands a collection of class data source descriptors into test case descriptors.
-    /// </summary>
-    /// <param name="descriptors">The class data source descriptors to expand.</param>
-    /// <param name="registryMaxTestCasesPerMethod">
-    /// The cap carried by the registry these descriptors came from, or <see langword="null"/> when
-    /// the caller has no registry to read it from.
-    /// </param>
-    /// <param name="store">The store owned by this discovery or run.</param>
-    /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<ClassDataSourceDescriptor> descriptors,
         int? registryMaxTestCasesPerMethod,
@@ -55,16 +29,6 @@ internal static class ClassDataSourceExpander
         }
     }
 
-    /// <summary>
-    /// Expands a single class data source descriptor into test case descriptors.
-    /// </summary>
-    /// <param name="descriptor">The class data source descriptor to expand.</param>
-    /// <param name="registryMaxTestCasesPerMethod">
-    /// The cap carried by the registry this descriptor came from, or <see langword="null"/> when the
-    /// caller has no registry to read it from, in which case the built-in default applies.
-    /// </param>
-    /// <param name="store">The store owned by this discovery or run.</param>
-    /// <returns>A collection of expanded test case descriptors.</returns>
     public static IEnumerable<TestCaseDescriptor> ExpandSingle(
         ClassDataSourceDescriptor descriptor,
         int? registryMaxTestCasesPerMethod = null,
@@ -76,14 +40,12 @@ internal static class ClassDataSourceExpander
         SharedInstanceStore store, SourceCaseBudget.Settings? settings, ReplayRowSelection? replay = null)
     {
         store.CancellationToken.ThrowIfCancellationRequested();
-        // Checked before the source types are instantiated: a refused expansion must not first run
-        // the user's data source classes and dispose of nothing.
+        // A refused expansion must not run the user's data source classes first.
         TestCaseExpansionLimits.EnsureRepeatWithinLimit(
             descriptor.MethodName,
             descriptor.RepeatCount,
             registryMaxTestCasesPerMethod);
 
-        // Combine data from all source types
         var budget = (settings ?? new SourceCaseBudget.Settings()).For(descriptor.BaseId, descriptor.RepeatCount);
         var allData = new List<ResolvedTestDataRow>();
 
@@ -106,11 +68,7 @@ internal static class ClassDataSourceExpander
 
             try
             {
-                // The reader is a read, not a handover: the store created this instance and disposes
-                // it at the end of the session either way. What it buys is the arm -- a source
-                // implementing IEnumerable<T> more than once dispatches the non-generic read below
-                // to whichever arm its type mapped that interface to, which is not the arm NU0009
-                // validated, and no cast here can change that because the instance arrives as object.
+                // The store owns the instance. The reader only selects the IEnumerable<T> that NU0009 validated.
                 store.CancellationToken.ThrowIfCancellationRequested();
                 var rows = reader is not null ? reader(instance) : instance as IEnumerable;
 
@@ -124,7 +82,7 @@ internal static class ClassDataSourceExpander
             }
             catch (OperationCanceledException)
             {
-                throw; // Let cancellation propagate
+                throw;
             }
             catch (Exception ex)
             {

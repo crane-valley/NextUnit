@@ -4,9 +4,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects [Arguments] attribute with mismatched parameter count.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
 {
@@ -31,14 +28,12 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            // Get the constructor arguments (the params object?[] args)
             var constructorArgs = attribute.ConstructorArguments;
             if (constructorArgs.Length == 0)
             {
                 continue;
             }
 
-            // The first constructor argument is the params array
             var argsValue = constructorArgs[0];
             var argumentCount = argsValue.Kind == TypedConstantKind.Array
                 ? argsValue.IsNull ? 0 : argsValue.Values.Length
@@ -53,7 +48,6 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
 
             if (argumentCount != parameterCount)
             {
-                // Report on the attribute location
                 var location = attribute.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
                     ?? method.Locations[0];
 

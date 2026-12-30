@@ -3,16 +3,8 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the runtime half of a synchronous <c>[TestData]</c> source that offers more than one row
-/// type: the descriptors here are built by hand exactly as the generator emits them, so the adapter
-/// and the expander are exercised without going through a full generator run.
-/// </summary>
 public sealed class SyncTestDataAdapterTests
 {
-    /// <summary>
-    /// The arm named at the call site is the arm the run reads, which is the point of the adapter.
-    /// </summary>
     [Fact]
     public void Expand_SourceWithTwoArms_ReadsTheNamedArm()
     {
@@ -27,12 +19,6 @@ public sealed class SyncTestDataAdapterTests
         Assert.Equal(new object?[] { TypedArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The same source read the way the provider used to hand it over, pinning what the adapter
-    /// changes: the runtime holds the value as <c>object</c> and reads it back as a non-generic
-    /// <c>IEnumerable</c>, which dispatches to whatever the source type mapped that interface to --
-    /// here the arm nothing validated.
-    /// </summary>
     [Fact]
     public void Expand_SourceWithTwoArms_ReadUntyped_ReadsTheNonGenericArm()
     {
@@ -62,10 +48,6 @@ public sealed class SyncTestDataAdapterTests
         Xunit.Assert.Contains(nameof(Rows), exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The wrapper stays lazy. Deferred enumeration and the per-row cancellation checks both depend
-    /// on the source being read one row at a time, after the provider has already returned.
-    /// </summary>
     [Fact]
     public void FromEnumerable_DoesNotReadTheSourceUntilItIsEnumerated()
     {
@@ -197,10 +179,6 @@ public sealed class SyncTestDataAdapterTests
         }
     }
 
-    /// <summary>
-    /// Implements the element interface twice, with a third, non-generic implementation that agrees
-    /// with the untyped arm -- the arm a runtime that reads through <c>IEnumerable</c> gets.
-    /// </summary>
     private sealed class DualRows : IEnumerable<object[]>, IEnumerable<TestDataRow<int>>
     {
         IEnumerator<object[]> IEnumerable<object[]>.GetEnumerator() => Untyped().GetEnumerator();
@@ -220,9 +198,6 @@ public sealed class SyncTestDataAdapterTests
         }
     }
 
-    /// <summary>
-    /// Counts the enumerators handed out, so a wrapper that read the source eagerly would show up.
-    /// </summary>
     private sealed class CountingRows : IEnumerable<object[]>
     {
         public int EnumeratorRequests { get; private set; }

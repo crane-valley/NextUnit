@@ -3,7 +3,6 @@ namespace UnifiedTests;
 [TestClass]
 public class MatrixTests
 {
-    // Matrix tests - multi-dimensional parameterized tests
     [DataDrivenTest]
     [TestData(1, "A", true)]
     [TestData(1, "A", false)]
@@ -20,7 +19,6 @@ public class MatrixTests
     public void MatrixTest_3x2x2(int number, string letter, bool flag)
     {
         var result = ProcessMatrix(number, letter, flag);
-        // Simulate validation - benchmark measures matrix parameterization overhead
         if (!result.EndsWith(flag.ToString(), StringComparison.Ordinal))
         {
             throw new InvalidOperationException("Incorrect matrix flag.");
@@ -40,7 +38,6 @@ public class MatrixTests
     {
         var result = x * y * z;
         var sum = x + y + z;
-        // Simulate validation - benchmark measures numeric matrix overhead
         if (result != 1 << (sum - 3))
         {
             throw new InvalidOperationException("Incorrect product for factors of one or two.");

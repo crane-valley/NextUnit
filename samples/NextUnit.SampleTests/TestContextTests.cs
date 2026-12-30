@@ -2,9 +2,6 @@ using NextUnit.Core;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating test context functionality.
-/// </summary>
 public class TestContextTests
 {
     private readonly ITestContext _context;
@@ -91,17 +88,14 @@ public class TestContextTests
     [Test]
     public async Task TestContextAsyncLocalAccessAsync()
     {
-        // Access via static TestContext.Current
         var currentContext = TestContext.Current;
         Assert.NotNull(currentContext);
 
         _context.Output.WriteLine("TestContext.Current accessible: {0}", currentContext != null);
         _context.Output.WriteLine("TestContext.Current.TestName: {0}", currentContext?.TestName);
 
-        // Verify it's the same context (reference equality)
         Assert.True(ReferenceEquals(_context, currentContext), "TestContext.Current should be the same instance as injected context");
 
-        // Verify it works across await boundaries
         await Task.Delay(10);
 
         var afterAwait = TestContext.Current;
@@ -114,16 +108,12 @@ public class TestContextTests
     [Test]
     public void TestContextOutputReference()
     {
-        // The context's Output property should be functional
         _context.Output.WriteLine("Writing via context.Output");
 
         Assert.NotNull(_context.Output);
     }
 }
 
-/// <summary>
-/// Tests demonstrating test context with both ITestContext and ITestOutput constructor injection.
-/// </summary>
 public class TestContextAndOutputTests
 {
     private readonly ITestContext _context;
@@ -159,9 +149,6 @@ public class TestContextAndOutputTests
     }
 }
 
-/// <summary>
-/// Tests demonstrating static TestContext.Current access without constructor injection.
-/// </summary>
 public class StaticTestContextTests
 {
     [Test]

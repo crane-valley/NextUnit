@@ -469,7 +469,6 @@ public sealed class DynamicDataFilteringIntegrationTests
             TestMethodWithArguments = (_, arguments, _) =>
             {
                 observed = ((ObservedArgument)arguments[0]!).Value;
-                // Pruning either the first provider or the first row's display formatting hides this failure.
                 Assert.Equal(2, observed);
                 return Task.CompletedTask;
             },

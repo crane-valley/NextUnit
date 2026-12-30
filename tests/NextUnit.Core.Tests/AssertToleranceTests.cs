@@ -1,10 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for the tolerance-based Assert.Equal and Assert.NotEqual double
-/// overloads, including the overload-resolution boundary against the existing
-/// precision-based (int third argument) overload, and NaN/Infinity handling.
-/// </summary>
 public class AssertToleranceTests
 {
     [Test]
@@ -49,7 +44,6 @@ public class AssertToleranceTests
     [Test]
     public void Equal_NaNEqualsNaN_DoesNotThrow()
     {
-        // xUnit semantics: NaN is considered equal to NaN for tolerance comparison.
         Assert.Equal(double.NaN, double.NaN, 0.5);
     }
 
@@ -72,10 +66,7 @@ public class AssertToleranceTests
             () => Assert.Equal(double.PositiveInfinity, double.NegativeInfinity, 0.5));
     }
 
-    // Overload-resolution proof: an int literal as the third argument must keep binding
-    // to the precision overload (tolerance 10^-precision), not the double tolerance
-    // overload. With precision 1 the tolerance is 0.1, so a 0.4 gap fails; had it bound
-    // to the double overload (tolerance 1.0) the same call would pass.
+    // An int literal must keep binding to the precision overload, not to the double tolerance.
     [Test]
     public void Equal_IntThirdArgument_ResolvesToPrecisionOverload()
     {
@@ -85,7 +76,6 @@ public class AssertToleranceTests
     [Test]
     public void Equal_IntThirdArgument_PrecisionSemanticsPass()
     {
-        // Precision 1 => tolerance 0.1; a 0.05 gap is within it.
         Assert.Equal(1.0, 1.05, 1);
     }
 
@@ -123,15 +113,12 @@ public class AssertToleranceTests
     [Test]
     public void NotEqual_NaNEqualsNaN_Throws()
     {
-        // NaN equals NaN under tolerance semantics, so NotEqual must fail.
         Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(double.NaN, double.NaN, 0.5));
     }
 
     [Test]
     public void NotEqual_IntThirdArgument_ResolvesToPrecisionOverload()
     {
-        // Precision 1 => tolerance 0.1; a 0.4 gap is outside it, so NotEqual passes.
-        // Had this bound to the double overload (tolerance 1.0), it would have thrown.
         Assert.NotEqual(1.0, 1.4, 1);
     }
 }

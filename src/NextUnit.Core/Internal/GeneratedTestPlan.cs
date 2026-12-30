@@ -5,17 +5,11 @@ using NextUnit.Shared;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Reads the test plan that the source generator embeds in a test assembly.
-/// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedTestPlan
 {
     private static readonly TestClassFactoryDelegate _noInstance = static (_, _) => null!;
 
-    /// <summary>
-    /// Creates an array of <paramref name="count"/> elements and fills it from the start with the planned cases.
-    /// </summary>
     public static TestCaseDescriptor[] ReadCases(
         ReadOnlySpan<byte> plan,
         int count,
@@ -127,9 +121,6 @@ public static class GeneratedTestPlan
         }
     }
 
-    /// <summary>
-    /// Reads the signature and source location of <paramref name="count"/> test methods.
-    /// </summary>
     public static TestMethodMetadata[] ReadMethods(ReadOnlySpan<byte> plan, int count)
     {
         ReadVersion(ref plan);

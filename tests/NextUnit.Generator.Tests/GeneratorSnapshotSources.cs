@@ -1,12 +1,5 @@
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Input sources for the generated-code snapshot tests.
-/// </summary>
-/// <remarks>
-/// Each constant is paired with a baseline file under <c>Snapshots/</c> named after the
-/// constant. Keep the sources minimal: they exist to pin one emission path each.
-/// </remarks>
 internal static class GeneratorSnapshotSources
 {
     public const string PlainTest = """
@@ -77,10 +70,6 @@ internal static class GeneratorSnapshotSources
         }
         """;
 
-    /// <summary>
-    /// Pins the deferred form of <c>[TestData]</c> against both a synchronous and an asynchronous
-    /// member, since deferral and row shape are independent.
-    /// </summary>
     public const string DeferredTestDataTest = """
         using System.Collections.Generic;
         using System.Runtime.CompilerServices;
@@ -119,10 +108,6 @@ internal static class GeneratorSnapshotSources
         }
         """;
 
-    /// <summary>
-    /// Pins every asynchronous <c>[TestData]</c> shape the generator binds, including the
-    /// cancellation-aware method form.
-    /// </summary>
     public const string AsyncTestDataTest = """
         using System.Collections.Generic;
         using System.Runtime.CompilerServices;
@@ -207,16 +192,6 @@ internal static class GeneratorSnapshotSources
         }
         """;
 
-    /// <summary>
-    /// The <c>[TestData]</c> and <c>[ClassDataSource]</c> tests above carrying <c>[Repeat]</c>, whose
-    /// baseline differs from theirs by exactly the emitted repeat count.
-    /// </summary>
-    /// <remarks>
-    /// Both kinds are in one fixture because the emitted difference is the same property in the same
-    /// place; a diff against <see cref="TestDataTest"/> and <see cref="ClassDataSourceTest"/> is the
-    /// whole of what <c>[Repeat]</c> adds. The repeat itself is applied at discovery, so no test case
-    /// multiplies in the generated file.
-    /// </remarks>
     public const string MemberSourceRepeatTest = """
         using System.Collections;
         using System.Collections.Generic;
@@ -280,15 +255,6 @@ internal static class GeneratorSnapshotSources
         }
         """;
 
-    /// <summary>
-    /// The same combined test carrying <c>[Repeat]</c>, whose baseline differs from
-    /// <see cref="CombinedDataSourceTest"/> by exactly the emitted repeat count.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately identical apart from the attribute, so a diff between the two baselines is the
-    /// whole of what <c>[Repeat]</c> adds to a combined descriptor. The repeat itself is expanded at
-    /// discovery, not here, so no test case multiplies in the generated file.
-    /// </remarks>
     public const string CombinedRepeatDataSourceTest = """
         using System.Collections.Generic;
         using NextUnit;

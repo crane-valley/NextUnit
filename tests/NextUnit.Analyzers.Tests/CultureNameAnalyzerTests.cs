@@ -98,9 +98,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// An assembly-level attribute is why the rule runs on syntax: no symbol action ever visits one.
-    /// </summary>
     [Fact]
     public async Task AssemblyLevelCulture_ReportsDiagnosticAsync()
     {
@@ -156,9 +153,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// The empty name is the invariant culture, which is exactly what the shorthand expands to.
-    /// </summary>
     [Fact]
     public async Task EmptyName_ReportsNoDiagnosticAsync()
     {
@@ -178,10 +172,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// Whether a well-formed name matches an installed culture depends on the machine running the
-    /// test, so the build must not reject one the build machine happens not to have.
-    /// </summary>
     [Fact]
     public async Task UnknownButWellFormedName_ReportsNoDiagnosticAsync()
     {
@@ -200,11 +190,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// The generated path never constructs the attribute, so the constructor's
-    /// <c>ArgumentNullException</c> never runs. Left unreported, a null name would silently fall
-    /// through to the class or assembly culture instead of overriding it.
-    /// </summary>
     [Fact]
     public async Task NullName_ReportsDiagnosticAsync()
     {
@@ -229,9 +214,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// The attribute is matched by symbol, not by how it is spelled, so an alias is still checked.
-    /// </summary>
     [Fact]
     public async Task AliasedCultureAttribute_ReportsDiagnosticAsync()
     {
@@ -256,9 +238,6 @@ public class Tests
         await CSharpAnalyzerVerifier<CultureNameAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// A same-named attribute from another namespace is not this rule's business.
-    /// </summary>
     [Fact]
     public async Task ForeignCultureAttribute_ReportsNoDiagnosticAsync()
     {

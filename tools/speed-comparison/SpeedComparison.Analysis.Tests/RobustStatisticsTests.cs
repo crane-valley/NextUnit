@@ -2,7 +2,6 @@ using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>Covers the statistics the regression gate bases every decision on.</summary>
 public class RobustStatisticsTests
 {
     [Test]
@@ -34,7 +33,6 @@ public class RobustStatisticsTests
     [Test]
     public void MedianAbsoluteDeviation_IgnoresASingleExtremeValue()
     {
-        // The point of the estimator: replacing the largest sample with an absurd one must not move it.
         var calm = RobustStatistics.MedianAbsoluteDeviation([1.0, 2.0, 3.0, 4.0, 5.0]);
         var spiked = RobustStatistics.MedianAbsoluteDeviation([1.0, 2.0, 3.0, 4.0, 5000.0]);
         Assert.Equal(calm, spiked, 1e-12);

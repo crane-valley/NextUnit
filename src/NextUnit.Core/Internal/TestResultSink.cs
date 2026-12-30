@@ -1,8 +1,5 @@
 namespace NextUnit.Internal;
 
-/// <summary>
-/// The complete set of result data that may cross the shared diagnostics boundary.
-/// </summary>
 internal readonly struct SharedTestResult(
     TestCaseDescriptor test, TestOutcome outcome, TestResultDetails details, bool includeClassName = false)
 {
@@ -16,9 +13,6 @@ internal readonly struct SharedTestResult(
     public string? Reason => Outcome == TestOutcome.Passed ? null : DiagnosticPolicy.Omitted;
 }
 
-/// <summary>
-/// Separates execution data from what a result publisher can observe in shared mode.
-/// </summary>
 internal abstract class TestResultSink(bool includeClassName = false) : ITestExecutionSink
 {
     public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
@@ -33,7 +27,7 @@ internal abstract class TestResultSink(bool includeClassName = false) : ITestExe
     public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
         Report(test, TestOutcome.Skipped, details);
 
-    // Project synchronously so an asynchronous publisher cannot retain the input via its state machine.
+    // Projected here, so an asynchronous publisher cannot retain the input via its state machine.
     private Task Report(TestCaseDescriptor test, TestOutcome outcome, TestResultDetails details, Exception? error = null)
     {
         var result = new SharedTestResult(test, outcome, details, includeClassName);

@@ -2,9 +2,6 @@ using NextUnit;
 
 namespace Console.Sample.Tests;
 
-/// <summary>
-/// Tests for the FileProcessor class.
-/// </summary>
 public class FileProcessorTests
 {
     private readonly FileProcessor _processor = new();

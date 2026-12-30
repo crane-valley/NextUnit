@@ -4,15 +4,11 @@ using NextUnit.Core;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Captures one attempt. The lazily created buffer also synchronizes writers and snapshots.
-/// </summary>
 internal class TestOutputCapture : ITestOutput
 {
     private const string LimitVariable = "NEXTUNIT_MAX_OUTPUT_CHARS";
     private StringBuilder? _buffer;
 
-    // Leave the quota fields off the default path, including attempts with no output.
     public static TestOutputCapture Create(int limit) => Create(limit, DiagnosticPolicy.Shared);
 
     internal static TestOutputCapture Create(int limit, bool shared)
@@ -101,8 +97,7 @@ internal class TestOutputCapture : ITestOutput
         }
     }
 
-    // Ordinary writes and retry summaries both reach this method. A zero quota alone
-    // would still keep the retry summary and allocate a buffer.
+    // A zero quota alone would still keep the retry summary and allocate a buffer.
     private sealed class DiscardedOutput : TestOutputCapture
     {
         internal override void WriteFrameworkLine(string message) { }
@@ -117,12 +112,8 @@ internal class TestOutputCapture : ITestOutput
         }
     }
 
-    /// <summary>
-    /// Writes formatted text to the test output.
-    /// </summary>
     public void WriteLine(string format, params object?[] args)
     {
-        // Formatting can call user code that writes to this output from another thread.
         WriteLine(string.Format(format, args));
     }
 
@@ -139,32 +130,17 @@ internal class TestOutputCapture : ITestOutput
     }
 }
 
-/// <summary>
-/// No-op implementation of ITestOutput used for class-level and assembly-level lifecycle instances.
-/// Discards all output written to it.
-/// </summary>
 internal sealed class NullTestOutput : ITestOutput
 {
-    /// <summary>
-    /// Singleton instance of the null test output.
-    /// </summary>
     public static readonly NullTestOutput Instance = new();
 
     private NullTestOutput() { }
 
-    /// <summary>
-    /// Discards the message.
-    /// </summary>
     public void WriteLine(string message)
     {
-        // No-op
     }
 
-    /// <summary>
-    /// Discards the formatted message.
-    /// </summary>
     public void WriteLine(string format, params object?[] args)
     {
-        // No-op
     }
 }

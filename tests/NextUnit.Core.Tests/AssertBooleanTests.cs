@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.True and Assert.False.
-/// </summary>
 public class AssertBooleanTests
 {
     [Test]

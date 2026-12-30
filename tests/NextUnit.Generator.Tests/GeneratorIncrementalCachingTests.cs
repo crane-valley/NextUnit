@@ -4,9 +4,6 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Regression test for incremental caching of the generator pipeline.
-/// </summary>
 public class GeneratorIncrementalCachingTests
 {
     private const string OriginalSource = """
@@ -23,10 +20,6 @@ public class GeneratorIncrementalCachingTests
         }
         """;
 
-    /// <summary>
-    /// The same source plus a member that contributes nothing to the generated registry.
-    /// Editing the file must not force the source output to be recomputed.
-    /// </summary>
     private const string EditedSource = """
         using NextUnit;
 

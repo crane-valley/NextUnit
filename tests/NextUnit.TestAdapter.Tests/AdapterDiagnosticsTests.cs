@@ -8,7 +8,6 @@ using VsOutcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome;
 
 namespace NextUnit.TestAdapter.Tests;
 
-// CI also runs this class in its own process with shared diagnostics enabled.
 [Collection("ExecutorFiltering")]
 public sealed class AdapterDiagnosticsTests : IDisposable
 {
@@ -43,7 +42,6 @@ public sealed class AdapterDiagnosticsTests : IDisposable
                 values("Tag") is string[] tags && tags.Contains("RowTag"))
             {
                 CheckRow(test);
-                // Structural diagnostics never evaluate the typed row's private display name.
                 Assert.Equal(test.DisplayName, values("DisplayName") as string);
                 matched = true;
                 return true;

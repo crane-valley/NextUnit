@@ -4,7 +4,6 @@ using SpeedComparison.Analysis;
 
 namespace Tests.Benchmark;
 
-/// <summary>The command-line surface of the performance regression gate.</summary>
 internal static class RegressionCommand
 {
     private const string HistoryOption = "--history";
@@ -14,10 +13,6 @@ internal static class RegressionCommand
     private const string AssessmentOption = "--assessment";
     private const string SeriesOption = "--series";
 
-    /// <summary>
-    /// Compares the run in the result file against the rolling history and writes the report, the verdict,
-    /// and the record the history would receive. Invalid input and confirmed regressions fail the command.
-    /// </summary>
     public static async Task<int> AnalyzeAsync(string[] args)
     {
         var options = ParseOptions(args, HistoryOption, RecordOption, ResultOption, ReportOption, AssessmentOption, SeriesOption);
@@ -55,7 +50,6 @@ internal static class RegressionCommand
         }
         catch (JsonException exception)
         {
-            // Older snapshots can predate the environment metadata required by the gate.
             Console.Error.WriteLine(
                 $"{resultPath} is missing fields the regression gate requires. "
                 + $"Re-run --round-robin to produce a current result. ({exception.Message})");
@@ -89,7 +83,6 @@ internal static class RegressionCommand
 
         if (assessmentPath is not null)
         {
-            // Keep the presentation data separate from the history schema and the human-readable report.
             var assessment = new
             {
                 result.RunId,
@@ -131,7 +124,6 @@ internal static class RegressionCommand
         return 1;
     }
 
-    /// <summary>Appends a record produced by <see cref="AnalyzeAsync"/> to the rolling history file.</summary>
     public static async Task<int> AppendAsync(string[] args)
     {
         var options = ParseOptions(args, HistoryOption, RecordOption);

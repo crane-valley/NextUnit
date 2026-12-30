@@ -3,9 +3,6 @@ using NextUnit;
 
 namespace WebApi.Sample.Tests;
 
-/// <summary>
-/// Tests demonstrating service resolution from the test fixture.
-/// </summary>
 [NotInParallel("WebApplicationFactory")]
 public class ServiceResolutionTests : WebApiTestBase
 {
@@ -62,5 +59,4 @@ public class ServiceResolutionTests : WebApiTestBase
     }
 }
 
-// Dummy interface for testing unregistered service
 public interface IUnregisteredService { }

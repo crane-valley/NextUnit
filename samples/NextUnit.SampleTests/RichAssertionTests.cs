@@ -1,12 +1,7 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating rich assertion functionality (M4 - v1.0 features).
-/// </summary>
 public class RichAssertionTests
 {
-    // Collection Assertions
-
     [Test]
     public void Contains_FindsElementInCollection()
     {
@@ -100,8 +95,6 @@ public class RichAssertionTests
         Assert.NotEmpty(numbers);
     }
 
-    // String Assertions
-
     [Test]
     public void StartsWith_VerifiesStringPrefix()
     {
@@ -122,8 +115,6 @@ public class RichAssertionTests
         var text = "Hello, World!";
         Assert.Contains("World", text);
     }
-
-    // Numeric Assertions
 
     [Test]
     public void InRange_VerifiesValueWithinRange()
@@ -155,8 +146,6 @@ public class RichAssertionTests
 
         Assert.InRange(today, yesterday, tomorrow);
     }
-
-    // Combined Scenarios
 
     [Test]
     public void CollectionProcessing_ValidatesTransformedData()

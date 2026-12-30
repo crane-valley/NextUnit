@@ -1,15 +1,9 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating the ClassDataSource attribute for class-based test data.
-/// </summary>
 public class ClassDataSourceTests
 {
     #region Data Source Classes
 
-    /// <summary>
-    /// Simple data source providing multiplication test cases.
-    /// </summary>
     public class MultiplicationTestData : IEnumerable<object?[]>
     {
         public IEnumerator<object?[]> GetEnumerator()
@@ -23,9 +17,6 @@ public class ClassDataSourceTests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// Data source providing addition test cases.
-    /// </summary>
     public class AdditionTestData : IEnumerable<object?[]>
     {
         public IEnumerator<object?[]> GetEnumerator()
@@ -38,9 +29,6 @@ public class ClassDataSourceTests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// Data source providing subtraction test cases.
-    /// </summary>
     public class SubtractionTestData : IEnumerable<object?[]>
     {
         public IEnumerator<object?[]> GetEnumerator()
@@ -53,9 +41,6 @@ public class ClassDataSourceTests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// Data source for string validation tests.
-    /// </summary>
     public class StringValidationTestData : IEnumerable<object?[]>
     {
         public IEnumerator<object?[]> GetEnumerator()
@@ -70,10 +55,6 @@ public class ClassDataSourceTests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// Shared data source that tracks instance creation for testing.
-    /// Thread-safe using Interlocked.Increment for parallel test execution.
-    /// </summary>
     public class SharedCountingTestData : IEnumerable<object?[]>
     {
         private static int _instanceCount;
@@ -130,9 +111,6 @@ public class ClassDataSourceTests
     [ClassDataSource<AdditionTestData, SubtractionTestData>]
     public void MathOperations_FromMultipleDataSources(int a, int b, int expected)
     {
-        // This test receives data from both AdditionTestData and SubtractionTestData
-        // The first three rows are addition tests, the last three are subtraction tests
-        // We verify that (a + b == expected) OR (a - b == expected)
         var addResult = a + b;
         var subResult = a - b;
         Assert.True(addResult == expected || subResult == expected,
@@ -154,7 +132,6 @@ public class ClassDataSourceTests
 
     private static void VerifySharing(string group, int instanceId)
     {
-        // Whichever consumer runs first establishes the ID for its group.
         lock (_gate)
         {
             if (_sharedIds.TryGetValue(group, out var expected))
@@ -239,15 +216,8 @@ public class ClassDataSourceTests
     #endregion
 }
 
-/// <summary>
-/// Additional test class to verify PerAssembly sharing works across classes.
-/// </summary>
 public class ClassDataSourceTests2
 {
-    /// <summary>
-    /// Data source for PerAssembly sharing tests.
-    /// Thread-safe using Interlocked.Increment for parallel test execution.
-    /// </summary>
     public class AssemblySharedTestData : IEnumerable<object?[]>
     {
         private static int _globalInstanceCount;

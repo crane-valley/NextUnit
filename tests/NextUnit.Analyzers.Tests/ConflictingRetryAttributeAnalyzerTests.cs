@@ -63,16 +63,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ConflictingRetryAttributeAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// Two constructed generic attributes share one generic definition, so the compiler's own
-    /// duplicate check (<c>CS0579</c>) already rejects them.
-    /// </summary>
-    /// <remarks>
-    /// Pinned because it is the boundary of what NU0015 is for: the rule exists for the combination
-    /// the compiler cannot see, a plain <c>[Retry]</c> next to a <c>[Retry&lt;TPolicy&gt;]</c>, which
-    /// are separate attribute definitions. The analyzer reports this shape too rather than special-
-    /// casing it, so a second declaration is ambiguous by one rule however it is spelled.
-    /// </remarks>
     [Fact]
     public async Task TwoPolicyRetryAttributes_ReportsDiagnosticAlongsideTheCompilerAsync()
     {
@@ -145,10 +135,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ConflictingRetryAttributeAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// A class-level budget with a method-level policy is the documented override, not a conflict:
-    /// the two attributes are on different symbols.
-    /// </summary>
     [Fact]
     public async Task ClassRetryWithMethodPolicyRetry_NoDiagnosticAsync()
     {

@@ -159,7 +159,6 @@ internal static class TestDataRowMetadata
             return testLabels;
         }
 
-        // Custom lists can run user code. Preserve their enumeration and exception behavior.
         if (testLabels is not string[] test || rowLabels is not string[] row)
         {
             return testLabels.Concat(rowLabels).Distinct(StringComparer.Ordinal).ToArray();
@@ -233,7 +232,6 @@ internal static class TestDataRowMetadata
             {
                 _ordered!.Add(label);
 
-                // Use the distinct count so small iterators and duplicate-heavy rows leave the large table alone.
                 if (_seen.Count == SmallSetLimit + 1 && Take(ref _largeIndex) is { } large)
                 {
                     foreach (var item in _ordered)

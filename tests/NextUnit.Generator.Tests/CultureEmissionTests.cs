@@ -3,10 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[Culture]</c>, <c>[UICulture]</c>, and <c>[InvariantCulture]</c> reach the generated
-/// registry, including the per-axis method-over-class-over-assembly precedence.
-/// </summary>
 public class CultureEmissionTests
 {
     [Fact]
@@ -75,10 +71,6 @@ public class CultureEmissionTests
         Assert.Equal("", culture.UICultureName);
     }
 
-    /// <summary>
-    /// The shorthand supplies only the axis left unspecified, so this means invariant formatting with
-    /// Japanese resources rather than a conflict.
-    /// </summary>
     [Fact]
     public async Task InvariantCultureWithExplicitUICulture_KeepsTheExplicitAxisAsync()
     {
@@ -173,10 +165,6 @@ public class CultureEmissionTests
         Assert.Equal("de-DE", cases.Single().Culture.CultureName);
     }
 
-    /// <summary>
-    /// The two axes resolve independently, so overriding one at a nearer level leaves the other
-    /// inherited rather than cleared.
-    /// </summary>
     [Fact]
     public async Task AxesResolveIndependentlyAcrossLevelsAsync()
     {

@@ -10,18 +10,8 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Runs <see cref="NextUnitGenerator"/> through a raw <see cref="GeneratorDriver"/>.
-/// </summary>
-/// <remarks>
-/// The <c>CSharpSourceGeneratorTest</c> harness cannot expose incremental step tracking,
-/// so caching assertions need direct driver access.
-/// </remarks>
 internal static class GeneratorDriverHarness
 {
-    // extraReferences are added as MetadataReference instances rather than file paths so their
-    // MetadataReferenceProperties survive: a reference whose aliases exclude the global one is the
-    // only way to express a type that `extern alias` hides from the generated file.
     public static async Task<CSharpCompilation> CreateCompilationAsync(
         string source,
         OutputKind outputKind,
@@ -109,14 +99,6 @@ internal static class GeneratorDriverHarness
                 IncrementalGeneratorOutputKind.None,
                 trackIncrementalGeneratorSteps));
 
-    /// <summary>
-    /// Supplies MSBuild properties to the generator the way the generated <c>.globalconfig</c> does.
-    /// </summary>
-    /// <remarks>
-    /// Hand-built rather than routed through <c>CSharpSourceGeneratorVerifier</c>'s
-    /// <c>AnalyzerConfigFiles</c>, because that harness asserts against expected generated text and
-    /// these tests need the emitted text back to assert on one line of it.
-    /// </remarks>
     internal sealed class GlobalOptionsProvider(IReadOnlyDictionary<string, string> properties)
         : AnalyzerConfigOptionsProvider
     {

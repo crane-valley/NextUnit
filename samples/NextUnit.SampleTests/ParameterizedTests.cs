@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating parameterized test functionality.
-/// </summary>
 public class ParameterizedTests
 {
     [Test]
@@ -42,11 +39,6 @@ public class ParameterizedTests
         Assert.Equal(expectedIsNull, isNull);
     }
 
-    // TestData attribute tests
-
-    /// <summary>
-    /// Data source providing test data from a static method.
-    /// </summary>
     public static IEnumerable<object[]> MultiplyTestCases()
     {
         yield return new object[] { 2, 3, 6 };
@@ -55,9 +47,6 @@ public class ParameterizedTests
         yield return new object[] { -1, 5, -5 };
     }
 
-    /// <summary>
-    /// Test using [TestData] with a static method data source.
-    /// </summary>
     [Test]
     [TestData(nameof(MultiplyTestCases))]
     public void Multiply_ReturnsCorrectProduct(int a, int b, int expected)
@@ -66,9 +55,6 @@ public class ParameterizedTests
         Assert.Equal(expected, result);
     }
 
-    /// <summary>
-    /// Data source providing test data from a static property.
-    /// </summary>
     public static IEnumerable<object[]> DivisionTestCases =>
     [
         [10, 2, 5],
@@ -76,9 +62,6 @@ public class ParameterizedTests
         [15, 3, 5]
     ];
 
-    /// <summary>
-    /// Test using [TestData] with a static property data source.
-    /// </summary>
     [Test]
     [TestData(nameof(DivisionTestCases))]
     public void Divide_ReturnsCorrectQuotient(int a, int b, int expected)
@@ -87,9 +70,6 @@ public class ParameterizedTests
         Assert.Equal(expected, result);
     }
 
-    /// <summary>
-    /// Data rows with test-case-specific metadata.
-    /// </summary>
     public static IEnumerable<TestDataRow<(int A, int B, int Expected)>> AdditionRows()
     {
         yield return new TestDataRow<(int A, int B, int Expected)>(
@@ -103,9 +83,6 @@ public class ParameterizedTests
             categories: ["DataRow"]);
     }
 
-    /// <summary>
-    /// Test using typed row data and row-level metadata.
-    /// </summary>
     [Test]
     [TestData(nameof(AdditionRows))]
     public void Add_TypedDataRow_ReturnsCorrectSum(int a, int b, int expected)
@@ -113,9 +90,6 @@ public class ParameterizedTests
         Assert.Equal(expected, a + b);
     }
 
-    /// <summary>
-    /// Test using [TestData] with MemberType to specify an external data source.
-    /// </summary>
     [Test]
     [TestData(nameof(ExternalTestDataSource.SubtractionTestCases), MemberType = typeof(ExternalTestDataSource))]
     public void Subtract_ReturnsCorrectDifference(int a, int b, int expected)
@@ -124,9 +98,6 @@ public class ParameterizedTests
         Assert.Equal(expected, result);
     }
 
-    /// <summary>
-    /// Test using multiple [TestData] attributes.
-    /// </summary>
     [Test]
     [TestData(nameof(PositiveNumberCases))]
     [TestData(nameof(NegativeNumberCases))]
@@ -136,9 +107,6 @@ public class ParameterizedTests
         Assert.Equal(expected, result);
     }
 
-    /// <summary>
-    /// Data source for positive numbers.
-    /// </summary>
     public static IEnumerable<object[]> PositiveNumberCases =>
     [
         [5, 5],
@@ -146,9 +114,6 @@ public class ParameterizedTests
         [0, 0]
     ];
 
-    /// <summary>
-    /// Data source for negative numbers.
-    /// </summary>
     public static IEnumerable<object[]> NegativeNumberCases =>
     [
         [-5, 5],
@@ -157,14 +122,8 @@ public class ParameterizedTests
     ];
 }
 
-/// <summary>
-/// External class providing test data for TestData attribute tests.
-/// </summary>
 public static class ExternalTestDataSource
 {
-    /// <summary>
-    /// Test data for subtraction tests.
-    /// </summary>
     public static IEnumerable<object[]> SubtractionTestCases()
     {
         yield return new object[] { 10, 5, 5 };

@@ -46,8 +46,7 @@ internal static class ReportFile
 
     public static void Write(string destination, Action<Stream> write)
     {
-        // Serialize into a sibling, then publish under a short-lived exclusive claim. On Unix
-        // two concurrent non-overwriting moves can otherwise both observe a missing target.
+        // On Unix two concurrent non-overwriting moves can both observe a missing target.
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,

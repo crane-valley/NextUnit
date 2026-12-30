@@ -2,20 +2,8 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins that every emitted type name survives a type whose identifier is a C# keyword.
-/// </summary>
-/// <remarks>
-/// The registry is compiled as part of the consumer's build, so an unescaped <c>global::event</c>
-/// fails to parse there and points the error at a file the user did not write.
-/// </remarks>
 public sealed class KeywordIdentifierEmissionTests
 {
-    /// <summary>
-    /// Covers every emission path that carries a user-declared type name: the test class, the data
-    /// source type (both the class source and the member source), the parameter type, and the enum
-    /// type behind an <c>[Arguments]</c> value.
-    /// </summary>
     private const string KeywordNamedTypesSource = """
         using System.Collections;
         using System.Collections.Generic;
@@ -85,14 +73,6 @@ public sealed class KeywordIdentifierEmissionTests
         Xunit.Assert.Contains("(global::TestProject.@int)(0)", registry, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The escaping must not leak into ids and display names.
-    /// </summary>
-    /// <remarks>
-    /// An id reaches the registry as a string literal and is what a filter expression matches, so
-    /// escaping it would rewrite every existing filter without buying any parseability. Compiling
-    /// the registry cannot catch that regression, which is why the spellings are pinned exactly.
-    /// </remarks>
     [Fact]
     public async Task KeywordNamedTypes_KeepIdsAndDisplayNamesUnescapedAsync()
     {

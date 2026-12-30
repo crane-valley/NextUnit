@@ -4,9 +4,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects non-public test methods.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestMethodVisibilityAnalyzer : DiagnosticAnalyzer
 {

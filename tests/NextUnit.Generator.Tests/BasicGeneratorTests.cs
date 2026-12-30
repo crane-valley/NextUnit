@@ -1,8 +1,5 @@
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Tests for basic test method discovery in NextUnitGenerator.
-/// </summary>
 public class BasicGeneratorTests
 {
     [Fact]
@@ -21,8 +18,6 @@ public class TestClass
     }
 }";
 
-        // We're just verifying it compiles and generates something
-        // Full verification of generated code would be very complex
         await VerifyGeneratorRunsWithoutErrorsAsync(source);
     }
 
@@ -111,10 +106,6 @@ public class TestClass
     [Fact]
     public async Task ExtremeFloatingPointArguments_GenerateCompilableTestCasesAsync()
     {
-        // float.MaxValue/MinValue and double.MaxValue/MinValue must round-trip through
-        // the emitted literal exactly. A bare ToString(InvariantCulture) can fall back to
-        // 15/7 significant digits on some runtimes, which rounds these extreme values to
-        // a string that no longer fits the type's range and fails to compile (CS0594).
         var source = @"
 using NextUnit;
 
@@ -299,11 +290,9 @@ public class TestClass
 
     private static async Task VerifyGeneratorRunsWithoutErrorsAsync(string source)
     {
-        // Simple verification that the generator runs without throwing
         var test = new CSharpSourceGeneratorVerifier<NextUnitGenerator>.Test
         {
             TestCode = source,
-            // Skip verifying generated source files, we just want to verify no errors
             TestBehaviors = Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck,
         };
 

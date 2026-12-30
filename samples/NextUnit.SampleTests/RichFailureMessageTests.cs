@@ -1,9 +1,5 @@
 namespace NextUnit.Tests;
 
-/// <summary>
-/// Tests to verify rich failure messages are working correctly.
-/// These tests are designed to FAIL to demonstrate the improved error messages.
-/// </summary>
 public class RichFailureMessageTests
 {
     [Test]

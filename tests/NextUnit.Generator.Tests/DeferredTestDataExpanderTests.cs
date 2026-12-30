@@ -3,11 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the discovery half of deferred <c>[TestData]</c> sources: every discovery entry point must
-/// report one placeholder without touching the member, and only the execution-time entry point may
-/// read it.
-/// </summary>
 public sealed class DeferredTestDataExpanderTests
 {
     [Fact]
@@ -28,11 +23,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.Same(descriptor, placeholder.DeferredDataSource);
     }
 
-    /// <summary>
-    /// The placeholder identifier is the row prefix without an index, so splitting it on the first
-    /// <c>':'</c> yields the descriptor's base id. That is exactly how the VSTest adapter turns a
-    /// selected test back into the descriptor to expand, so a placeholder stays selectable.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_DeferredPlaceholderId_MapsBackToBaseIdAsync()
     {
@@ -44,10 +34,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.Equal("Tests.Add", placeholderId[..placeholderId.IndexOf(':', StringComparison.Ordinal)]);
     }
 
-    /// <summary>
-    /// A placeholder identifier must not collide with the rows it later expands into, which are
-    /// indexed off the same prefix.
-    /// </summary>
     [Fact]
     public async Task ExpandDeferredAsync_RowIds_DifferFromPlaceholderIdAsync()
     {
@@ -74,10 +60,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.Null(placeholder.Arguments);
     }
 
-    /// <summary>
-    /// The placeholder names the source it stands for, so a group is distinguishable in a test list
-    /// from an ordinary test of the same method.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_DeferredPlaceholder_KeepsMethodMetadataAsync()
     {
@@ -91,10 +73,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.Equal(new[] { "Fast" }, placeholder.Tags);
     }
 
-    /// <summary>
-    /// The synchronous entry points the VSTest adapter uses must defer too, or discovery there would
-    /// enumerate the very source the user opted out of enumerating.
-    /// </summary>
     [Fact]
     public void Expand_DeferredSource_DoesNotInvokeTheMember()
     {
@@ -137,10 +115,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.All(testCases, testCase => Assert.Null(testCase.DeferredDataSource));
     }
 
-    /// <summary>
-    /// Deferral and row shape are independent, so an asynchronous source enumerates at execution
-    /// time with the run token exactly as a synchronous one does.
-    /// </summary>
     [Fact]
     public async Task ExpandDeferredAsync_AsyncSource_ProducesOneTestCasePerRowAsync()
     {
@@ -190,11 +164,6 @@ public sealed class DeferredTestDataExpanderTests
             async () => await TestDataExpander.ExpandDeferredAsync(descriptor, cancellation.Token));
     }
 
-    /// <summary>
-    /// A synchronous source has no await point of its own, so the expander is the only thing that
-    /// can stop it. A run cancelled before its first test must not start reading a source that was
-    /// deferred precisely because reading it is expensive.
-    /// </summary>
     [Fact]
     public async Task ExpandDeferredAsync_SyncSourceWithCancelledToken_DoesNotInvokeTheMemberAsync()
     {
@@ -210,10 +179,6 @@ public sealed class DeferredTestDataExpanderTests
         Assert.Equal(0, invocations);
     }
 
-    /// <summary>
-    /// A lazy synchronous sequence is enumerated on the calling thread, so cancellation raised while
-    /// it is yielding can only be observed between rows.
-    /// </summary>
     [Fact]
     public async Task ExpandDeferredAsync_SyncSourceCancelledMidEnumeration_StopsEarlyAsync()
     {
@@ -236,7 +201,6 @@ public sealed class DeferredTestDataExpanderTests
         await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await TestDataExpander.ExpandDeferredAsync(descriptor, cancellation.Token));
 
-        // Without the per-row check this source would never stop yielding.
         Assert.True(rowsYielded < 100, $"Enumeration continued for {rowsYielded} rows after cancellation.");
     }
 
@@ -290,10 +254,6 @@ public sealed class DeferredTestDataExpanderTests
         yield return [4, 5, 9];
     }
 
-    /// <summary>
-    /// Yields rows forever, cancelling the token from the third one. Nothing inside the sequence
-    /// observes the token, so only the expander's own check can end the enumeration.
-    /// </summary>
     private static IEnumerable<object[]> EndlessRows(CancellationTokenSource cancellation, Action onRow)
     {
         for (var index = 0; ; index++)

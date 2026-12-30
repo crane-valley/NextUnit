@@ -2,11 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins the engine's reusability across runs. <see cref="NextUnitFramework"/> holds one
-/// <see cref="TestExecutionEngine"/> in a readonly field and reuses it for every request the platform
-/// issues, so a run must not leave the engine's own state disposed for the next one.
-/// </summary>
 public sealed class TestExecutionEngineReuseTests
 {
     [Test]
@@ -149,8 +144,6 @@ public sealed class TestExecutionEngineReuseTests
         await engine.RunAsync([test], firstSink, CancellationToken.None);
         Assert.Equal(1, firstSink.Skipped.Count);
 
-        // The skip reason belongs to the run that produced it; leaving it latched would skip every
-        // test of every later run on the same engine.
         shouldSkip = false;
         var secondSink = new RecordingSink();
         await engine.RunAsync([test], secondSink, CancellationToken.None);
@@ -196,7 +189,6 @@ public sealed class TestExecutionEngineReuseTests
             await firstRun.WaitAsync(timeout);
         }
 
-        // The guard is released with the run, so the engine stays reusable sequentially.
         var afterSink = new RecordingSink();
         await engine.RunAsync(
             [TestCaseDescriptorBuilder.For<SampleTestClass>("engine.reentrancy.sequential").Build()],
@@ -219,7 +211,6 @@ public sealed class TestExecutionEngineReuseTests
 #pragma warning restore CS0162
         }
 
-        // The claim is taken before the enumeration, so a throwing source must not strand it.
         var sourceFailure = await Assert.ThrowsAsync<InvalidOperationException>(
             () => engine.RunAsync(ThrowingSource(), new RecordingSink(), CancellationToken.None));
         Assert.Equal("test case source boom", sourceFailure.Message);

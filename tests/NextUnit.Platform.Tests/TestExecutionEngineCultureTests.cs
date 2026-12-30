@@ -3,21 +3,9 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Behavioral coverage for declared cultures: what a test observes, what survives the test, and what
-/// a concurrently running test can see.
-/// </summary>
-/// <remarks>
-/// Every assertion is on a value the test itself observed and captured into a local, rather than on
-/// the ambient culture after the run. The engine restores what it captured, so reading the ambient
-/// culture afterwards proves only that restoration happened - not that the test ever ran under the
-/// declared culture.
-/// </remarks>
 public sealed class TestExecutionEngineCultureTests
 {
-    // Chosen because the differences are ASCII: this date formats as 2026/08/04 under ja-JP,
-    // 8/4/2026 under en-US, and 08/04/2026 under the invariant culture, so the assertions do not
-    // depend on localized month or day names.
+    // These differences are ASCII, so nothing depends on localized month or day names.
     private static DateTime SampleDate { get; } = new(2026, 8, 4);
 
     [Test]
@@ -53,8 +41,6 @@ public sealed class TestExecutionEngineCultureTests
             .WithCulture(cultureName: "de-DE")
             .WithMethod((_, _) =>
             {
-                // Formatting and parsing both read CultureInfo.CurrentCulture through the
-                // no-provider overloads, which is exactly what a declared culture is for.
                 formatted = 1234.5.ToString();
                 parsed = double.Parse("1234,5");
 
@@ -78,7 +64,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.Equal("1234,5", formatted);
         Assert.Equal(1234.5, parsed);
 
-        // The assertion message interpolates the values, so it follows the declared culture too.
         Assert.Contains("1234,5", assertionMessage);
     }
 
@@ -238,15 +223,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
     }
 
-    /// <summary>
-    /// A test that changes the culture without declaring one must not decide what the next test sees.
-    /// </summary>
-    /// <remarks>
-    /// The guarantee, not the mechanism. Two things enforce it today: the execution context the
-    /// engine restores at its own await points, and the explicit restore in <c>CultureScope</c>.
-    /// Disabling the latter leaves this test passing, so it is a regression guard on the observable
-    /// behavior rather than proof of which half provides it.
-    /// </remarks>
     [Test]
     public async Task TestThatChangesCulture_DoesNotContaminateTheNextTestAsync()
     {
@@ -280,10 +256,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.Equal("en-US", observedByNextTest);
     }
 
-    /// <summary>
-    /// Proves the concurrency claim rather than asserting it: two tests that overlap in time each
-    /// observe only their own declared culture, across many suspension points.
-    /// </summary>
     [Test]
     public async Task ConcurrentTests_DoNotSeeEachOthersCultureAsync()
     {
@@ -291,9 +263,7 @@ public sealed class TestExecutionEngineCultureTests
         var jaObservations = new List<string>();
         var deObservations = new List<string>();
 
-        // Rendezvous by awaiting rather than blocking: a blocking wait would deadlock if the engine
-        // ever ran the two serially. The timeout keeps a serial run from hanging the suite, and
-        // OverlapConfirmed records whether the two were genuinely in flight together.
+        // A blocking wait would deadlock if the engine ran the two serially.
         var jaStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var deStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var jaSawDe = false;
@@ -344,8 +314,7 @@ public sealed class TestExecutionEngineCultureTests
 
         Assert.Empty(sink.Errors);
 
-        // Without this the test could pass on a machine that ran the two sequentially, proving
-        // nothing about concurrency.
+        // Without an overlap, the test proves nothing about concurrency.
         Assert.True(jaSawDe && deSawJa, "The two tests did not overlap, so isolation was not exercised.");
 
         Assert.Equal(Yields, jaObservations.Count);
@@ -354,10 +323,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.All(deObservations, name => Assert.Equal("de-DE", name));
     }
 
-    /// <summary>
-    /// Each retry attempt starts from the declared culture, so an attempt that changes it cannot
-    /// decide what the next attempt runs under.
-    /// </summary>
     [Test]
     public async Task EachRetryAttempt_StartsFromTheDeclaredCultureAsync()
     {
@@ -406,9 +371,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.Equal(typeof(CultureNotFoundException), exception.InnerException?.GetType());
     }
 
-    /// <summary>
-    /// One unavailable culture fails its own test and leaves the rest of the run alone.
-    /// </summary>
     [Test]
     public async Task UnavailableCulture_DoesNotEndTheRunAsync()
     {
@@ -449,8 +411,7 @@ public sealed class TestExecutionEngineCultureTests
         string id,
         Func<TestCaseDescriptorBuilder, TestCaseDescriptorBuilder> configure)
     {
-        // A known baseline rather than whatever the machine defaults to: on a ja-JP machine a test
-        // declaring ja-JP would compare the culture against itself and assert nothing.
+        // On a ja-JP machine, a test that declares ja-JP would compare the culture with itself.
         using var ambient = AmbientCulture.Set("en-US");
 
         var builder = TestCaseDescriptorBuilder
@@ -464,9 +425,6 @@ public sealed class TestExecutionEngineCultureTests
         Assert.Equal("en-US", CultureInfo.CurrentUICulture.Name);
     }
 
-    /// <summary>
-    /// Pins the ambient cultures for the duration of an assertion and puts back what was there.
-    /// </summary>
     private readonly struct AmbientCulture : IDisposable
     {
         private readonly CultureInfo _culture;

@@ -3,16 +3,8 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Helpers;
 
-/// <summary>
-/// Helper methods for computing matrix test combinations.
-/// </summary>
 internal static class MatrixHelper
 {
-    /// <summary>
-    /// Computes the Cartesian product of all matrix parameter values.
-    /// </summary>
-    /// <param name="matrixParameters">The matrix parameters with their values.</param>
-    /// <returns>All combinations as an array of value arrays.</returns>
     public static ImmutableArray<EquatableArray<ConstantValue>> ComputeCartesianProduct(
         EquatableArray<MatrixParameterDescriptor> matrixParameters)
     {
@@ -21,7 +13,6 @@ internal static class MatrixHelper
             return ImmutableArray<EquatableArray<ConstantValue>>.Empty;
         }
 
-        // Start with an empty combination
         var combinations = new List<ImmutableArray<ConstantValue>> { ImmutableArray<ConstantValue>.Empty };
 
         foreach (var parameter in matrixParameters)
@@ -44,12 +35,6 @@ internal static class MatrixHelper
             .ToImmutableArray();
     }
 
-    /// <summary>
-    /// Filters out excluded combinations from the Cartesian product.
-    /// </summary>
-    /// <param name="combinations">All combinations from the Cartesian product.</param>
-    /// <param name="exclusions">The exclusion patterns to filter out.</param>
-    /// <returns>The filtered combinations.</returns>
     public static ImmutableArray<EquatableArray<ConstantValue>> ApplyExclusions(
         ImmutableArray<EquatableArray<ConstantValue>> combinations,
         EquatableArray<MatrixExclusionDescriptor> exclusions)
@@ -75,7 +60,6 @@ internal static class MatrixHelper
         EquatableArray<ConstantValue> combination,
         EquatableArray<ConstantValue> exclusionValues)
     {
-        // Exclusion must have the same number of values as the combination
         if (combination.Length != exclusionValues.Length)
         {
             return false;
@@ -83,7 +67,6 @@ internal static class MatrixHelper
 
         for (var i = 0; i < combination.Length; i++)
         {
-            // EqualityKey reproduces the value-based comparison this matcher ran on TypedConstant.Value.
             if (!string.Equals(combination[i].EqualityKey, exclusionValues[i].EqualityKey, StringComparison.Ordinal))
             {
                 return false;

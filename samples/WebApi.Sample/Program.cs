@@ -27,7 +27,6 @@ app.MapGet("/weatherforecast/{city}", (string city, IWeatherService weatherServi
 
 app.Run();
 
-// Services
 public interface IWeatherService
 {
     IEnumerable<WeatherForecast> GetForecast();
@@ -76,5 +75,4 @@ public record WeatherForecast(string City, DateOnly Date, int TemperatureC, stri
     public int TemperatureF => (int)(TemperatureC * 9.0 / 5.0 + 32);
 }
 
-// Make Program partial for integration testing
 public partial class Program { }

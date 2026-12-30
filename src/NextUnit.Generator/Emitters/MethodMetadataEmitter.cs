@@ -29,9 +29,7 @@ internal sealed record MethodDeclaration
     public string FilePath { get; }
     public int LineNumber { get; }
 
-    // The MTP method identifier uses metadata names, including generic arity and unqualified
-    // arguments. Rendering these at compile time also avoids referencing an inaccessible type
-    // from the generated file when the generator withholds an invalid test from the registry.
+    // The MTP method identifier uses metadata names: generic arity and unqualified arguments.
     private static string MetadataName(ITypeSymbol type)
     {
         switch (type)
@@ -181,8 +179,8 @@ internal static class MethodMetadataEmitter
         writer.WriteLine("};");
     }
 
-    // Compiler paths may include the developer's home directory. Only retain a path below the
-    // project root. An external linked file must not turn into a misleading local filename.
+    // Compiler paths may include the developer's home directory, so only a path below the
+    // project root may reach the assembly.
     internal static string? ProjectRelativePath(string directory, string file)
     {
         var root = directory.Replace('\\', '/').TrimEnd('/');

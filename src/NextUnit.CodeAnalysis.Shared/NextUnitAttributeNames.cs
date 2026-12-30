@@ -3,28 +3,10 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.CodeAnalysis.Shared;
 
-/// <summary>
-/// NextUnit attribute and type names shared by the source generator and the analyzers.
-/// </summary>
-/// <remarks>
-/// The names are stored in exactly one spelling: the fully qualified name without the
-/// <c>global::</c> prefix, which is what <c>ISymbol.ToDisplayString()</c> produces. The generator
-/// compares against <c>SymbolDisplayFormat.FullyQualifiedFormat</c>, which does emit the prefix,
-/// so it prepends <see cref="GlobalPrefix"/> at the comparison site rather than storing a second
-/// spelling of every name here. Keeping one spelling is the point of this file: the three
-/// previously duplicated spellings (global::-prefixed, unprefixed, bare simple names) could drift
-/// independently.
-/// </remarks>
 internal static class NextUnitAttributeNames
 {
-    /// <summary>
-    /// Prefix emitted by <c>SymbolDisplayFormat.FullyQualifiedFormat</c>.
-    /// </summary>
     public const string GlobalPrefix = "global::";
 
-    /// <summary>
-    /// Namespace that declares the NextUnit attributes.
-    /// </summary>
     public const string Namespace = "NextUnit";
 
     public static bool MatchesNonGeneric(AttributeData attribute, string simpleName) =>
@@ -64,17 +46,9 @@ internal static class NextUnitAttributeNames
     public const string ITestOutput = "NextUnit.Core.ITestOutput";
     public const string ITestContext = "NextUnit.Core.ITestContext";
 
-    /// <summary>
-    /// The attributes that mark a method as a test or a lifecycle hook, and therefore constrain
-    /// its signature.
-    /// </summary>
     public static readonly ImmutableHashSet<string> TestAndLifecycle =
         ImmutableHashSet.Create(Test, Before, After);
 
-    /// <summary>
-    /// Simple attribute names, used where matching runs on every method in a compilation and the
-    /// cost of formatting a fully qualified display string per attribute is not worth paying.
-    /// </summary>
     public static class SimpleNames
     {
         public const string Test = "TestAttribute";
@@ -83,10 +57,6 @@ internal static class NextUnitAttributeNames
         public const string Repeat = "RepeatAttribute";
         public const string Timeout = "TimeoutAttribute";
 
-        /// <summary>
-        /// Shared by <c>[Retry]</c> and <c>[Retry&lt;TPolicy&gt;]</c>: <c>ISymbol.Name</c> carries no
-        /// generic arity, so the two are told apart by arity rather than by name.
-        /// </summary>
         public const string Retry = "RetryAttribute";
 
         public const string Culture = "CultureAttribute";
@@ -99,10 +69,6 @@ internal static class NextUnitAttributeNames
         public const string ValuesFrom = "ValuesFromAttribute";
     }
 
-    /// <summary>
-    /// Metadata names of the generic NextUnit types. Generic arity is part of the metadata name,
-    /// so these are matched by exact metadata name rather than by display string.
-    /// </summary>
     public static class MetadataNames
     {
         public const string TestDataRow = "TestDataRow`1";

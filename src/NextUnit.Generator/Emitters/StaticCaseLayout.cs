@@ -3,10 +3,6 @@ using NextUnit.Generator.Builders;
 
 namespace NextUnit.Generator.Emitters;
 
-/// <summary>
-/// Bounds the number of initializers in a generated method. A compact repeat has one
-/// initializer but occupies its full range in the registry's single backing array.
-/// </summary>
 internal sealed class StaticCaseLayout(CodeWriter writer, long count, bool compact)
 {
     internal const string Item = "global::NextUnit.Internal.TestCaseDescriptor";
@@ -77,8 +73,8 @@ internal sealed class StaticCaseLayout(CodeWriter writer, long count, bool compa
             return expression;
         }
 
-        // The full expression includes the constructor, injected arguments and whether
-        // instance hooks need a target for a static test. Only the delegate is shared.
+        // The full expression includes the constructor, injected arguments and whether instance hooks need a
+        // target for a static test. Only the delegate is shared.
         if (!_factories.TryGetValue(expression, out var reference))
         {
             var name = "F" + _factories.Count.ToString(CultureInfo.InvariantCulture);
@@ -98,7 +94,6 @@ internal sealed class StaticCaseLayout(CodeWriter writer, long count, bool compa
             return;
         }
 
-        // A nested type makes initialization independent of field order in the registry.
         writer.WriteLine("private static class Factories");
         writer.WriteLine("{");
         writer.Indent();

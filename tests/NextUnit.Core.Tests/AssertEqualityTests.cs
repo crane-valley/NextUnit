@@ -1,9 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.Equal and Assert.NotEqual across all overloads,
-/// including rich message formatting for strings, collections, and complex objects.
-/// </summary>
 public class AssertEqualityTests
 {
     [Test]
@@ -125,7 +121,6 @@ public class AssertEqualityTests
         }
         var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
 
-        // Allow runtime overhead while ruling out a pair of preview lists on every call.
         Assert.True(allocated < 8_192, $"Allocated {allocated} bytes for 128 matching arrays.");
     }
 

@@ -3,11 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the runtime half of asynchronous <c>[TestData]</c> sources: the descriptors here are
-/// built by hand exactly as the generator emits them, so the adapter, the expander, and the
-/// blocking bridge are exercised without going through a full generator run.
-/// </summary>
 public sealed class AsyncTestDataExpanderTests
 {
     [Fact]
@@ -59,10 +54,6 @@ public sealed class AsyncTestDataExpanderTests
         Assert.Equal(new object?[] { 2, 2, 4 }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// A typed row keeps its per-row metadata when it arrives from an asynchronous source, so async
-    /// sources are not a second-class path for display names, categories, tags, and skip reasons.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_TypedRows_PreserveRowMetadataAsync()
     {
@@ -83,10 +74,6 @@ public sealed class AsyncTestDataExpanderTests
         Assert.Equal("Tracked issue", testCase.SkipReason);
     }
 
-    /// <summary>
-    /// The synchronous entry point still works against an asynchronous source, which is what the
-    /// VSTest adapter depends on.
-    /// </summary>
     [Fact]
     public void ExpandSingle_AsyncSource_DrainsWithoutDeadlock()
     {
@@ -115,10 +102,6 @@ public sealed class AsyncTestDataExpanderTests
             async () => await TestDataExpander.ExpandAsync([descriptor], cancellation.Token));
     }
 
-    /// <summary>
-    /// A source that ignores the token it was handed must still be interruptible, because the
-    /// adapter checks the token itself between rows.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SourceIgnoringToken_StillCancelsAsync()
     {
@@ -133,11 +116,6 @@ public sealed class AsyncTestDataExpanderTests
             async () => await TestDataExpander.ExpandAsync([descriptor], cancellation.Token));
     }
 
-    /// <summary>
-    /// A source that blocks forever inside <c>MoveNextAsync</c> must still be interruptible.
-    /// Forwarding the token cannot cancel a move that is already in flight, so only the expander's
-    /// race against the token can end this.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SourceThatNeverYields_IsStillCancellableAsync()
     {
@@ -154,9 +132,6 @@ public sealed class AsyncTestDataExpanderTests
         await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await expansion);
     }
 
-    /// <summary>
-    /// The same guarantee for a task-wrapped source, which takes no token at all.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_TaskSourceThatNeverCompletes_IsStillCancellableAsync()
     {
@@ -172,10 +147,6 @@ public sealed class AsyncTestDataExpanderTests
         await Xunit.Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await expansion);
     }
 
-    /// <summary>
-    /// Cancellation raised while only disposal is still pending must reach the caller. Swallowing it
-    /// there would report a cancelled request as a successful discovery.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_CancelledDuringDisposalOnly_PropagatesCancellationAsync()
     {
@@ -188,10 +159,6 @@ public sealed class AsyncTestDataExpanderTests
             async () => await TestDataExpander.ExpandAsync([descriptor], cancellation.Token));
     }
 
-    /// <summary>
-    /// Cancellation raised by the move that ends the sequence must reach the caller too. No per-row
-    /// check runs for that move, so nothing else would observe it.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_CancelledAsEnumerationEnds_PropagatesCancellationAsync()
     {
@@ -204,10 +171,6 @@ public sealed class AsyncTestDataExpanderTests
             async () => await TestDataExpander.ExpandAsync([descriptor], cancellation.Token));
     }
 
-    /// <summary>
-    /// Cancellation raised by a disposal that then completes successfully must reach the caller.
-    /// Cleanup reports nothing in that case, so only the check after it can observe the token.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_CancelledBySuccessfulDisposal_PropagatesCancellationAsync()
     {
@@ -220,10 +183,6 @@ public sealed class AsyncTestDataExpanderTests
             async () => await TestDataExpander.ExpandAsync([descriptor], cancellation.Token));
     }
 
-    /// <summary>
-    /// The mirror image: a data source failure still wins over a cancellation raised during cleanup,
-    /// because the failure is what the caller can act on.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SourceThrowsAndDisposalCancels_ReportsSourceFailureAsync()
     {
@@ -253,10 +212,6 @@ public sealed class AsyncTestDataExpanderTests
         Assert.Equal("data source failed", exception.Message);
     }
 
-    /// <summary>
-    /// A synchronous descriptor keeps taking the synchronous path even when the asynchronous
-    /// overloads are used, so the two kinds of source can coexist in one registry.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SyncSource_StillExpandsAsync()
     {
@@ -459,10 +414,6 @@ public sealed class AsyncTestDataExpanderTests
             skipReason: "Tracked issue");
     }
 
-    /// <summary>
-    /// Yields one row, then cancels without ever observing the token, so only the adapter's own
-    /// check can stop the enumeration.
-    /// </summary>
     private static async IAsyncEnumerable<object[]> IgnoringRowsAsync(CancellationTokenSource cancellation)
     {
         await Task.Yield();
@@ -471,10 +422,6 @@ public sealed class AsyncTestDataExpanderTests
         yield return [4, 5, 9];
     }
 
-    /// <summary>
-    /// Signals that enumeration reached the source, then never produces a row and never observes
-    /// any token.
-    /// </summary>
     private static async IAsyncEnumerable<object?> NeverYieldingRowsAsync(TaskCompletionSource enumerationStarted)
     {
         enumerationStarted.SetResult();
@@ -512,14 +459,7 @@ public sealed class AsyncTestDataExpanderTests
         }
     }
 
-    /// <summary>
-    /// Yields its rows, then cancels the discovery token and reports the cancellation from
-    /// <see cref="IAsyncDisposable.DisposeAsync"/>, so disposal is the only thing left to fail.
-    /// </summary>
-    /// <remarks>
-    /// Hand-written rather than a compiler-generated iterator because an <c>async</c> iterator
-    /// cannot be made to fail in <c>DisposeAsync</c> alone.
-    /// </remarks>
+    // An async iterator cannot be made to fail in DisposeAsync after yielding its rows.
     private sealed class DisposalCancellingRows(
         CancellationTokenSource cancellation,
         bool throwFromEnumeration = false) : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
@@ -543,9 +483,6 @@ public sealed class AsyncTestDataExpanderTests
             return ValueTask.FromResult(true);
         }
 
-        /// <summary>
-        /// Cancels here rather than during enumeration, so disposal really is the only failure.
-        /// </summary>
         public ValueTask DisposeAsync()
         {
             cancellation.Cancel();
@@ -553,10 +490,6 @@ public sealed class AsyncTestDataExpanderTests
         }
     }
 
-    /// <summary>
-    /// Cancels the discovery token from the move that ends the sequence, where no per-row check
-    /// runs, and then disposes cleanly.
-    /// </summary>
     private sealed class EndCancellingRows(CancellationTokenSource cancellation)
         : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
     {
@@ -581,10 +514,6 @@ public sealed class AsyncTestDataExpanderTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    /// <summary>
-    /// Cancels the discovery token during cleanup and then completes disposal successfully, so
-    /// nothing in the enumeration or the cleanup itself reports the cancellation.
-    /// </summary>
     private sealed class DisposalTokenCancellingRows(CancellationTokenSource cancellation)
         : IAsyncEnumerable<object?>, IAsyncEnumerator<object?>
     {

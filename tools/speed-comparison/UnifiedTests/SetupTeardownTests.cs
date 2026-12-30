@@ -138,7 +138,6 @@ public class SetupTeardownTests
 
     private void CleanupTestData()
     {
-        // Cleanup logic
     }
 
     private void PerformTest(int id)

@@ -66,7 +66,6 @@ internal static class BenchmarkProcess
             }
             catch (InvalidOperationException) when (process.HasExited)
             {
-                // The child exited between the status check and the kill request.
             }
             catch (Exception cleanup) when (cleanup is System.ComponentModel.Win32Exception or AggregateException or OperationCanceledException)
             {
@@ -75,7 +74,6 @@ internal static class BenchmarkProcess
             }
             finally
             {
-                // Each reader owns its stream until its last pending read returns.
                 await Task.WhenAny(streams, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
                 _ = streams.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

@@ -1,10 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Run this sample with Microsoft.Testing.Platform. The VSTest adapter has no session hooks.
-/// Session setup runs once before all tests in the entire test session.
-/// Session teardown runs once after all tests in the entire test session.
-/// </summary>
 [NotInParallel]
 public class SessionLifecycleTests
 {

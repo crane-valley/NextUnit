@@ -52,10 +52,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ParallelLimitValueAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// An assembly-level attribute is why the rule runs on syntax: no symbol action ever visits one.
-    /// It is also the form this rule exists for, because the generator only began resolving it here.
-    /// </summary>
     [Fact]
     public async Task ZeroOnTheAssembly_ReportsDiagnosticAsync()
     {
@@ -104,12 +100,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ParallelLimitValueAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// -1 is the one non-positive value the ParallelOptions setter accepts, but Parallel.ForEachAsync
-    /// maps it to the processor count, which is what an absent attribute already means, and it still
-    /// wins the Min the scheduler takes across a parallel group - replacing a sibling's explicit
-    /// limit with a processor count that may be higher than the one that was asked for.
-    /// </summary>
     [Fact]
     public async Task MinusOne_ReportsDiagnosticAsync()
     {
@@ -134,10 +124,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ParallelLimitValueAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// The constant carries the type it was written with, so a widening conversion at the use site
-    /// would hide the value from a check that only recognizes <c>int</c>.
-    /// </summary>
     [Fact]
     public async Task ZeroWrittenAsAnotherIntegralType_ReportsDiagnosticAsync()
     {
@@ -182,9 +168,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ParallelLimitValueAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// The attribute is matched by symbol, not by how it is spelled, so an alias is still checked.
-    /// </summary>
     [Fact]
     public async Task AliasedAttribute_ReportsDiagnosticAsync()
     {
@@ -209,9 +192,6 @@ public class Tests
         await CSharpAnalyzerVerifier<ParallelLimitValueAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// A same-named attribute from another namespace is not this rule's business.
-    /// </summary>
     [Fact]
     public async Task ForeignAttribute_ReportsNoDiagnosticAsync()
     {

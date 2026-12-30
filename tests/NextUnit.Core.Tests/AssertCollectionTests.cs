@@ -1,9 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for the collection assertions: Contains, DoesNotContain, All,
-/// Single, Empty, NotEmpty, Equivalent, Subset, and Disjoint.
-/// </summary>
 public class AssertCollectionTests
 {
     [Test]

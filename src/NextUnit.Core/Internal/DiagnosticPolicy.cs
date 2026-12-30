@@ -2,7 +2,6 @@ namespace NextUnit.Internal;
 
 internal static class DiagnosticPolicy
 {
-    // Discovery and execution must use the same names and diagnostics for this loaded assembly.
     internal static bool Shared { get; } =
         (AppContext.TryGetSwitch("NextUnit.SharedDiagnostics", out bool shared) && shared)
         || SharedFromEnvironment();

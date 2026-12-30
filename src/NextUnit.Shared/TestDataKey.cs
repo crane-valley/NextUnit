@@ -1,8 +1,5 @@
 namespace NextUnit.Shared;
 
-/// <summary>
-/// The key is public UID text. Keep separators used by the execution hosts out of it.
-/// </summary>
 internal static class TestDataKey
 {
     public static bool IsValid(string? key)

@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.Null and Assert.NotNull.
-/// </summary>
 public class AssertNullTests
 {
     [Test]

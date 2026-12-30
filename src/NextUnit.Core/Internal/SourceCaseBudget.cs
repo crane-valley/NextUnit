@@ -2,8 +2,6 @@ using System.Globalization;
 
 namespace NextUnit.Internal;
 
-// The existing per-method limit covers declared expansion factors. This separate,
-// opt-in allowance belongs to one TestData or ClassDataSource descriptor.
 internal sealed class SourceCaseBudget
 {
     private const string Variable = "NEXTUNIT_MAX_SOURCE_CASES";
@@ -15,12 +13,10 @@ internal sealed class SourceCaseBudget
     {
         _sourceId = sourceId;
         _limit = limit;
-        // Only whole rows fit. Dividing up front avoids overflowing rows * repeats.
+        // Dividing up front avoids overflowing rows * repeats.
         _remainingRows = limit / repeats;
     }
 
-    // Resolve the option once per expansion batch, after the first eager descriptor
-    // passes its declared checks. Each descriptor still owns a distinct row counter.
     internal sealed class Settings
     {
         private int? _cases;

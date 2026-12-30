@@ -73,8 +73,7 @@ internal static class RoundRobinComparison
             ProcessorCount = Environment.ProcessorCount,
             Commit = await CurrentCommitAsync(repositoryRoot),
             Reference = EnvironmentValue("GITHUB_REF") ?? await ReadGitOutputAsync(repositoryRoot, "rev-parse", "--abbrev-ref", "HEAD"),
-            // The identifier has to stay unique off CI too: a run is excluded from its own baseline by
-            // identifier, so a fixed local value would make every locally recorded run exclude all the others.
+            // A run is excluded from its own baseline by this ID, so a fixed local value would exclude every local run.
             RunId = EnvironmentValue("GITHUB_RUN_ID") ?? $"local-{generatedAtUtc:yyyyMMddTHHmmssfff}",
             Trigger = EnvironmentValue("GITHUB_EVENT_NAME") ?? "local",
             Rounds = rounds,
@@ -221,11 +220,6 @@ internal static class RoundRobinComparison
     private static string? EnvironmentValue(string name)
         => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
-    /// <summary>
-    /// Reads a value from git for local runs, where the workflow environment does not supply it. A local
-    /// run still has to produce a well-formed record, so a checkout without git degrades to a placeholder
-    /// rather than failing the measurement.
-    /// </summary>
     private static async Task<string> ReadGitOutputAsync(string repositoryRoot, params string[] arguments)
     {
         try

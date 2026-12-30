@@ -2,7 +2,6 @@ using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>Covers what the published report claims, because the report is the whole visible product.</summary>
 public class RegressionReportTests
 {
     [Test]
@@ -28,8 +27,6 @@ public class RegressionReportTests
     [Test]
     public void AReadOnlySuspectedRunSaysItCannotConfirm()
     {
-        // A pull request or a side-branch dispatch stays suspected even when the recorded run before it
-        // regressed, so explaining it away as a clean predecessor would be false.
         var report = RegressionReport.Render(Suspected(GateSeries.PullRequest));
 
         Assert.Contains("**Suspected regression** in NextUnit", report);
@@ -102,7 +99,6 @@ public class RegressionReportTests
         var history = SyntheticRuns.Baseline(10);
         if (series == GateSeries.PullRequest)
         {
-            // The predecessor regressed, which is exactly the case a read-only run must not misdescribe.
             history[^1] = SyntheticRuns.Record(
                 SyntheticRuns.Samples(seed: 50, subjectMilliseconds: 300.0 * 1.25),
                 runId: "baseline-suspected",

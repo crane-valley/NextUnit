@@ -3,15 +3,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins that what the generator bakes into the registry - both the display name and the C# literal
-/// an argument is emitted as - is formatted with the invariant culture, so the same source produces
-/// the same registry on every build machine.
-/// </summary>
-/// <remarks>
-/// Asserted through the driver rather than against the formatters directly, because they are
-/// internal to the generator and the property that matters is the text that reaches the registry.
-/// </remarks>
 public sealed class DisplayNameCultureTests
 {
     private const string NegativeArgumentsSource = """
@@ -88,8 +79,6 @@ public sealed class DisplayNameCultureTests
         GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
             .RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _, cancellationToken);
 
-        // A literal emitted with sv-SE's U+2212 negative sign is not a number to the C# lexer, so
-        // this fails on the emitted source rather than on the display name.
         var errors = outputCompilation.GetDiagnostics(cancellationToken)
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(static diagnostic => diagnostic.ToString())
@@ -98,10 +87,6 @@ public sealed class DisplayNameCultureTests
         Xunit.Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors));
     }
 
-    /// <summary>
-    /// Guards both tests against passing on a machine where the ambient culture would have produced
-    /// the expected text anyway, which would make them prove nothing.
-    /// </summary>
     private static void AssertTheAmbientCultureWouldDifferOnItsOwn()
     {
         Xunit.Assert.NotEqual("-5", (-5).ToString(CultureInfo.CurrentCulture));
@@ -124,9 +109,6 @@ public sealed class DisplayNameCultureTests
             .ToString();
     }
 
-    /// <summary>
-    /// Pins the ambient culture for the duration of a test and puts back what was there.
-    /// </summary>
     private readonly struct AmbientCulture : IDisposable
     {
         private readonly CultureInfo _culture;

@@ -5,9 +5,6 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects unsupported test and lifecycle method return types.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnsupportedMethodReturnTypeAnalyzer : DiagnosticAnalyzer
 {
@@ -50,8 +47,7 @@ public sealed class UnsupportedMethodReturnTypeAnalyzer : DiagnosticAnalyzer
             attribute => NextUnitAttributeNames.TestAndLifecycle.Contains(
                 attribute.AttributeClass?.ToDisplayString() ?? ""));
 
-    // async void is classified as Void and therefore accepted here; AsyncVoidTestAnalyzer reports
-    // it, so classifying it as unsupported would produce two diagnostics for one method.
+    // async void counts as Void here, because AsyncVoidTestAnalyzer already reports it.
     private static bool IsSupportedReturnType(
         IMethodSymbol method,
         KnownReturnTypes knownTypes) =>

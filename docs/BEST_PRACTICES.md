@@ -283,6 +283,7 @@ assembly-scoped hooks only because VSTest has no session boundary, a `Session` h
 all, so a suite on that adapter has to put the setup in `Assembly` scope. `Test` and `Class` hooks
 can be instance methods. Both scopes are inherited from a base test class.
 `Assembly` and `Session` hooks are not inherited, and stay with the assembly that declared them.
+`LifecycleScope.Discovery` is reserved: a hook with that scope never runs, and nothing reports it.
 
 ## Parallel Execution
 

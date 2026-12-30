@@ -303,7 +303,6 @@ public class GeneratorIntegrationTests
     [InlineData(true)]
     public async Task StaticArraySizeMatchesAdmittedRowsWhenInputsConflictAsync(bool compact)
     {
-        // The standalone generator can see invalid counts without the NU0023 analyzer.
         const string source = """
             using System.Linq;
             using System.Threading;

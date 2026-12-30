@@ -38,10 +38,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryPolicyAccessibilityAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// A public policy nested in a private type is just as unreachable, which is why the whole
-    /// containing chain is walked rather than only the policy itself.
-    /// </summary>
     [Fact]
     public async Task PublicPolicyNestedInPrivateType_ReportsDiagnosticAsync()
     {
@@ -71,10 +67,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryPolicyAccessibilityAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// A file-local type reports internal accessibility but can only be named inside its own file,
-    /// so visibility alone is not the whole test.
-    /// </summary>
     [Fact]
     public async Task FileLocalPolicy_ReportsDiagnosticAsync()
     {
@@ -101,10 +93,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryPolicyAccessibilityAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// A reachable generic policy still cannot be named when one of its type arguments is not, so the
-    /// arguments are walked as well as the containing chain.
-    /// </summary>
     [Fact]
     public async Task PolicyWithInaccessibleTypeArgument_ReportsDiagnosticAsync()
     {
@@ -202,10 +190,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryPolicyAccessibilityAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// An unresolved policy type already has its own compiler error, so NU0016 must not pile a
-    /// visibility complaint on top of it.
-    /// </summary>
     [Fact]
     public async Task UnresolvedPolicyType_ReportsOnlyTheCompilerErrorAsync()
     {

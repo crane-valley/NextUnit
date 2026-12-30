@@ -5,23 +5,8 @@ using NextUnit.Core;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Creates test class instances, injecting the test output and context a class asks for.
-/// </summary>
-/// <remarks>
-/// The generator emits a factory delegate for every test class it can see, so the reflection path
-/// here is the fallback for classes the generator did not process, such as those discovered through
-/// a hand-built descriptor.
-/// </remarks>
 internal static class TestInstanceActivator
 {
-    /// <summary>
-    /// Creates a test class instance with appropriate constructor injection.
-    /// </summary>
-    /// <param name="testCase">The test descriptor containing the generated factory or class type.</param>
-    /// <param name="testOutput">The test output capture to inject into the constructor.</param>
-    /// <param name="testContext">The test context capture to inject into the constructor.</param>
-    /// <returns>A new instance of the test class.</returns>
     public static object Create(
         TestCaseDescriptor testCase,
         ITestOutput testOutput,
@@ -49,8 +34,6 @@ internal static class TestInstanceActivator
         ITestOutput testOutput,
         ITestContext testContext)
     {
-        // Find the best matching constructor in a single pass
-        // Priority: 2-param > 1-param ITestContext > 1-param ITestOutput > parameterless
         var constructors = testClass.GetConstructors();
 
         ConstructorInfo? twoParamCtor = null;
@@ -95,7 +78,6 @@ internal static class TestInstanceActivator
             }
         }
 
-        // Return based on priority
         if (twoParamCtor is not null)
         {
             return twoParamContextFirst

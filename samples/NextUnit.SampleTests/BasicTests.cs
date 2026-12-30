@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Basic test examples demonstrating NextUnit core functionality.
-/// </summary>
 public class BasicTests
 {
     [Test]

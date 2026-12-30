@@ -2,9 +2,6 @@ using NextUnit;
 
 namespace ClassLibrary.Sample.Tests;
 
-/// <summary>
-/// Tests for the OrderProcessor class, demonstrating business logic testing.
-/// </summary>
 public class OrderProcessorTests
 {
     private readonly OrderProcessor _processor = new();
@@ -12,7 +9,6 @@ public class OrderProcessorTests
     [Test]
     public void ValidateOrder_ValidOrder_ReturnsValid()
     {
-        // Arrange
         var order = new Order
         {
             Id = "ORD-001",
@@ -22,10 +18,8 @@ public class OrderProcessorTests
             }
         };
 
-        // Act
         var result = _processor.ValidateOrder(order);
 
-        // Assert
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);
     }
@@ -186,9 +180,6 @@ public class OrderProcessorTests
         Assert.Equal(80.00m, order.Total);
     }
 
-    /// <summary>
-    /// Demonstrates parameterized tests for multiple coupon codes.
-    /// </summary>
     [Test]
     [TestData(nameof(CouponTestCases))]
     public void ApplyCoupon_VariousCoupons_AppliesCorrectDiscount(string couponCode, decimal expectedDiscount)
@@ -207,7 +198,6 @@ public class OrderProcessorTests
         Assert.Equal(expectedDiscount, order.DiscountPercentage);
     }
 
-    // Test data provider
     public static IEnumerable<object[]> CouponTestCases()
     {
         yield return new object[] { "SAVE10", 10m };

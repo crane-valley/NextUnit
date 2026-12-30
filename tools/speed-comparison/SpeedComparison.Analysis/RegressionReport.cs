@@ -2,10 +2,8 @@ using System.Text;
 
 namespace SpeedComparison.Analysis;
 
-/// <summary>Renders the detailed Markdown report for the command line and workflow artifact.</summary>
 public static class RegressionReport
 {
-    /// <summary>Renders <paramref name="result"/>.</summary>
     public static string Render(GateResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -22,8 +20,6 @@ public static class RegressionReport
             "- Series: "
             + (result.Series == GateSeries.Baseline
                 ? "baseline, eligible to confirm a repeat (append separately)"
-                // Every run that is not appended reads this way, including a manual dispatch on a side
-                // branch, so the label describes what the run does rather than guessing what triggered it.
                 : "read-only, not appended to the history"));
         if (result.SkippedRecordCount > 0)
         {
@@ -33,7 +29,6 @@ public static class RegressionReport
 
         if (result.ReferenceVersionChanges.Count > 0)
         {
-            // An upgrade can move same-mode ratios; naming it supplies context, not proof of causality.
             builder.AppendLine(
                 "- Reference frameworks changed since the last comparable run: "
                 + string.Join(", ", result.ReferenceVersionChanges));

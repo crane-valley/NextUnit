@@ -3,20 +3,8 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the runtime half of a <c>[ClassDataSource]</c> whose type offers more than one row type:
-/// the descriptors here are built by hand exactly as the generator emits them, so the reader and
-/// the expander are exercised without going through a full generator run.
-/// </summary>
-/// <remarks>
-/// These sources are non-disposable and use <see cref="SharedType.None"/>. Ownership of
-/// disposable sources is covered by <c>SharedInstanceStoreTests</c>.
-/// </remarks>
 public sealed class ClassDataSourceRowReaderTests
 {
-    /// <summary>
-    /// The arm the reader names is the arm the run reads, which is the point of the reader.
-    /// </summary>
     [Fact]
     public void ExpandSingle_SourceWithTwoArms_ReadsTheNamedArm()
     {
@@ -28,12 +16,6 @@ public sealed class ClassDataSourceRowReaderTests
         Assert.Equal(new object?[] { TypedArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The same source read the way the expander used to read every instance, pinning what the
-    /// reader changes: the store hands the instance over as <c>object</c> and the expander reads it
-    /// back as a non-generic <c>IEnumerable</c>, which dispatches to whatever the source type mapped
-    /// that interface to -- here the arm nothing validated.
-    /// </summary>
     [Fact]
     public void ExpandSingle_SourceWithTwoArms_ReadUntyped_ReadsTheNonGenericArm()
     {
@@ -43,11 +25,6 @@ public sealed class ClassDataSourceRowReaderTests
         Assert.Equal(new object?[] { UntypedArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The readers are read by the index of the source they belong to, so the second source's reader
-    /// is never applied to the first. A compacted array would cast one instance through the other's
-    /// row type, which is the failure this alignment exists to prevent.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ReaderOnTheSecondSourceOnly_LeavesTheFirstOnItsDirectRead()
     {
@@ -62,10 +39,6 @@ public sealed class ClassDataSourceRowReaderTests
         Assert.Equal(new object?[] { TypedArmValue }, testCases[1].Arguments);
     }
 
-    /// <summary>
-    /// A reader that finds no rows to read contributes none, which is what a non-enumerable instance
-    /// has always contributed. The sources beside it are unaffected.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ReaderReturningNull_ContributesNoRows()
     {
@@ -77,11 +50,6 @@ public sealed class ClassDataSourceRowReaderTests
         Assert.Equal(new object?[] { SingleArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// An instance the reader cannot read reports the source type, rather than an
-    /// <c>InvalidCastException</c> naming two types the user never wrote. Only a hand-built
-    /// descriptor reaches this: the generator emits the reader and the type together.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ReaderThatCannotReadTheInstance_NamesTheSourceType()
     {
@@ -119,10 +87,6 @@ public sealed class ClassDataSourceRowReaderTests
         }
     }
 
-    /// <summary>
-    /// Implements the element interface twice, with a third, non-generic implementation that agrees
-    /// with the untyped arm -- the arm a runtime that reads through <c>IEnumerable</c> gets.
-    /// </summary>
     private sealed class DualRows : IEnumerable<object[]>, IEnumerable<TestDataRow<int>>
     {
         IEnumerator<object[]> IEnumerable<object[]>.GetEnumerator() => Untyped().GetEnumerator();

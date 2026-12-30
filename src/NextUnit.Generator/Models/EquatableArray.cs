@@ -3,15 +3,7 @@ using System.Collections.Immutable;
 
 namespace NextUnit.Generator.Models;
 
-/// <summary>
-/// An <see cref="ImmutableArray{T}"/> wrapper that compares by value.
-/// </summary>
-/// <remarks>
-/// Incremental generator pipeline models must have value equality: <see cref="ImmutableArray{T}"/>
-/// compares by the underlying array reference, so a model holding one never equals a freshly built
-/// copy and every rerun invalidates the cached source output.
-/// </remarks>
-/// <typeparam name="T">The element type.</typeparam>
+// ImmutableArray<T> compares by reference, so a rebuilt model would never match its cached copy.
 internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnumerable<T>
     where T : IEquatable<T>
 {
@@ -48,9 +40,7 @@ internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnu
             return false;
         }
 
-        // Indexed loop instead of SequenceEqual: this comparison runs for every cached pipeline
-        // model on every incremental pass, and the enumerable-based path allocates enumerator boxes.
-        // The default comparer stays null-safe for reference-type elements without boxing.
+        // This runs for every cached model on every pass, and SequenceEqual would box enumerators.
         var comparer = EqualityComparer<T>.Default;
         for (var i = 0; i < _values.Length; i++)
         {
@@ -74,8 +64,6 @@ internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnu
 
         unchecked
         {
-            // Same rationale as Equals: the default comparer hashes value-type elements without
-            // boxing and returns 0 for null reference-type elements.
             var comparer = EqualityComparer<T>.Default;
             var hash = 17;
             foreach (var value in _values)
@@ -87,8 +75,6 @@ internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnu
         }
     }
 
-    // The struct enumerator keeps foreach allocation-free; the interface implementations below
-    // exist only for LINQ consumers, which pay for the box regardless.
     public ImmutableArray<T>.Enumerator GetEnumerator() =>
         (_values.IsDefault ? ImmutableArray<T>.Empty : _values).GetEnumerator();
 

@@ -6,10 +6,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that warns about lifecycle methods (Before/After) that may throw exceptions.
-/// This is an Info-level diagnostic since exception handling in lifecycle methods is advisory.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LifecycleMethodAnalyzer : DiagnosticAnalyzer
 {
@@ -27,7 +23,6 @@ public sealed class LifecycleMethodAnalyzer : DiagnosticAnalyzer
     {
         var methodSyntax = (MethodDeclarationSyntax)context.Node;
 
-        // Check if method has [Before] or [After] attribute using LINQ
         var hasLifecycleAttribute = methodSyntax.AttributeLists
             .SelectMany(al => al.Attributes)
             .Select(attr => context.SemanticModel.GetSymbolInfo(attr, context.CancellationToken).Symbol)
@@ -40,7 +35,6 @@ public sealed class LifecycleMethodAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Check for throw statements that are not inside a try-catch
         if (methodSyntax.Body is null && methodSyntax.ExpressionBody is null)
         {
             return;
@@ -70,9 +64,6 @@ public sealed class LifecycleMethodAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    /// <summary>
-    /// Visits syntax nodes to find throw statements that are not wrapped in try-catch.
-    /// </summary>
     private sealed class ThrowStatementFinder : CSharpSyntaxWalker
     {
         private int _tryDepth;
@@ -81,7 +72,6 @@ public sealed class LifecycleMethodAnalyzer : DiagnosticAnalyzer
 
         public override void VisitTryStatement(TryStatementSyntax node)
         {
-            // Don't report throws inside try blocks that have catch clauses
             if (node.Catches.Count > 0)
             {
                 _tryDepth++;

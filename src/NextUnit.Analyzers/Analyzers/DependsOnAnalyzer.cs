@@ -5,9 +5,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects [DependsOn] attributes referencing non-existent test methods.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
 {
@@ -67,7 +64,6 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
         var method = (IMethodSymbol)context.Symbol;
         ImmutableHashSet<string>? testMethodNames = null;
 
-        // Check each [DependsOn] attribute
         foreach (var attribute in method.GetAttributes())
         {
             if (attribute.AttributeClass?.ToDisplayString() != NextUnitAttributeNames.DependsOn)
@@ -79,7 +75,6 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
                 containingType,
                 static type => GetTestMethodNames(type));
 
-            // Get the constructor arguments (the params string[] dependencies)
             var constructorArgs = attribute.ConstructorArguments;
             if (constructorArgs.Length == 0)
             {
@@ -95,7 +90,6 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
             }
             else if (dependenciesArg.Kind == TypedConstantKind.Primitive && dependenciesArg.Value is string)
             {
-                // Single string argument (not params)
                 dependencies = ImmutableArray.Create(dependenciesArg);
             }
             else
@@ -110,9 +104,6 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                // Check if the dependency exists
-                // For simple names (no dot), look in the same class
-                // For qualified names (with dot), extract and validate
                 var dotIndex = dependencyName.LastIndexOf('.');
                 string methodName;
 
@@ -121,7 +112,6 @@ public sealed class DependsOnAnalyzer : DiagnosticAnalyzer
                     var classPart = dependencyName.Substring(0, dotIndex);
                     methodName = dependencyName.Substring(dotIndex + 1);
 
-                    // Skip validation if referencing a different class
                     if (!string.Equals(classPart, containingType.Name, StringComparison.Ordinal) &&
                         !classPart.EndsWith("." + containingType.Name, StringComparison.Ordinal))
                     {

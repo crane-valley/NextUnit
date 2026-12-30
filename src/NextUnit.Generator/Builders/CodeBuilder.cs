@@ -7,13 +7,6 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Builders;
 
-/// <summary>
-/// Builds single-line code literals and delegates for the generated test registry.
-/// </summary>
-/// <remarks>
-/// Everything here is layout-free: multi-line, indented output belongs to the emitters, which own
-/// a <see cref="CodeWriter"/> and therefore the nesting context.
-/// </remarks>
 internal static class CodeBuilder
 {
     private static string Identifier(string name) =>
@@ -119,25 +112,6 @@ internal static class CodeBuilder
             test.MethodName);
     }
 
-    /// <summary>
-    /// Builds the factory the runtime calls to obtain the test class instance.
-    /// </summary>
-    /// <remarks>
-    /// An abstract class gets a factory that fails with the reason instead of no factory at all.
-    /// Emitting nothing hands the case to the reflection fallback, which reports whatever
-    /// <c>Activator.CreateInstance</c> says about a type the user never asked it to build; naming the
-    /// class and the ways out is the same trade <see cref="BuildUnreachableDataSourceProvider"/>
-    /// makes. A static test whose class inherits an instance <c>[Before]</c> or <c>[After]</c> hook
-    /// reaches it: the hook needs an instance the static test never required.
-    /// <para>
-    /// A class with no public constructor is treated the same way, and the reflection fallback is
-    /// not an answer for it: <c>Type.GetConstructors()</c> returns public constructors only, and the
-    /// last resort there is <c>Activator.CreateInstance(Type)</c>, which is public-only as well. The
-    /// two agree exactly -- no public constructor means neither path can build the class -- so the
-    /// only thing emitting nothing bought was a <c>MissingMethodException</c> naming no test and no
-    /// remedy.
-    /// </para>
-    /// </remarks>
     public static string BuildTestClassFactory(
         string typeName,
         TestClassConstructorKind constructorKind,
@@ -174,15 +148,7 @@ internal static class CodeBuilder
         };
     }
 
-    /// <summary>
-    /// Builds an expression that fails with the reason the class cannot be constructed.
-    /// </summary>
-    /// <remarks>
-    /// A factory that throws rather than no factory at all, so the failure names the test class and
-    /// the way out instead of arriving as whatever the reflection fallback says about a type the
-    /// user never asked it to build. The same trade
-    /// <see cref="BuildUnreachableDataSourceProvider"/> makes.
-    /// </remarks>
+    // Without a factory, the runtime falls back to reflection and its error names no test.
     private static string BuildUnconstructableInstance(string message) =>
         "throw new global::System.InvalidOperationException(" +
         AttributeHelper.ToLiteral(message) +
@@ -196,16 +162,6 @@ internal static class CodeBuilder
             ? "null"
             : $"static () => (object?){BuildMemberAccess(typeName, memberName, memberKind)}";
 
-    /// <summary>
-    /// Builds the synchronous provider for a <c>[TestData]</c> member, which is emitted only for a
-    /// synchronous source. An asynchronous member is reached through
-    /// <see cref="BuildAsyncTestDataSourceProvider"/> instead, and emitting both would make the
-    /// runtime invoke the member twice.
-    /// </summary>
-    /// <remarks>
-    /// Naming the row type pins ambiguous sources and reference indexes to their typed enumerator
-    /// before the runtime receives the result as a non-generic <c>IEnumerable</c>.
-    /// </remarks>
     public static string BuildTestDataSourceProvider(
         string typeName,
         string memberName,
@@ -232,23 +188,6 @@ internal static class CodeBuilder
             ? $"{typeName}.{Identifier(memberName)}()"
             : $"{typeName}.{Identifier(memberName)}";
 
-    /// <summary>
-    /// Builds the asynchronous provider for a <c>[TestData]</c> member, or <c>null</c> when the
-    /// member is not an asynchronous source the generator can bind.
-    /// </summary>
-    /// <remarks>
-    /// The adapter calls exist because C# has no async iterator lambda, so the conversion to an
-    /// untyped row sequence cannot be inlined here. Every emitted call binds its type argument
-    /// statically, which is what keeps the generated path free of runtime reflection.
-    /// <para>
-    /// The <c>IAsyncEnumerable&lt;T&gt;</c> arm names that type argument directly, and only for a
-    /// source that offers more than one row type. The task-wrapped arms take the awaited collection
-    /// type rather than the row type, and <c>Task&lt;TRows&gt;</c> admits exactly one inference, so
-    /// the row type reaches them through a converter instead: naming both at one call site would
-    /// need the collection type written as well, since C# cannot infer one type argument and take
-    /// the other.
-    /// </para>
-    /// </remarks>
     public static string? BuildAsyncTestDataSourceProvider(
         string typeName,
         string memberName,
@@ -279,46 +218,17 @@ internal static class CodeBuilder
         };
     }
 
-    /// <summary>
-    /// Formats the converter a task-wrapped adapter call reads its awaited collection through, or
-    /// the empty string to leave the collection read as a non-generic <c>IEnumerable</c>.
-    /// </summary>
-    /// <remarks>
-    /// The awaited collection reaches the adapter as <c>TRows</c>, which the runtime enumerates
-    /// through the non-generic <c>IEnumerable</c> unless something names an arm. The converter is
-    /// where the name goes, because the call site cannot write the row type without also writing
-    /// the collection type: inference is all-or-nothing per call.
-    /// </remarks>
+    // C# cannot infer the collection type once the row type is written, so the row type goes here.
     private static string FormatRowReaderArgument(string? rowTypeName) =>
         rowTypeName is null
             ? ""
             : $" static rows => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable<{rowTypeName}>(rows),";
 
-    /// <summary>
-    /// Formats the row type argument of the asynchronous enumerable adapter call, which the
-    /// descriptor supplies only for a source inference cannot resolve on its own.
-    /// </summary>
-    /// <remarks>
-    /// Naming the row type is what lets a source implementing <c>IAsyncEnumerable&lt;T&gt;</c> more
-    /// than once compile at all: inference has two candidates and reports <c>CS0411</c> against the
-    /// generated file. It also pins which arm is read to the one
-    /// <c>KnownDataSourceTypes.SelectRowType</c> chose, so the rows the run enumerates are the rows
-    /// <c>NU0009</c> validated rather than whichever arm inference happened to reach.
-    /// </remarks>
+    // Inference fails with CS0411 when a source implements IAsyncEnumerable<T> more than once.
     private static string FormatRowTypeArgument(string? rowTypeName) =>
         rowTypeName is null ? "" : $"<{rowTypeName}>";
 
-    /// <summary>
-    /// Builds the provider for a data source whose declaring type the generated registry cannot
-    /// name.
-    /// </summary>
-    /// <remarks>
-    /// The type appears only inside a string literal, so nothing here needs the visibility the
-    /// source lacks. A provider is emitted rather than none, because a source with no provider falls
-    /// back to reflecting over the test class, which would read a same-named member of that class
-    /// and silently supply the wrong rows. This fails on the row that asked for it and names both
-    /// the type and the rule that explains it.
-    /// </remarks>
+    // Without a provider, the runtime would read a same-named member of the test class instead.
     public static string BuildUnreachableDataSourceProvider(string typeName, string memberName) =>
         "static () => throw new global::System.InvalidOperationException(" +
         AttributeHelper.ToLiteral(
@@ -329,30 +239,13 @@ internal static class CodeBuilder
     public static string BuildDataSourceFactory(string typeName) =>
         $"static () => new {typeName}()";
 
-    /// <summary>
-    /// Builds the reader a <c>[ClassDataSource]</c> instance is enumerated through, or <c>null</c>
-    /// to leave the runtime on its non-generic read.
-    /// </summary>
-    /// <remarks>
-    /// A reader rather than a typed factory: the instance belongs to the shared instance store,
-    /// which creates it, shares it under the declared scope, and disposes it at the end of the
-    /// session. Wrapping the factory would hand the store a wrapper to dispose instead of the
-    /// source, so only the read is wrapped.
-    /// <para>
-    /// The cast names the arm; the store hands the instance over as <c>object</c>, and the
-    /// expander's own read of it is the non-generic <c>IEnumerable</c>, which dispatches to
-    /// whichever arm the source type mapped that interface to.
-    /// </para>
-    /// </remarks>
+    // The shared store disposes what its factory returns, so only the read may be wrapped.
     public static string? BuildClassDataSourceRowReader(string? rowTypeName) =>
         rowTypeName is null
             ? null
             : "static source => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
                 $"<{rowTypeName}>((global::System.Collections.Generic.IEnumerable<{rowTypeName}>)source)";
 
-    /// <summary>
-    /// Builds a lifecycle method delegate.
-    /// </summary>
     public static string BuildLifecycleMethodDelegate(
         string typeName,
         string methodName,
@@ -401,9 +294,6 @@ internal static class CodeBuilder
             _ => (null, $"global::System.Threading.Tasks.Task.FromException(new global::System.InvalidOperationException({AttributeHelper.ToLiteral($"Method '{typeName}.{methodName}' has an unsupported return type.")}))")
         };
 
-    /// <summary>
-    /// Builds a dependencies literal.
-    /// </summary>
     public static string BuildDependenciesLiteral(EquatableArray<string> dependencies)
     {
         if (dependencies.IsDefaultOrEmpty)
@@ -428,9 +318,6 @@ internal static class CodeBuilder
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Builds a string array literal.
-    /// </summary>
     public static string BuildStringArrayLiteral(EquatableArray<string> strings)
     {
         if (strings.IsDefaultOrEmpty)
@@ -455,9 +342,6 @@ internal static class CodeBuilder
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Builds a parameter types literal.
-    /// </summary>
     public static string BuildParameterTypesLiteral(EquatableArray<ParameterDescriptor> parameters)
     {
         if (parameters.IsDefaultOrEmpty)
@@ -482,9 +366,6 @@ internal static class CodeBuilder
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Builds a dependency infos literal array.
-    /// </summary>
     public static string BuildDependencyInfosLiteral(EquatableArray<DependencyDescriptor> dependencyInfos)
     {
         if (dependencyInfos.IsDefaultOrEmpty)

@@ -122,18 +122,13 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                         throw;
                     }
 
-                    // Intentionally catch broadly to prevent a single bad assembly from
-                    // aborting execution of all test sources, but preserve full diagnostics
                     AdapterDiagnostics.ReportSourceFailure(frameworkHandle, "running tests", source, ex);
                 }
             }
         }
         finally
         {
-            // The whole run is the session equivalent here: VSTest has no session boundary, but the
-            // end of the run is the point past which no test can still reach a shared instance. Every
-            // source is covered at once rather than one at a time, because a PerSession instance is
-            // keyed by data source type alone, so two sources referencing one shared library share it.
+            // At the end of the whole run, because two sources can share one PerSession instance.
             try
             {
                 SharedInstanceCleanup.Run(frameworkHandle, store);
@@ -192,18 +187,13 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                         throw;
                     }
 
-                    // Intentionally catch broadly to prevent a single bad assembly from
-                    // aborting execution of all test sources, but preserve full diagnostics
                     AdapterDiagnostics.ReportSourceFailure(frameworkHandle, "running tests", sourceGroup.Key, ex);
                 }
             }
         }
         finally
         {
-            // The whole run is the session equivalent here: VSTest has no session boundary, but the
-            // end of the run is the point past which no test can still reach a shared instance. Every
-            // source is covered at once rather than one at a time, because a PerSession instance is
-            // keyed by data source type alone, so two sources referencing one shared library share it.
+            // At the end of the whole run, because two sources can share one PerSession instance.
             try
             {
                 SharedInstanceCleanup.Run(frameworkHandle, store);
@@ -231,7 +221,6 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             _cancelling = true;
         }
 
-        // Callbacks can finish the run synchronously. The last participant disposes its source.
         try
         {
             source.Cancel();
@@ -282,21 +271,12 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             allTestCases.AddRange(testCases);
         }
 
-        // An exact static ID can also be a dynamic overload's base ID. Only unresolved
-        // selections should trigger expansion, including any rows selected alongside it.
+        // An exact static ID can also be a dynamic overload's base ID, so only unresolved IDs trigger expansion.
         var dynamicIds = testIdsToRun?.ToHashSet(StringComparer.Ordinal);
         dynamicIds?.ExceptWith(allTestCases.Select(test => test.Id.Value));
         var selectedDescriptorIds = dynamicIds is null ? null : BuildSelectedDescriptorIds(dynamicIds);
         var selectedSourceIds = dynamicIds is null ? null : BuildSelectedSourceIds(dynamicIds);
 
-        // The run token is threaded into [TestData] expansion so an asynchronous data source is
-        // interruptible; TestDataExpander does the blocking drain that this synchronous contract
-        // requires, in one documented place rather than here.
-        //
-        // A deferred source still yields only its placeholder here, which is what makes the
-        // testIdsToRun filter below work: discovery published that same placeholder id, so it is the
-        // id the user can have selected. The execution engine replaces the placeholder with the real
-        // rows once the selection has been applied.
         AddExpandedTests<TestDataDescriptor>(
             registryType,
             "TestDataDescriptors",
@@ -325,11 +305,9 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             RegistryDescriptorReader.CreateCombinedExpander(registryType, store),
             allTestCases);
 
-        // Filter tests if specific tests were requested
         if (testIdsToRun != null)
         {
-            // Derived once rather than rescanned per placeholder: a selection can hold thousands of
-            // ids, and matching each placeholder against all of them would grow with the product.
+            // Derived once, because matching each placeholder against thousands of IDs would grow with the product.
             var selectedRowGroupIds = BuildSelectedRowGroupIds(testIdsToRun);
 
             allTestCases = allTestCases
@@ -370,24 +348,18 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         }
         else
         {
-            // When running all tests (no specific selection), exclude explicit tests by default
-            // This matches the behavior of the Platform CLI without --explicit flag
-            // Users can still run explicit tests by selecting them specifically in Test Explorer
             allTestCases = allTestCases.Where(t => !t.IsExplicit).ToList();
         }
 
         if (testFilter is not null)
         {
-            // A descriptor's names and traits are incomplete: TestDataRow can supply both, so a
-            // representative descriptor match cannot safely exclude a source before enumeration.
+            // TestDataRow can supply names and traits, so a source cannot be excluded before it is enumerated.
             allTestCases = allTestCases.Where(test => VSTestCaseFactory.Matches(test, source, testFilter)).ToList();
         }
 
-        // Create execution engine and run tests
         var engine = new TestExecutionEngine();
         var sink = new VSTestResultSink(frameworkHandle, source);
 
-        // Get global assembly lifecycle methods from the registry
         var globalBeforeAssembly = AssemblyLoader.GetStaticPropertyValue<LifecycleMethodDelegate[]>(
             registryType, "GlobalBeforeAssemblyMethods");
         var globalAfterAssembly = AssemblyLoader.GetStaticPropertyValue<LifecycleMethodDelegate[]>(
@@ -474,40 +446,11 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         return selectedSourceIds!.Contains(sourceId);
     }
 
-    /// <summary>
-    /// Reports whether a deferred placeholder stands for one of the rows the user selected.
-    /// </summary>
-    /// <remarks>
-    /// A deferred row's id comes into existence only when a run produces it, but VSTest remembers
-    /// the test cases it saw in results, so the user can select one of those rows and run it again.
-    /// Discovery still offers nothing but the placeholder, whose id is the row id without its
-    /// <c>[index]</c> suffix, so an exact-id filter would drop it and the run would do nothing at
-    /// all -- a silent no-op in Test Explorer. Selecting a row therefore reruns its whole group,
-    /// which is the documented granularity of a deferred source.
-    /// <para>
-    /// The deferred check comes first so an ordinary test case, which is selected by its exact id,
-    /// can never be pulled into a run by a row id that happens to extend it.
-    /// </para>
-    /// </remarks>
+    // VSTest remembers row IDs from earlier results, but discovery offers only the placeholder. Without this,
+    // running such a row again would do nothing.
     internal static bool StandsForSelectedRow(TestCaseDescriptor testCase, HashSet<string> selectedRowGroupIds) =>
         testCase.DeferredDataSource is not null && selectedRowGroupIds.Contains(testCase.Id.Value);
 
-    /// <summary>
-    /// Maps every selected row id back to the id of the group it was expanded from.
-    /// </summary>
-    /// <remarks>
-    /// A row id is its group's id followed by an <c>[index]</c> suffix, so dropping the suffix
-    /// yields the id discovery published. Selected ids that do not end in such a suffix are not row
-    /// ids and contribute nothing; they are already matched exactly by the caller.
-    /// <para>
-    /// A <c>[Repeat]</c> iteration suffix is dropped first, because a repeated row's id ends in
-    /// <c>#n</c> rather than in <c>]</c> and would otherwise not be recognized as a row id at all --
-    /// selecting a repeated deferred row would then run nothing, which is the silent no-op this
-    /// whole path exists to prevent. Trimming it off an ordinary compile-time repeated case
-    /// contributes a group id that no placeholder can carry, since a placeholder id always names its
-    /// data source member after a <c>':'</c>.
-    /// </para>
-    /// </remarks>
     internal static HashSet<string> BuildSelectedRowGroupIds(IEnumerable<string> selectedTestIds)
     {
         var groupIds = new HashSet<string>(StringComparer.Ordinal);
@@ -530,13 +473,6 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         return start > 0 ? id[..start] : null;
     }
 
-    /// <summary>
-    /// Drops the trailing <c>#n</c> a repeated test case id carries.
-    /// </summary>
-    /// <remarks>
-    /// Only a run of digits after the last <c>#</c> is dropped, and only when there is at least one,
-    /// so an id whose own text happens to contain a <c>#</c> is left alone.
-    /// </remarks>
     private static string TrimRepeatSuffix(string testId)
     {
         var suffixStart = testId.LastIndexOf('#');
@@ -586,7 +522,6 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         protected override Task PublishDetailedAsync(
             SharedTestResult result, TestCaseDescriptor test, TestResultDetails details, Exception? error)
         {
-            // Deferred rows were absent during discovery, so VSTest also needs traits at execution.
             var testCase = VSTestCaseFactory.CreateDetailed(test, source);
             var message = error is not null ? Diagnostics.Message(error)
                 : result.Outcome == Internal.TestOutcome.Skipped ? test.SkipReason ?? "Test was skipped" : null;

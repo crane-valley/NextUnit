@@ -26,11 +26,6 @@ public sealed class NextUnitTestExecutorTests
         Assert.Equal(7, descriptorIds.Count);
     }
 
-    /// <summary>
-    /// A deferred data source is discovered as one placeholder whose id is the row prefix without an
-    /// index, so selecting it in an IDE has to map back to the descriptor exactly as a row id does.
-    /// Without that, selecting the placeholder would expand no descriptor and run nothing.
-    /// </summary>
     [Fact]
     public void BuildSelectedDescriptorIds_MapsDeferredPlaceholderToItsDescriptor()
     {
@@ -42,11 +37,6 @@ public sealed class NextUnitTestExecutorTests
         Assert.Equal(2, descriptorIds.Count);
     }
 
-    /// <summary>
-    /// A deferred row's id exists only after a run has produced it, but VSTest keeps the test cases
-    /// it saw in results, so the user can select one and run it again. Discovery still offers only
-    /// the placeholder, so an exact-id filter would drop it and the rerun would silently do nothing.
-    /// </summary>
     [Fact]
     public void StandsForSelectedRow_PlaceholderOfASelectedRow_IsRetained()
     {
@@ -64,18 +54,13 @@ public sealed class NextUnitTestExecutorTests
         [
             "Tests.Other:TestProject.Tests.OtherRows[0]",
 
-            // Shares the placeholder id as a string prefix but belongs to a different data source,
-            // so dropping its index suffix yields a group id that is not this placeholder's.
+            // Shares the placeholder ID as a prefix but belongs to a different data source.
             $"{placeholder.Id.Value}Extra[0]"
         ]);
 
         Assert.False(NextUnitTestExecutor.StandsForSelectedRow(placeholder, selected));
     }
 
-    /// <summary>
-    /// The prefix rule applies only to placeholders. An ordinary test case is selected by its exact
-    /// id and must never be pulled into a run by a row id that happens to extend it.
-    /// </summary>
     [Fact]
     public void StandsForSelectedRow_OrdinaryTestCase_IsNotRetained()
     {
@@ -89,10 +74,6 @@ public sealed class NextUnitTestExecutorTests
         Assert.False(NextUnitTestExecutor.StandsForSelectedRow(testCase, selected));
     }
 
-    /// <summary>
-    /// A selected id that is not a row id contributes no group, so an ordinary selection cannot
-    /// widen a run by accident.
-    /// </summary>
     [Fact]
     public void BuildSelectedRowGroupIds_IgnoresIdsWithoutARowIndex()
     {
@@ -107,11 +88,6 @@ public sealed class NextUnitTestExecutorTests
         Assert.Empty(groupIds);
     }
 
-    /// <summary>
-    /// A repeated row id ends in its iteration suffix rather than in the row index, so the suffix
-    /// has to come off before the group is read. Without this, selecting a repeated deferred row
-    /// would match no placeholder and the run would do nothing at all.
-    /// </summary>
     [Fact]
     public void BuildSelectedRowGroupIds_DropsTheRepeatSuffixBeforeTheRowIndex()
     {
@@ -124,10 +100,6 @@ public sealed class NextUnitTestExecutorTests
         Assert.Equal("Tests.Deferred:TestProject.Tests.Rows", Assert.Single(groupIds));
     }
 
-    /// <summary>
-    /// The suffix is dropped only when it is a run of digits, so an id whose own text carries a
-    /// <c>#</c> is still read as itself.
-    /// </summary>
     [Fact]
     public void BuildSelectedRowGroupIds_KeepsANonNumericHashSuffix()
     {

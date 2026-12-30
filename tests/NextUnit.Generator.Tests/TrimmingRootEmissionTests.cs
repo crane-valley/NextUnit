@@ -2,16 +2,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins which types the registry roots for trimming with <c>[DynamicDependency]</c>.
-/// </summary>
-/// <remarks>
-/// A root holds every member of its type against the trimmer, and it is also a <c>typeof(T)</c>
-/// compiled into the consumer's assembly. So a root for a source no row comes from costs published
-/// size and, when the source is a private or protected nested type, fails the consumer's build with
-/// <c>CS0122</c> in a file they did not write. The roots therefore follow the partition that decides
-/// which sources are emitted, not the raw list of declared ones.
-/// </remarks>
 public class TrimmingRootEmissionTests
 {
     [Fact]
@@ -44,10 +34,6 @@ public class TrimmingRootEmissionTests
         Assert.Contains(RootFor("global::TestProject.Rows"), registry);
     }
 
-    /// <summary>
-    /// The positive half for the `[TestData]` bucket. An explicit `MemberType` is the shape that
-    /// exercises it: without one the member owner is the test class, which is rooted anyway.
-    /// </summary>
     [Fact]
     public async Task TestDataMemberType_IsRootedAsync()
     {
@@ -75,10 +61,6 @@ public class TrimmingRootEmissionTests
         Assert.Contains(RootFor("global::TestProject.Fixtures"), registry);
     }
 
-    /// <summary>
-    /// The positive half for the combined bucket, which roots two type names per source: the member
-    /// owner of a `[ValuesFromMember]` and the class type of a `[ValuesFrom&lt;T&gt;]`.
-    /// </summary>
     [Fact]
     public async Task CombinedParameterSourceTypes_AreRootedAsync()
     {
@@ -116,10 +98,6 @@ public class TrimmingRootEmissionTests
         Assert.Contains(RootFor("global::TestProject.Letters"), registry);
     }
 
-    /// <summary>
-    /// The parameter-level source wins the partition, so the method-level one expands nothing and is
-    /// written into no descriptor. Rooting it would hold a dead type.
-    /// </summary>
     [Fact]
     public async Task ClassDataSourceShadowedByParameterSource_IsNotRootedAsync()
     {
@@ -151,10 +129,6 @@ public class TrimmingRootEmissionTests
         Assert.Contains(RootFor("global::TestProject.DataTests"), registry);
     }
 
-    /// <summary>
-    /// The same shadowing applies to a <c>[TestData]</c> member type, which the partition passes over
-    /// for the identical reason.
-    /// </summary>
     [Fact]
     public async Task TestDataMemberTypeShadowedByParameterSource_IsNotRootedAsync()
     {
@@ -182,11 +156,6 @@ public class TrimmingRootEmissionTests
         Xunit.Assert.DoesNotContain(RootFor("global::TestProject.Fixtures"), registry, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The whole point of dropping the root: a private nested source the registry no longer names
-    /// cannot fail the consumer's build with <c>CS0122</c>. Asserting on the registry text alone
-    /// would not catch a reference emitted somewhere the assertions do not look.
-    /// </summary>
     [Fact]
     public async Task ShadowedPrivateNestedClassDataSource_CompilesAsync()
     {

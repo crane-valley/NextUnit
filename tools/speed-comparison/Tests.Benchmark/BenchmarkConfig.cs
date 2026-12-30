@@ -16,10 +16,8 @@ public class BenchmarkConfig : ManualConfig
         AddLogger(ConsoleLogger.Default);
         AddExporter(MarkdownExporter.GitHub);
 
-        // Add the framework version column
         AddColumn(new FrameworkVersionColumn());
 
-        // Add default columns
         AddColumn(TargetMethodColumn.Method);
         AddColumn(StatisticColumn.Mean);
         AddColumn(StatisticColumn.Error);

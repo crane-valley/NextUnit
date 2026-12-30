@@ -319,11 +319,7 @@ public sealed class GeneratedExecutionPathTests
         var (generatedRegistry, outputCompilation) = RunGenerator(source);
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        // "G9" for float and "G17" for double guarantee round-trip precision on every
-        // runtime, unlike the bare (culture-invariant, no-format) ToString() this
-        // generator used to call, which can fall back to 15/7 significant digits on
-        // some hosts and round float.MaxValue/double.MaxValue (and MinValue) out of
-        // the type's representable range.
+        // The default format rounds these out of range when the generator runs on .NET Framework.
         Xunit.Assert.Contains("3.40282347E+38f", generatedRegistry);
         Xunit.Assert.Contains("-3.40282347E+38f", generatedRegistry);
         Xunit.Assert.Contains("1.7976931348623157E+308d", generatedRegistry);

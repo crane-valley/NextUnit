@@ -3,7 +3,8 @@
 ## Language Rules
 
 - All **source code comments** must be **English**.
-- Code comments should explain **why**, not what.
+- Add a comment only to say **why** code differs from the standard implementation, where nobody could
+  tell without it. Nothing else gets a comment, except that the public API may have XML documentation.
 
 ## Environment & Versions
 
@@ -19,7 +20,6 @@
 
 - Prefer readable and robust code.
 - Match existing naming conventions and project style.
-- Comments must be concise and written in English.
 - Always assume that code should be formatted with
   `dotnet format`:
   - Suggest running `dotnet format` after significant edits.
@@ -35,7 +35,7 @@
 
 ## Interaction Rules
 
-- Code blocks → language only + English comments.
+- Code blocks → language only.
 - Avoid unnecessary dependencies or boilerplate.
 
 ## Conflict Resolution

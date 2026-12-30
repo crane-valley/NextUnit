@@ -3,17 +3,12 @@ using System.IO.Compression;
 
 namespace NextUnit.ReleaseVerify.Tests;
 
-/// <summary>
-/// Covers the structural rules the release workflow relies on to decide that a published package is
-/// repository signed by nuget.org.
-/// </summary>
 public sealed class RepositorySignatureVerifierTests
 {
     private const string NuGetServiceIndex = "https://api.nuget.org/v3/index.json";
     private const string OtherServiceIndex = "https://pkgs.example.invalid/v3/index.json";
 
-    // A real ESS commitment type (proof-of-delivery) that carries no meaning for NuGet, standing in
-    // for a value added to the specification after this tool was written.
+    // A real commitment type without a meaning for NuGet, standing in for a value added later.
     private const string UnknownCommitmentTypeOid = "1.2.840.113549.1.9.16.6.3";
 
     [Fact]
@@ -69,9 +64,7 @@ public sealed class RepositorySignatureVerifierTests
         string package = CreatePackageWithUnreadableSignatureEntry();
         try
         {
-            // Pinned here rather than left to the fixture: this case only proves anything while the
-            // archive still opens and still names the entry, because that is what puts the failure
-            // past the open call and inside the part of the read the guard had to be widened for.
+            // The case proves something only while the archive opens and names the entry.
             using (ZipArchive archive = ZipFile.OpenRead(package))
             {
                 Assert.Equal(
@@ -184,15 +177,7 @@ public sealed class RepositorySignatureVerifierTests
         Assert.Contains("2 repository countersignatures", exception.Message);
     }
 
-    /// <summary>
-    /// Builds a package that opens cleanly but whose signature entry cannot be read.
-    /// </summary>
-    /// <remarks>
-    /// The central directory at the end of the file is left intact, so the archive opens and the
-    /// entry is found, and only the entry payload is damaged: the failure lands on the read. A file
-    /// that is simply not a zip fails inside the open instead, which the narrower guard this test
-    /// exists for already covered.
-    /// </remarks>
+    // The central directory stays intact, so only reading the entry fails.
     private static string CreatePackageWithUnreadableSignatureEntry()
     {
         string path = Path.Combine(Path.GetTempPath(), $"nextunit-release-verify-{Guid.NewGuid():N}.nupkg");
@@ -204,16 +189,12 @@ public sealed class RepositorySignatureVerifierTests
 
         byte[] bytes = File.ReadAllBytes(path);
 
-        // The payload of the only entry follows its local header, whose fixed part is 30 bytes and
-        // whose variable part is the two lengths that header carries. Reading them is what makes
-        // the offset a fact about this archive rather than an assumption about the writer.
+        // The payload follows a header of 30 bytes plus the two lengths that the header carries.
         int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(26));
         int extraLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(28));
         int payloadStart = 30 + nameLength + extraLength;
 
-        // Mark the first deflate block with BTYPE 3, which the deflate specification reserves and
-        // no decoder accepts. Flipping arbitrary payload bytes instead would leave the test resting
-        // on what the compressor happened to emit for this input on this runtime.
+        // Deflate reserves block type 3, so every decoder rejects it. Flipping other bytes might still decode.
         bytes[payloadStart] |= 0b0000_0110;
         File.WriteAllBytes(path, bytes);
         return path;

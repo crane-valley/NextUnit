@@ -4,19 +4,7 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins that a matrix method is expanded once per compilation, and that the count the cap charges is
-/// the number of test cases the registry then contains.
-/// </summary>
-/// <remarks>
-/// The expansion is a pure function of the descriptor, so running it once and running it twice
-/// produce byte-identical generated text: there is no output-only way to tell the two apart, and the
-/// pin has to look at the seam instead. It looks at compiled IL rather than at the seam's types
-/// because <c>InternalsVisibleTo</c> is not available to this project -- <c>NextUnit.Shared</c> is
-/// linked into both <c>NextUnit.Core</c> and <c>NextUnit.Generator</c>, so making the generator's
-/// internals visible here makes <c>TestCaseExpansionPolicy</c> ambiguous (CS0433) in every test that
-/// already names it.
-/// </remarks>
+// A second expansion emits the same text, so only the compiled call sites can reveal it.
 public sealed class MatrixExpansionReuseTests
 {
     private const string ExpansionLimitId = "NEXTUNIT013";
@@ -24,9 +12,6 @@ public sealed class MatrixExpansionReuseTests
     private const string EmitterTypeName = "NextUnit.Generator.Emitters.RegistryEmitter";
     private const string ValidatorTypeName = "NextUnit.Generator.Validators.TestCaseExpansionValidator";
 
-    /// <summary>
-    /// Thirteen surviving combinations repeated twice, from sixteen before the exclusions.
-    /// </summary>
     private const string ExcludedMatrixSource = """
         using System.Linq;
         using NextUnit;
@@ -57,25 +42,12 @@ public sealed class MatrixExpansionReuseTests
         .Select(static field => (OpCode)field.GetValue(null)!)
         .ToDictionary(static opCode => opCode.Value);
 
-    /// <summary>
-    /// The emitter writes out the expansion it is handed. A call back into <c>MatrixHelper</c> here
-    /// would be a second Cartesian product and a second exclusion pass -- exclusions x combinations
-    /// x parameter width, with nothing bounding the exclusion count -- for an answer the validator
-    /// already computed.
-    /// </summary>
     [Fact]
     public void RegistryEmitter_DoesNotExpandTheMatrixAgain()
     {
         Assert.DoesNotContain(EmitterTypeName, ExpansionCallSites().Select(static site => site.Caller));
     }
 
-    /// <summary>
-    /// The whole generator holds two call sites into the expansion, both in the validator, one per
-    /// helper. Counted rather than deduplicated, and scanned across every type rather than the two
-    /// named above: a second expansion added beside the first, or moved into a third type, is the
-    /// regression this is here to catch, and either would survive a check that only asked which
-    /// distinct helpers some named type calls.
-    /// </summary>
     [Fact]
     public void TheExpansion_HasExactlyOneCallSitePerHelper()
     {
@@ -87,10 +59,6 @@ public sealed class MatrixExpansionReuseTests
             ExpansionCallSites());
     }
 
-    /// <summary>
-    /// The pairing is a struct, so a default instance is always constructible, and a default
-    /// <c>ImmutableArray</c> throws rather than reading as empty.
-    /// </summary>
     [Fact]
     public void ADefaultPairing_ReadsAsNoCombinations()
     {
@@ -102,10 +70,6 @@ public sealed class MatrixExpansionReuseTests
         Assert.Equal(0, combinations.GetType().GetProperty("Length")!.GetValue(combinations));
     }
 
-    /// <summary>
-    /// At the boundary the cap admits, the registry holds exactly as many test cases as the
-    /// projection counted -- exclusions applied, then repeated.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -124,11 +88,6 @@ public sealed class MatrixExpansionReuseTests
         Xunit.Assert.Equal(expected, registry);
     }
 
-    /// <summary>
-    /// One below that boundary the same method is rejected, and the number in the message is the
-    /// number of cases the test above found in the registry. The peak of the running product is 16,
-    /// under both caps, so what decides this case is the post-exclusion count alone.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -140,7 +99,6 @@ public sealed class MatrixExpansionReuseTests
         Assert.Equal(ExpansionLimitId, diagnostic.Id);
         Xunit.Assert.Contains("expands to 26 test cases", diagnostic.GetMessage());
 
-        // Reporting is only half of it: an over-limit method is dropped rather than emitted.
         Assert.Empty(registry);
     }
 
@@ -170,14 +128,6 @@ public sealed class MatrixExpansionReuseTests
         return (GeneratorDriverHarness.ReadRows(generated, "TestProject.MatrixTests", cancellationToken), diagnostics);
     }
 
-    /// <summary>
-    /// Every call site in the generator that reaches <c>MatrixHelper</c>, named by the type that
-    /// declares the calling method and the helper it calls.
-    /// </summary>
-    /// <remarks>
-    /// The helper's own internal calls are dropped: <c>ApplyExclusions</c> reaching its matcher is
-    /// the one expansion doing its work, not a second one.
-    /// </remarks>
     private static IReadOnlyList<(string Caller, string Method)> ExpansionCallSites()
     {
         var generator = typeof(NextUnitGenerator).Assembly;
@@ -194,10 +144,6 @@ public sealed class MatrixExpansionReuseTests
             .ToList();
     }
 
-    /// <summary>
-    /// The type a compiler-generated closure class belongs to, so a call moved into a lambda is
-    /// still attributed to the type whose source contains it.
-    /// </summary>
     private static string OutermostTypeName(Type type)
     {
         while (type.DeclaringType is { } declaring)
@@ -208,10 +154,6 @@ public sealed class MatrixExpansionReuseTests
         return type.FullName!;
     }
 
-    /// <summary>
-    /// Every method the type itself declares. Nested types are not walked, because the assembly-wide
-    /// scan reaches them on their own and would otherwise count their call sites twice.
-    /// </summary>
     private static IEnumerable<MethodBase> DeclaredMethods(Type type)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
@@ -228,13 +170,7 @@ public sealed class MatrixExpansionReuseTests
         }
     }
 
-    /// <summary>
-    /// Walks one method body instruction by instruction and resolves every call target.
-    /// </summary>
-    /// <remarks>
-    /// The walk decodes operand lengths rather than scanning for call opcodes directly, because an
-    /// operand byte can hold the same value as an opcode and a naive scan would resolve garbage.
-    /// </remarks>
+    // An operand byte can equal a call opcode, so operands are decoded instead of searched.
     private static IEnumerable<MethodBase> CalledMethods(MethodBase method)
     {
         var il = method.GetMethodBody()?.GetILAsByteArray();

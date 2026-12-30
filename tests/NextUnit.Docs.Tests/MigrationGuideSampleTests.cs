@@ -8,28 +8,8 @@ using NextUnit.Generator;
 
 namespace NextUnit.Docs.Tests;
 
-/// <summary>
-/// Compiles the NextUnit migration guide samples and standalone documentation examples.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The guides are the source of truth. Samples are extracted from the Markdown itself rather than
-/// mirrored in a parallel project, so a published sample cannot drift from a compiled one.
-/// </para>
-/// <para>
-/// The extracted samples run through the NextUnit source generator and the NextUnit analyzers as
-/// well as the compiler. For a sample that declares tests, that proves it is a usable test rather
-/// than merely valid C#: a data source without <c>[Test]</c>, a misnamed <c>[TestData]</c> member, or
-/// an unreachable retry policy is reported here exactly as it would be in a reader's project. A
-/// sample that only lists API signatures, such as the assertion listings in the xUnit guide,
-/// generates no tests, and what the check proves for it is that the calls still bind.
-/// </para>
-/// </remarks>
 public class MigrationGuideSampleTests
 {
-    /// <summary>
-    /// Guides whose NextUnit samples are compiled.
-    /// </summary>
     private static readonly string[] _guides =
     [
         "MIGRATION_FROM_NUNIT.md",
@@ -37,10 +17,6 @@ public class MigrationGuideSampleTests
         "MIGRATION_FROM_XUNIT.md",
     ];
 
-    /// <summary>
-    /// Fence languages the guides may use. An unlisted language fails the check, so a typo such as
-    /// <c>cs</c> or <c>cshrap</c> cannot quietly remove a sample from compilation.
-    /// </summary>
     private static readonly string[] _knownLanguages = ["bash", "csharp", "json", "text", "xml"];
 
     private const string GuidePrefix = "MIGRATION_FROM_";
@@ -60,20 +36,10 @@ public class MigrationGuideSampleTests
 
     private static readonly Lazy<ImmutableArray<DiagnosticAnalyzer>> _analyzers = new(CreateAnalyzers);
 
-    /// <summary>
-    /// A guide that stopped contributing samples would otherwise pass silently, so require a floor.
-    /// </summary>
     private const int MinimumSamplesPerGuide = 10;
 
-    /// <summary>
-    /// The category both the NextUnit analyzers and the NextUnit generator stamp on their
-    /// diagnostics.
-    /// </summary>
     private const string NextUnitCategory = "NextUnit";
 
-    /// <summary>
-    /// The diagnostic Roslyn reports when an analyzer throws instead of completing.
-    /// </summary>
     private const string AnalyzerFailureDiagnosticId = "AD0001";
 
     [Fact]
@@ -103,9 +69,7 @@ public class MigrationGuideSampleTests
             out var driverDiagnostics,
             cancellationToken);
 
-        // A generator that throws is reported as an ordinary compiler warning and yields a
-        // compilation with no generated output, so the run result is what proves generation
-        // actually happened rather than silently not running.
+        // A generator that throws is only a compiler warning, so the run result has to prove that it ran.
         var generatorFailures = driver.GetRunResult().Results
             .Where(result => result.Exception is not null)
             .Select(result => $"generator {result.Generator.GetGeneratorType().Name} threw: {result.Exception}")
@@ -168,9 +132,7 @@ public class MigrationGuideSampleTests
     {
         foreach (var guide in _guides)
         {
-            // A guide migrates from exactly one framework, so that is the only annotation it may
-            // carry. Accepting any framework name would let a NextUnit sample marked with the wrong
-            // one drop out of compilation while still looking annotated on purpose.
+            // Accepting any framework name would let a sample marked with the wrong one drop out of compilation.
             var sourceFramework = SourceFramework(guide);
 
             foreach (var block in LoadBlocks(guide))
@@ -201,24 +163,11 @@ public class MigrationGuideSampleTests
         }
     }
 
-    /// <summary>
-    /// The framework a guide migrates from, taken from its file name so that adding a guide needs no
-    /// second list to keep in step.
-    /// </summary>
     private static string SourceFramework(string guide) =>
         Path.GetFileNameWithoutExtension(guide)
             .Replace(GuidePrefix, string.Empty, StringComparison.Ordinal)
             .ToLowerInvariant();
 
-    /// <summary>
-    /// A compiler error always fails. A NextUnit diagnostic fails from warning severity upwards,
-    /// because several of them -- a data source without <c>[Test]</c>, an unresolved
-    /// <c>[DependsOn]</c> target -- ship as warnings, and a published sample that trips one is wrong
-    /// even though a reader's build would only warn. An analyzer that throws reports
-    /// <c>AD0001</c> as an ordinary warning outside the NextUnit category, which would otherwise let
-    /// this check pass on validation that never ran. Other warnings are left alone so the samples
-    /// are not dragged toward this repository's own analyzer settings.
-    /// </summary>
     private static bool IsFailure(Diagnostic diagnostic) =>
         diagnostic.Severity == DiagnosticSeverity.Error ||
         string.Equals(diagnostic.Id, AnalyzerFailureDiagnosticId, StringComparison.Ordinal) ||
@@ -236,9 +185,7 @@ public class MigrationGuideSampleTests
 
     private static SyntaxTree ParseSample(MarkdownCodeBlock block, CancellationToken cancellationToken)
     {
-        // The wrapper namespace deliberately does not start with "NextUnit": a sample nested under
-        // that namespace would resolve NextUnit types without a using directive, and the check would
-        // stop catching a sample that forgets one.
+        // Not under NextUnit: a sample there would compile without its using directive.
         var containerNamespace = $"MigrationGuideSamples.{Identifier(block.DocumentName)}.Line{block.FenceLine}";
         var prefix = $"{string.Join('\n', _sampleUsings)}\n\nnamespace {containerNamespace}\n{{\n";
 
@@ -258,7 +205,6 @@ public class MigrationGuideSampleTests
             return $"generated code: {diagnostic.Id}: {diagnostic.GetMessage()}";
         }
 
-        // Map the position back to the document so the failure names a line the author can open.
         var documentLine = sample.Value.FenceLine + 1 + (span.StartLinePosition.Line - prefixLines);
 
         return $"{sample.Value.DocumentName} line {documentLine}: {diagnostic.Id}: {diagnostic.GetMessage()}";
@@ -289,9 +235,7 @@ public class MigrationGuideSampleTests
 
     private static ImmutableArray<MetadataReference> CreateReferences()
     {
-        // The reference set is the shared framework plus what the NextUnit package brings, which is
-        // what a reader's project has. Referencing everything the test host loaded would let a
-        // sample compile against xUnit or Roslyn and still be published as NextUnit-only code.
+        // Only what a reader's project has. The test host's references would let an incomplete sample compile.
         var sharedFramework = Path.GetDirectoryName(typeof(object).Assembly.Location)
             ?? throw new InvalidOperationException("The shared framework directory could not be resolved.");
 
@@ -306,8 +250,7 @@ public class MigrationGuideSampleTests
         var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string
             ?? throw new InvalidOperationException("TRUSTED_PLATFORM_ASSEMBLIES is unavailable, so samples cannot be compiled.");
 
-        // The trusted list is the managed subset of the framework directory; enumerating the
-        // directory instead would pick up native libraries that carry no metadata.
+        // The directory itself also holds native libraries without metadata.
         var candidates = trusted
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))

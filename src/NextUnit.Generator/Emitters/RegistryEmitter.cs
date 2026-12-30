@@ -7,15 +7,8 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Emitters;
 
-/// <summary>
-/// Emits <c>GeneratedTestRegistry.g.cs</c>, the registry the test host reads at startup.
-/// </summary>
-/// <remarks>
-/// The type name, the property names, and the module initializer are a public contract: the VSTest
-/// adapter resolves <c>NextUnit.Generated.GeneratedTestRegistry</c> by string and reads these
-/// properties by name. Renaming anything emitted here breaks discovery at runtime rather than at
-/// compile time.
-/// </remarks>
+// The VSTest adapter finds this type and its properties by name, so a rename breaks
+// discovery at run time only.
 internal static class RegistryEmitter
 {
     public static string Emit(
@@ -135,8 +128,6 @@ internal static class RegistryEmitter
         writer.WriteLine("{");
     }
 
-    // Shared empty arrays keep the generated file smaller and avoid repeating the type resolution
-    // for every descriptor that has no lifecycle methods, categories or parameters.
     private static void EmitEmptyArrayFields(CodeWriter writer)
     {
         writer.WriteLine("private static readonly global::NextUnit.Internal.LifecycleMethodDelegate[] EmptyLifecycleMethods = [];");
@@ -243,8 +234,7 @@ internal static class RegistryEmitter
     {
         writer.Write($"public static global::NextUnit.Internal.LifecycleMethodDelegate[] {propertyName} {{ get; }} = ");
 
-        // An unreachable hook is dropped rather than emitted: NEXTUNIT015 already fails the build,
-        // and emitting the call would add a CS0122 in a file the user did not write.
+        // NEXTUNIT015 already fails the build. Emitting the hook would bury it under a CS0122.
         methods = methods.Where(method => method.IsReachable).ToList();
 
         if (methods.Count == 0)
@@ -268,40 +258,15 @@ internal static class RegistryEmitter
         writer.WriteLine();
     }
 
-    /// <summary>
-    /// Emits the compile-time cap this registry was generated under, so discovery bounds the same
-    /// method by the same number.
-    /// </summary>
-    /// <remarks>
-    /// Emitted for every registry rather than only when the project set the property. Absence would
-    /// have to mean "the default", which is the ambiguity this member exists to remove: discovery
-    /// could not then tell a project that never configured a cap from one whose registry predates
-    /// the member, and only the second may be read as the built-in default.
-    /// </remarks>
+    // Always emitted: discovery reads a missing member as a registry that predates the cap.
     private static void EmitMaxTestCasesPerMethod(CodeWriter writer, int maxTestCasesPerMethod)
     {
         writer.WriteLine($"public static int MaxTestCasesPerMethod {{ get; }} = {maxTestCasesPerMethod.ToString(CultureInfo.InvariantCulture)};");
         writer.WriteLine();
     }
 
-    /// <summary>
-    /// Roots every type the registry reaches only through reflection, or trimming and AOT publishing
-    /// drop it.
-    /// </summary>
-    /// <remarks>
-    /// The data source roots are read out of the partition rather than off the raw descriptors,
-    /// because the partition is what decides which sources are emitted at all. A method-level
-    /// <c>[ClassDataSource&lt;T&gt;]</c> or <c>[TestData]</c> on a method that also carries a
-    /// parameter-level source lands in <c>CombinedDataSourceTests</c>, so no descriptor and no
-    /// <c>new T()</c> factory is written for it and no row ever comes from it; rooting it anyway held
-    /// every member of a dead type against the trimmer. Dropping the root is also what lets
-    /// <c>NU0022</c> stop reporting a shadowed source: that root was the last thing naming <c>T</c>,
-    /// and the <c>CS0122</c> it produced on a private or protected nested source is the error the
-    /// rule exists to replace. The two moves are one change -- gating the rule while the root stayed
-    /// was tried in PR #234 and reverted, because it left the consumer with the bare compiler error.
-    /// The test class and the display name formatter are rooted for every test in every bucket, since
-    /// both are emitted whichever descriptor the test becomes.
-    /// </remarks>
+    // Read from the partition, not the raw descriptors: a shadowed data source yields no rows, and
+    // naming it here would replace its NU0022 with a CS0122.
     private static void EmitDynamicDependencies(CodeWriter writer, TestPartition partition)
     {
         var expandedSourceTypes = partition.TestDataTests
@@ -359,16 +324,8 @@ internal static class RegistryEmitter
         writer.WriteLine("}");
     }
 
-    /// <summary>
-    /// The hooks that apply to one test, base classes first.
-    /// </summary>
-    /// <remarks>
-    /// The inherited hooks come from the descriptor, which walked the base chain with symbols in
-    /// hand, and the test class own hooks from the two syntax providers, which is where they have
-    /// always come from. Joining the base levels here against the providers instead was rejected:
-    /// the providers see only this compilation, so a base class in a referenced assembly would keep
-    /// contributing nothing, silently, which is the failure this change exists to remove.
-    /// </remarks>
+    // The syntax providers see only this compilation, so hooks of a base class in another assembly
+    // come with the descriptor.
     private static TestLifecycleMethods LifecycleMethodsFor(
         Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
         TestMethodDescriptor test)
@@ -380,15 +337,6 @@ internal static class RegistryEmitter
         return TestLifecycleMethods.Create(test.InheritedLifecycleMethods, declared);
     }
 
-    /// <summary>
-    /// Splits the discovered tests by which registry property they belong to.
-    /// </summary>
-    /// <remarks>
-    /// A test carrying several data-source kinds lands in exactly one bucket, and the generator
-    /// reports the conflict as a diagnostic separately. The precedence lives in
-    /// <see cref="TestExpansionClassifier"/> rather than here, because the expansion validator
-    /// charges the cap by the same decision and computes the matrix bucket's combinations for it.
-    /// </remarks>
     private sealed class TestPartition
     {
         public long StaticCount { get; private set; }
@@ -417,7 +365,6 @@ internal static class RegistryEmitter
                 var kind = TestExpansionClassifier.Classify(test);
                 if (kind is TestExpansionKind.Regular or TestExpansionKind.Matrix)
                 {
-                    // Use the validated count, which already accounts for exclusions and repeats.
                     partition.StaticCount += emittable.ProjectedCount;
                     partition.HasStaticRepeats |= test.RepeatCount > 1 && emittable.ProjectedCount > 0;
                 }
@@ -450,10 +397,6 @@ internal static class RegistryEmitter
         }
     }
 
-    /// <summary>
-    /// The Assembly and Session scoped lifecycle methods, which the registry exposes once for the
-    /// whole assembly rather than per descriptor.
-    /// </summary>
     private sealed class GlobalLifecycleMethods
     {
         public List<LifecycleMethodDescriptor> BeforeAssembly { get; } = new();
@@ -467,8 +410,6 @@ internal static class RegistryEmitter
 
             foreach (var method in lifecycleMethods)
             {
-                // Instance methods are skipped: an Assembly or Session scoped hook would have to
-                // run against an arbitrarily chosen instance, which has no defensible semantics.
                 if (!method.IsStatic)
                 {
                     continue;

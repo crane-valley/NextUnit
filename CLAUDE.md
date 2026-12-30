@@ -7,6 +7,7 @@ dotnet build NextUnit.slnx --configuration Release
 dotnet format NextUnit.slnx --verify-no-changes
 dotnet test --solution NextUnit.slnx --configuration Release --no-restore
 markdownlint --config .markdownlint.json <file>.md
+dotnet run .github/scripts/check-comment-budget.cs
 ```
 
 ## Release (src/*.cs changes only)
@@ -32,4 +33,3 @@ Cadence guardrail (`docs/RELEASE_PROCESS.md`, "Release cadence"):
 ## Key Files
 
 - Roadmap: `PLANS.md`
-- Versions: `Directory.Build.props`, `Directory.Packages.props`

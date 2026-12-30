@@ -45,13 +45,6 @@ public static partial class Assert
         }
     }
 
-    /// <summary>
-    /// Skips the current test when running on the specified operating system.
-    /// </summary>
-    /// <param name="platform">The platform to skip on.</param>
-    /// <param name="reason">The caller-supplied reason, or <c>null</c> to use <paramref name="defaultReason"/>.</param>
-    /// <param name="defaultReason">The message used when the caller supplies no reason.</param>
-    /// <exception cref="TestSkippedException">Thrown when running on the specified platform.</exception>
     private static void SkipOnOS(
         System.Runtime.InteropServices.OSPlatform platform,
         string? reason,

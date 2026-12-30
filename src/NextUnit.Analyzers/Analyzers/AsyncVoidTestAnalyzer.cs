@@ -5,9 +5,6 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects async void test and lifecycle methods.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AsyncVoidTestAnalyzer : DiagnosticAnalyzer
 {

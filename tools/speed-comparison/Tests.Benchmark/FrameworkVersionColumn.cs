@@ -76,7 +76,6 @@ public class FrameworkVersionColumn : IColumn
         }
         catch (Exception)
         {
-            // Version detection is not critical - return empty string on any error
             return "";
         }
     }
@@ -104,7 +103,6 @@ public class FrameworkVersionColumn : IColumn
         }
         catch (Exception)
         {
-            // Version detection is not critical - return empty string on any error
             return "";
         }
     }

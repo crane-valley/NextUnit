@@ -3,15 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[ParallelLimit]</c> reaches the generated registry, including the
-/// method-over-class-over-assembly precedence.
-/// </summary>
-/// <remarks>
-/// Asserted line by line rather than with a full snapshot baseline, matching
-/// <see cref="CultureEmissionTests"/>: the emission is a single descriptor field, and the existing
-/// snapshots already pin the surrounding descriptor.
-/// </remarks>
 public class ParallelLimitEmissionTests
 {
     [Fact]
@@ -88,10 +79,6 @@ public class ParallelLimitEmissionTests
         Assert.Equal(1, cases.Single().Parallel.ParallelLimit);
     }
 
-    /// <summary>
-    /// A class-level limit still reaches every test in the class, and a suite that declares nothing
-    /// still emits no limit, so the scheduler keeps falling back to the processor count.
-    /// </summary>
     [Fact]
     public async Task WithoutAnAssemblyLimit_ClassAndAbsentDeclarationsAreUnchangedAsync()
     {
@@ -123,12 +110,6 @@ public class ParallelLimitEmissionTests
             cases.Select(static test => $"{test.Id.Value}|{test.Parallel.ParallelLimit}").ToArray());
     }
 
-    /// <summary>
-    /// NU0019 rejects a non-positive limit at build time, so a suppressed error is the only way one
-    /// reaches the generator. It must not be carried into the descriptor: 0 and anything below -1
-    /// throw from <c>ParallelOptions.MaxDegreeOfParallelism</c> and abort the whole run, and -1
-    /// silently means the processor count.
-    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -154,10 +135,6 @@ public class ParallelLimitEmissionTests
         Assert.Null(cases.Single().Parallel.ParallelLimit);
     }
 
-    /// <summary>
-    /// An unusable value reads as "this level declared nothing", so the enclosing declaration still
-    /// applies - the same reading <c>GetCultureNameFromSymbol</c> takes for a suppressed null name.
-    /// </summary>
     [Fact]
     public async Task NonPositiveClassLimit_FallsBackToTheAssemblyLimitAsync()
     {

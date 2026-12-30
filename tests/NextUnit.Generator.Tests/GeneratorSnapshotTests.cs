@@ -2,15 +2,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins the full text of every file the generator emits for a representative matrix
-/// of emission paths.
-/// </summary>
-/// <remarks>
-/// These snapshots are the safety net for generator refactoring: emitted output must stay
-/// byte-identical. To update a baseline, run the failing test and copy the actual text from
-/// the assertion diff into the matching file under <c>Snapshots/</c>.
-/// </remarks>
 public class GeneratorSnapshotTests
 {
     [Fact]
@@ -85,10 +76,6 @@ public class GeneratorSnapshotTests
     public Task ConstructorInjectionTest_MatchesSnapshotAsync() =>
         VerifySnapshotAsync("ConstructorInjectionTest", GeneratorSnapshotSources.ConstructorInjectionTest);
 
-    /// <summary>
-    /// A compilation that already has an entry point must not receive Program.g.cs.
-    /// The exact-sources check fails if the generator emits it anyway.
-    /// </summary>
     [Fact]
     public Task UserEntryPointTest_MatchesSnapshotAsync() =>
         VerifySnapshotAsync("UserEntryPointTest", GeneratorSnapshotSources.UserEntryPointTest, emitsEntryPoint: false);
@@ -140,15 +127,6 @@ public class GeneratorSnapshotTests
             .ToString();
     }
 
-    /// <summary>
-    /// Reads a baseline as LF-terminated text.
-    /// </summary>
-    /// <remarks>
-    /// Every file the generator emits ends its lines with LF by construction, on every host OS and
-    /// regardless of how the generator's own sources were checked out, so one convention covers all
-    /// baselines. The read still normalizes CRLF because a baseline file can reach the build output
-    /// with CRLF if .gitattributes normalization is bypassed.
-    /// </remarks>
     private static string ReadSnapshot(string fileName) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Snapshots", fileName))
             .Replace("\r\n", "\n");

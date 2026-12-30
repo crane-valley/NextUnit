@@ -77,7 +77,6 @@ public static partial class Assert
         int index = actual.IndexOf(unexpectedSubstring, StringComparison.Ordinal);
         if (index >= 0)
         {
-            // A check for forbidden text can itself contain sensitive data.
             throw new AssertionFailedException(
                 message ?? $"String contains the unexpected substring at index {index} (UTF-16).");
         }

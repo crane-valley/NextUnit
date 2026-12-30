@@ -119,8 +119,6 @@ public class MatrixExclusionAnalyzerTests
     [Fact]
     public async Task NoMatrixParameters_WithExclusion_NoDiagnosticAsync()
     {
-        // If there are no matrix parameters, we don't check exclusions
-        // (this would be caught by other validation)
         var source = """
             using NextUnit;
 

@@ -7,29 +7,12 @@ using NextUnit.Shared;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Provides unified display name building functionality for test cases.
-/// Consolidates duplicate logic from ClassDataSourceExpander, CombinedDataSourceExpander, and TestDataExpander.
-/// </summary>
 internal static class DisplayNameBuilder
 {
     private static readonly ConditionalWeakTable<Type, FormatterSlot> _formatterCache = new();
     private static readonly ConditionalWeakTable<Type, object> _warnedFormatters = new();
     private static readonly object _warningMarker = new();
 
-    /// <summary>
-    /// Builds a display name for a test case using the priority order:
-    /// 1. Custom formatter (if formatterType is specified)
-    /// 2. Custom template with placeholders (if customDisplayNameTemplate is specified)
-    /// 3. Default formatting (MethodName(arg1, arg2, ...))
-    /// </summary>
-    /// <param name="methodName">The test method name.</param>
-    /// <param name="customDisplayNameTemplate">Optional custom display name template with placeholders.</param>
-    /// <param name="formatterType">Optional custom formatter type implementing IDisplayNameFormatter.</param>
-    /// <param name="testClass">The test class type.</param>
-    /// <param name="arguments">The test arguments.</param>
-    /// <param name="argumentSetIndex">The index of the argument set (for default naming).</param>
-    /// <returns>The formatted display name.</returns>
     public static string Build(
         string methodName,
         string? customDisplayNameTemplate,
@@ -38,7 +21,6 @@ internal static class DisplayNameBuilder
         object?[] arguments,
         int argumentSetIndex)
     {
-        // Priority 1: Custom formatter
         if (formatterType is not null)
         {
             try
@@ -60,13 +42,11 @@ internal static class DisplayNameBuilder
             }
         }
 
-        // Priority 2: Custom template with placeholders
         if (customDisplayNameTemplate is not null)
         {
             return FormatWithPlaceholders(customDisplayNameTemplate, arguments);
         }
 
-        // Priority 3: Default formatting
         if (arguments.Length == 0)
         {
             return methodName;
@@ -83,35 +63,17 @@ internal static class DisplayNameBuilder
 
     private static void ReportFormatterFailure(Type formatterType, string message)
     {
-        // Warn once per formatter type: an always-failing formatter is invoked once per expanded data
-        // row, so repeating the warning would flood logs and slow discovery on large data sources.
         if (!_warnedFormatters.TryAdd(formatterType, _warningMarker))
         {
             return;
         }
 
-        // Route through a best-effort writer so the warning survives Release builds (Debug.WriteLine is
-        // compiled out) without a closed/broken error stream turning discovery into a failure.
         Diagnostics.SafeWriteError($"[NextUnit] DisplayNameFormatter '{formatterType.FullName}' failed: {message}");
     }
 
-    /// <summary>
-    /// Formats a display name template by replacing placeholders with argument values.
-    /// Supports {0}, {1}, etc. for positional arguments.
-    /// Only placeholders in the original template are interpreted.
-    /// </summary>
-    /// <param name="template">The template string with placeholders.</param>
-    /// <param name="arguments">The arguments to substitute.</param>
-    /// <returns>The formatted display name.</returns>
     public static string FormatWithPlaceholders(string template, object?[] arguments) =>
         DisplayNameTemplate.Format(template, arguments, arguments.Length, static (args, index) => FormatArgument(args[index]));
 
-    /// <summary>
-    /// Formats a single argument value for display.
-    /// Handles null, strings, chars, booleans, enumerables, and general objects.
-    /// </summary>
-    /// <param name="arg">The argument to format.</param>
-    /// <returns>The formatted string representation.</returns>
     public static string FormatArgument(object? arg) => FormatArgument(arg, null);
 
     private static string FormatArgument(object? arg, HashSet<object>? path)
@@ -124,14 +86,9 @@ internal static class DisplayNameBuilder
                 string s => $"\"{s}\"",
                 char c => $"'{c}'",
                 bool b => FormatBoolean(b),
-                // A preview of a lazy argument can consume a one-shot stream before the test sees it.
+                // Previewing a lazy argument could consume a one-shot stream before the test sees it.
                 IEnumerable enumerable when IsPreviewable(enumerable) => FormatEnumerable(enumerable, path ?? new(ReferenceEqualityComparer.Instance)),
                 IEnumerable => FormatSequenceType(arg.GetType()),
-                // Data-source rows are formatted on whichever machine runs them, so anything culture
-                // sensitive - a double, a decimal, a DateTime - would otherwise report a different name
-                // per runner. The invariant culture keeps the reported name a property of the test.
-                // The interface annotates ToString as non-null, but user implementations can
-                // still return null; fall back to "null" like the general-object arm below.
                 IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? "null",
                 _ => arg.ToString() ?? "null"
             };
@@ -142,21 +99,8 @@ internal static class DisplayNameBuilder
         }
     }
 
-    /// <summary>
-    /// Formats a boolean value as lowercase "true" or "false".
-    /// </summary>
-    /// <param name="value">The boolean value.</param>
-    /// <returns>"true" or "false" in lowercase.</returns>
     public static string FormatBoolean(bool value) => value ? "true" : "false";
 
-    /// <summary>
-    /// Gets or creates a cached formatter instance for the specified type.
-    /// </summary>
-    /// <param name="formatterType">The formatter type.</param>
-    /// <returns>The formatter instance.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when the type cannot be instantiated or does not implement IDisplayNameFormatter.
-    /// </exception>
     public static IDisplayNameFormatter GetFormatter(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type formatterType)
     {
@@ -164,7 +108,6 @@ internal static class DisplayNameBuilder
         return slot.GetOrCreate(formatterType);
     }
 
-    // Creating the actual formatter in the table callback can run user constructors on losing threads.
     private sealed class FormatterSlot
     {
         private readonly Lock _gate = new();
@@ -247,7 +190,7 @@ internal static class DisplayNameBuilder
         {
             var items = enumerable.Cast<object?>().Take(4).ToList();
 
-            // Snapshot the prefix before formatting it. A user formatter can mutate its source.
+            // Copied before formatting, because a user formatter can change its source.
             string Show(int index) => FormatArgument(items[index], path);
             return items.Count switch
             {

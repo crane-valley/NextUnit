@@ -8,9 +8,6 @@ using System.Text;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Provides utilities for generating rich, developer-friendly assertion failure messages.
-/// </summary>
 internal static class AssertionMessageFormatter
 {
     private const int ContextBefore = 20;
@@ -20,9 +17,6 @@ internal static class AssertionMessageFormatter
     private const int MaxDisplayedCollectionItems = 10;
     private const int MaxShortStringLength = 100;
 
-    /// <summary>
-    /// Formats a string comparison failure with visual diff highlighting.
-    /// </summary>
     public static string FormatStringDifference(string? expected, string? actual)
     {
         if (expected is null || actual is null)
@@ -53,9 +47,6 @@ internal static class AssertionMessageFormatter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Compares in one pass, keeping only the items and differences a diagnostic can display.
-    /// </summary>
     public static string? CompareCollections(IEnumerable expected, IEnumerable actual, string? message)
     {
         if (expected is IList left && actual is IList right && PrimitivePrefixLength(left, right) is int prefix)
@@ -68,8 +59,6 @@ internal static class AssertionMessageFormatter
             {
                 return message;
             }
-            // Short diagnostics include both entire sequences. Otherwise we can skip
-            // the matching prefix without boxing each value again for display.
             if (prefix >= MaxDisplayedCollectionItems)
             {
                 return CompareFrom(expected, actual, null, prefix);
@@ -80,8 +69,8 @@ internal static class AssertionMessageFormatter
 
     private static int? PrimitivePrefixLength(IList left, IList right)
     {
-        // Only built-in types whose typed equality matches object.Equals qualify.
-        // Exact types exclude custom enumeration and CLR signed/unsigned array casts.
+        // Exact built-in types only: custom enumeration and CLR signed/unsigned array casts can disagree
+        // with object.Equals.
         return left.GetType() switch
         {
             var type when IsExact<int>(type) => Prefix<int>(left, right),
@@ -119,8 +108,7 @@ internal static class AssertionMessageFormatter
         }
     }
 
-    // Keep the references seen during comparison. A second pass can consume a
-    // one-shot sequence again or read an array changed by a user's formatter.
+    // A second pass could consume a one-shot sequence again or read an array that a user's formatter changed.
     [InlineArray(MaxDisplayedCollectionItems)]
     private struct CollectionPreview
     {
@@ -157,8 +145,7 @@ internal static class AssertionMessageFormatter
         var expectedItems = new CollectionPreview();
         var actualItems = new CollectionPreview();
         StringBuilder? details = null;
-        // A lazy sequence may throw or never end after a mismatch. Only arrays can
-        // provide further differences without running more user enumeration code.
+        // A lazy sequence may throw or never end after the mismatch.
         var scanArrays = expected is Array && actual is Array;
         var partial = false;
         var hasLeft = true;
@@ -283,9 +270,6 @@ internal static class AssertionMessageFormatter
         return sb.ToString().TrimEnd();
     }
 
-    /// <summary>
-    /// Formats a complex object comparison failure with JSON-like output.
-    /// </summary>
     public static string FormatObjectDifference<T>(T? expected, T? actual)
     {
         if (DiagnosticPolicy.Structural)
@@ -339,7 +323,6 @@ internal static class AssertionMessageFormatter
 
     private static void AppendStringWithHighlight(StringBuilder sb, string text, int index, bool full)
     {
-        // The differing UTF-16 unit can be the second half of a pair. Highlight the whole scalar.
         int focus = index > 0 && char.IsSurrogatePair(text, index - 1) ? index - 1 : index;
         int start = full ? 0 : Math.Max(0, focus - ContextBefore);
         int end = full ? text.Length : focus + Math.Min(text.Length - focus, ContextAfter);
@@ -447,8 +430,7 @@ internal static class AssertionMessageFormatter
 
     private static bool NeedsUnicodeEscape(Rune rune)
     {
-        // Collection items have no separate code point label. Blank fillers and variation
-        // selectors can hide differences even though they are neither controls nor whitespace.
+        // Blank fillers and variation selectors hide differences although they are neither controls nor whitespace.
         if (rune.IsAscii)
         {
             return Rune.IsControl(rune);
@@ -550,7 +532,6 @@ internal static class AssertionMessageFormatter
         return string.Concat(heading, quotedExpected, "\nActual: ", QuoteShort(actual, right));
     }
 
-    // A BMP escape uses six characters. A supplementary escape uses ten for two code units.
     private static int QuotedCapacity(string text) => text.Length * 6 + 2;
 
     private static ReadOnlySpan<char> QuoteShort(string text, Span<char> destination)
@@ -595,8 +576,7 @@ internal static class AssertionMessageFormatter
         int index = 0;
         while (index < left.Length && index < right.Length)
         {
-            // Case pairs can be supplementary scalars. Comparing the two UTF-16 units
-            // separately would reject their low surrogates even when the scalars match.
+            // Comparing UTF-16 units one by one would reject case pairs outside the BMP.
             int width = char.IsSurrogatePair(left, index) && char.IsSurrogatePair(right, index) ? 2 : 1;
             if (!left.AsSpan(index, width).Equals(right.AsSpan(index, width), StringComparison.OrdinalIgnoreCase))
             {
@@ -628,13 +608,12 @@ internal static class AssertionMessageFormatter
 
     private static bool CanAppendDirectly(ReadOnlySpan<char> text)
     {
-        // For short inputs a single pass can check both the range and the delimiters.
         if (text.Length >= 8 && !text.ContainsAnyExceptInRange(' ', '~'))
         {
             return !text.ContainsAny('"', '\\');
         }
 
-        // Preserve malformed UTF-16 for the escape path instead of silently replacing it.
+        // Keep malformed UTF-16 for the escape path instead of silently replacing it.
         while (!text.IsEmpty)
         {
             if (char.IsAscii(text[0]))
@@ -772,7 +751,6 @@ internal static class AssertionMessageFormatter
 
         var type = obj.GetType();
 
-        // Handle common types with better formatting
         if (obj is string text)
         {
             return QuoteString(text);
@@ -787,7 +765,6 @@ internal static class AssertionMessageFormatter
             return $"{type.Name} {{ {FormatItem(obj)} }}";
         }
 
-        // For complex objects, show type and properties
         var sb = new StringBuilder();
         sb.Append(type.Name);
         sb.Append(" { ");

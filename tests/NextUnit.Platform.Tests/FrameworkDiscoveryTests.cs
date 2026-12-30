@@ -4,15 +4,6 @@ using Microsoft.Testing.Platform.TestHost;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins the property that makes a discovery-only request report anything at all.
-/// </summary>
-/// <remarks>
-/// Microsoft.Testing.Platform counts a node as discovered only when it carries
-/// <see cref="DiscoveredTestNodeStateProperty"/>. Publishing a node without it reports an empty
-/// assembly and exits with code 8, which is what <c>--list-tests</c> and every platform-based IDE
-/// discovery saw before this was fixed.
-/// </remarks>
 public sealed class FrameworkDiscoveryTests
 {
     [Test]
@@ -40,13 +31,10 @@ public sealed class FrameworkDiscoveryTests
         Assert.Equal(all.TestNodeUpdates.Count, again.TestNodeUpdates.Count);
     }
 
-    // Constructing the framework reads filter environment variables; see FilterEnvironmentConstraint.
     [Test]
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public async Task Discovery_MarksEveryPublishedNodeAsDiscoveredAsync()
     {
-        // The registry belongs to this test assembly, so the nodes under assertion are the ones a
-        // real --list-tests run over this project would produce.
         using var framework = FilterEnvironmentConstraint.CreateFramework();
         var messageBus = new RecordingMessageBus();
 

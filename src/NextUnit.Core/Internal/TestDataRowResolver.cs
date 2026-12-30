@@ -16,7 +16,6 @@ internal readonly record struct ResolvedTestDataRow(
         string prefix, int index, ref HashSet<string>? keys, int? repeatCount,
         TestCaseSeed seed, ReplayRowSelection? replay)
     {
-        // Validate every key, including duplicates after the last requested row.
         var id = CreateId(prefix, index, ref keys);
         return new RowCaseIds(id, repeatCount, replay?.CanSkip(seed, this) == true ? replay : null);
     }
@@ -39,7 +38,6 @@ internal readonly record struct ResolvedTestDataRow(
     }
 }
 
-// A value-type cursor keeps class discovery lazy without allocating an iterator for each row.
 internal struct RowCaseIds(string rowId, int? repeatCount, ReplayRowSelection? replay)
 {
     private int _next;
@@ -58,7 +56,6 @@ internal struct RowCaseIds(string rowId, int? repeatCount, ReplayRowSelection? r
             while (_next < count)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                // [Repeat(1)] still adds #0, just as in the generated registry.
                 id = $"{rowId}#{_next}";
                 repeatIndex = _next++;
                 if (replay is null || replay.Includes(id))

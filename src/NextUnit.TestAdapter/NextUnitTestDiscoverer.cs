@@ -47,16 +47,12 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
                         throw;
                     }
 
-                    // Intentionally catch broadly to prevent a single bad assembly from
-                    // aborting discovery of all test sources, but preserve full diagnostics
                     AdapterDiagnostics.ReportSourceFailure(logger, "discovering tests", source, ex);
                 }
             }
         }
         finally
         {
-            // Every source has been reported by now, so nothing can still enumerate a data source the
-            // expansion above instantiated.
             SharedInstanceCleanup.Run(logger, store);
         }
     }
@@ -77,7 +73,6 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
             ? "NextUnit: Found test registry."
             : $"NextUnit: Found test registry in {Path.GetFileName(source)}");
 
-        // Get TestCases property
         var testCases = RegistryDescriptorReader.ReadDescriptors<TestCaseDescriptor>(registryType, "TestCases");
         if (testCases is null)
         {
@@ -88,19 +83,7 @@ public sealed class NextUnitTestDiscoverer : ITestDiscoverer
         logger.SendMessage(TestMessageLevel.Informational, $"NextUnit: Found {testCases.Count} static test cases");
         SendTestCases(testCases, source, discoverySink);
 
-        // Discovery reports every descriptor, unfiltered: VSTest asks for the full list once and
-        // applies its own filtering when the user later selects tests to run.
-        //
-        // CancellationToken.None is passed explicitly rather than by omission: ITestDiscoverer has
-        // no cancellation contract at all -- unlike ITestExecutor, which owns a Cancel() call and
-        // therefore a token to hand down -- so there is genuinely nothing to route here. An
-        // asynchronous data source that blocks forever will block VSTest discovery. Under
-        // Microsoft.Testing.Platform the request token flows all the way through, and that is the
-        // path NextUnit's own runner uses.
-        //
-        // A source declared with DeferredEnumeration is reported as one placeholder test instead of
-        // one test per row; the expander decides that, so nothing here has to. Selecting the
-        // placeholder in an IDE runs every row of the source.
+        // ITestDiscoverer has no cancellation contract, so there is no token to pass.
         DiscoverExpandedTests<TestDataDescriptor>(
             registryType,
             "TestDataDescriptors",

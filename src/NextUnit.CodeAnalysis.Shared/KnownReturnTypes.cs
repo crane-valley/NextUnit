@@ -2,14 +2,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.CodeAnalysis.Shared;
 
-/// <summary>
-/// Task-like return types resolved once per compilation, plus the return-type classification
-/// shared by the source generator and the analyzers.
-/// </summary>
-/// <remarks>
-/// Resolve this once per compilation rather than per symbol: <c>GetTypeByMetadataName</c> is a
-/// lookup across every referenced assembly.
-/// </remarks>
 internal readonly struct KnownReturnTypes
 {
     private KnownReturnTypes(
@@ -39,15 +31,7 @@ internal readonly struct KnownReturnTypes
             compilation.GetTypeByMetadataName(WellKnownTypeNames.ValueTask),
             compilation.GetTypeByMetadataName(WellKnownTypeNames.GenericValueTask));
 
-    /// <summary>
-    /// Classifies the method's return type.
-    /// </summary>
-    /// <remarks>
-    /// <c>async void</c> is deliberately reported as <see cref="MethodReturnKind.Void"/> here.
-    /// The generator rejects it before calling this method because it cannot emit an awaitable
-    /// delegate for it, while the analyzers leave that case to <c>AsyncVoidTestAnalyzer</c> so a
-    /// single method does not report two diagnostics.
-    /// </remarks>
+    // async void counts as Void here, because AsyncVoidTestAnalyzer already reports it.
     public MethodReturnKind Classify(IMethodSymbol method)
     {
         if (method.ReturnsVoid)
@@ -60,8 +44,7 @@ internal readonly struct KnownReturnTypes
             return MethodReturnKind.Unsupported;
         }
 
-        // The generated delegate awaits one layer. Treat nested tasks as unsupported
-        // instead of discarding the inner operation as an ordinary result.
+        // The generated delegate awaits one layer. A nested task would lose its inner operation.
         for (var type = returnType; type is not null; type = type.BaseType)
         {
             if (type.TypeArguments.Length == 1 &&
@@ -92,8 +75,6 @@ internal readonly struct KnownReturnTypes
         return MethodReturnKind.Unsupported;
     }
 
-    // Task<T> derives from Task, so walk the base chain instead of comparing the original
-    // definition: that also accepts user types deriving from Task.
     private static bool IsTaskType(INamedTypeSymbol returnType, INamedTypeSymbol taskType)
     {
         for (INamedTypeSymbol? current = returnType; current is not null; current = current.BaseType)

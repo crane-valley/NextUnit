@@ -65,8 +65,7 @@ public sealed class CollectionNotEqualAnalyzer : DiagnosticAnalyzer
         });
     }
 
-    // Custom collections may implement value equality. Only suggest the sequence assertion for
-    // types that normally compare by reference and can be passed to IEnumerable<T> directly.
+    // Custom collections may implement value equality, so only types that compare by reference qualify.
     private static ITypeSymbol? GetElementType(ITypeSymbol type, INamedTypeSymbol? list) => type switch
     {
         IArrayTypeSymbol { IsSZArray: true, ElementType.TypeKind: not (TypeKind.Pointer or TypeKind.FunctionPointer) } array

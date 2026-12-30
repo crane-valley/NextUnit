@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.Fail, which always fails the current test.
-/// </summary>
 public class AssertFailTests
 {
     [Test]

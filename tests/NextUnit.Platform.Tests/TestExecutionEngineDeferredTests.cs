@@ -2,11 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Covers the execution half of deferred <c>[TestData]</c> sources: the engine replaces the single
-/// placeholder discovery produced with the rows it stands for, before anything downstream can see
-/// that the test case list ever contained a placeholder.
-/// </summary>
 public sealed class TestExecutionEngineDeferredTests
 {
     [Test]
@@ -49,10 +44,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Contains(sink.Passed, test => test.Id.Value == $"{placeholder.Id.Value}[1]");
     }
 
-    /// <summary>
-    /// The rows must arrive as ordinary test cases, so retry, timeout, parallel constraints, labels,
-    /// and priority behave exactly as they do for an eagerly expanded source.
-    /// </summary>
     [Test]
     public async Task RunAsync_DeferredRows_InheritMethodLevelMetadataAsync()
     {
@@ -68,9 +59,6 @@ public sealed class TestExecutionEngineDeferredTests
         });
     }
 
-    /// <summary>
-    /// The source is read once, when the run reaches it, and not at all before then.
-    /// </summary>
     [Test]
     public async Task RunAsync_DeferredPlaceholder_ReadsTheSourceExactlyOnceAsync()
     {
@@ -84,11 +72,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Equal(1, invocations);
     }
 
-    /// <summary>
-    /// A source that throws has no rows to attribute the failure to, so it is reported on the
-    /// placeholder. The rest of the run must still happen: one unreachable data source cannot be
-    /// allowed to cost the user every other test in the assembly.
-    /// </summary>
     [Test]
     public async Task RunAsync_DeferredSourceThrows_ReportsErrorOnPlaceholderAndRunsTheRestAsync()
     {
@@ -104,10 +87,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Equal("Tests.Other", Assert.Single(sink.Passed).Id.Value);
     }
 
-    /// <summary>
-    /// A skipped test's rows would all be reported skipped, so reading the source would pay its full
-    /// cost to produce nothing but a longer list of skips.
-    /// </summary>
     [Test]
     public async Task RunAsync_SkippedDeferredPlaceholder_ReportsOneSkipWithoutReadingTheSourceAsync()
     {
@@ -127,10 +106,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Empty(sink.Errors);
     }
 
-    /// <summary>
-    /// Run cancellation is not a data source failure, so it must end the run rather than be reported
-    /// as an error on the placeholder.
-    /// </summary>
     [Test]
     public async Task RunAsync_CancelledBeforeExpansion_PropagatesCancellationAsync()
     {
@@ -149,11 +124,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Empty(sink.Errors);
     }
 
-    /// <summary>
-    /// Discovery advertised the placeholder, so a source that turns out to have no rows must still
-    /// report something. Dropping it would leave a test the user can see and select but that never
-    /// reports anything, and a run missing it would still pass.
-    /// </summary>
     [Test]
     public async Task RunAsync_DeferredSourceWithNoRows_ReportsThePlaceholderAsSkippedAsync()
     {
@@ -169,11 +139,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Empty(sink.Passed);
     }
 
-    /// <summary>
-    /// A sink that fails while reporting the empty-source skip must surface as itself. Reporting it
-    /// as a data source error would hide the sink failure behind an expansion failure that never
-    /// happened.
-    /// </summary>
     [Test]
     public async Task RunAsync_EmptyDeferredSourceWithFailingSink_PropagatesTheSinkFailureAsync()
     {
@@ -189,10 +154,6 @@ public sealed class TestExecutionEngineDeferredTests
         Assert.Equal(0, sink.ErrorReportAttempts);
     }
 
-    /// <summary>
-    /// A failed expansion must not strand the engine: the non-reentrancy claim is released like any
-    /// other run, so the same instance can be used again.
-    /// </summary>
     [Test]
     public async Task RunAsync_AfterDeferredSourceFailure_EngineIsReusableAsync()
     {
@@ -283,10 +244,6 @@ public sealed class TestExecutionEngineDeferredTests
             }
         });
 
-    /// <summary>
-    /// Produces the placeholder through the ordinary discovery path, so these tests exercise the
-    /// same object the adapters hand the engine.
-    /// </summary>
     private static TestCaseDescriptor SinglePlaceholder(TestDataDescriptor descriptor) =>
         TestDataExpander.ExpandSingle(descriptor, CancellationToken.None).Single();
 
@@ -303,10 +260,6 @@ public sealed class TestExecutionEngineDeferredTests
         }
     }
 
-    /// <summary>
-    /// Fails only on skip reports, and counts error reports so a test can prove the failure was not
-    /// quietly reclassified into one.
-    /// </summary>
     private sealed class SkipRejectingSink : ITestExecutionSink
     {
         private int _errorReportAttempts;

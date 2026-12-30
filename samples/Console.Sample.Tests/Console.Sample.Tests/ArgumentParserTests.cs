@@ -2,9 +2,6 @@ using NextUnit;
 
 namespace Console.Sample.Tests;
 
-/// <summary>
-/// Tests for the ArgumentParser class.
-/// </summary>
 public class ArgumentParserTests
 {
     private readonly ArgumentParser _parser = new();
@@ -117,9 +114,6 @@ public class ArgumentParserTests
         Assert.True(result.IsValid);
     }
 
-    /// <summary>
-    /// Demonstrates parameterized tests for different flag variations.
-    /// </summary>
     [Test]
     [TestData(nameof(FlagTestCases))]
     public void Parse_VariousFlags_SetsCorrectProperty(string[] args, string propertyName, bool expectedValue)

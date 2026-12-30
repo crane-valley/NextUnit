@@ -4,29 +4,14 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Emitters;
 
-/// <summary>
-/// Emits a nonempty <c>LifecycleInfo</c> initializer.
-/// </summary>
 internal static class LifecycleEmitter
 {
-    /// <summary>
-    /// Writes the property assignment only when the class or its ancestors declare hooks.
-    /// </summary>
-    /// <remarks>
-    /// Only the Test and Class scopes are emitted per descriptor. Assembly and Session scoped
-    /// methods are collected once into the registry static properties, so the corresponding arrays
-    /// here are always empty -- and that is also why those two scopes are not inherited: they run
-    /// once for the whole run, and running them once per derived class instead is not the same
-    /// thing.
-    /// </remarks>
     public static void EmitLifecycleInfo(
         CodeWriter writer,
         TestMethodDescriptor test,
         TestLifecycleMethods lifecycleMethods,
         StaticCaseLayout? layout = null)
     {
-        // Both traversal orders are built from the same levels. The descriptor default
-        // already has empty hook arrays and no class instance factory.
         if (lifecycleMethods.BaseToDerived.Count == 0)
         {
             return;
@@ -75,13 +60,7 @@ internal static class LifecycleEmitter
         writer.Write("}");
     }
 
-    /// <summary>
-    /// The hooks of one direction and one scope that actually reach the registry.
-    /// </summary>
-    /// <remarks>
-    /// An unreachable hook is dropped rather than emitted, because NEXTUNIT015 already fails the
-    /// build and the emitted call would bury that report under a CS0122.
-    /// </remarks>
+    // NEXTUNIT015 already fails the build. Emitting the hook would bury it under a CS0122.
     private static List<LifecycleMethodDescriptor> SelectEmitted(
         TestLifecycleMethods lifecycleMethods,
         bool isBefore,
@@ -100,21 +79,6 @@ internal static class LifecycleEmitter
         writer.WriteLine(",");
     }
 
-    /// <summary>
-    /// Emits how a scope's hooks divide into base-chain levels, so teardown can unwind the levels the
-    /// run entered instead of all of them.
-    /// </summary>
-    /// <remarks>
-    /// The levels are the ones the emitted selections actually contain, not every class in the base
-    /// chain: a hook removed because it belongs to another scope, because an override collapsed it, or
-    /// because the registry cannot reach it must not leave a level behind that no hook belongs to.
-    /// <c>LevelOrder</c> supplies only the base-to-derived ordering.
-    /// <para>
-    /// Nothing is emitted for a scope with one level or none. An empty list already means one level
-    /// holding every hook, so a test class with no annotated base class -- and every descriptor
-    /// written against the pre-3.0.0 shape -- keeps its generated output byte for byte.
-    /// </para>
-    /// </remarks>
     private static void EmitLevelsProperty(
         CodeWriter writer,
         string propertyName,

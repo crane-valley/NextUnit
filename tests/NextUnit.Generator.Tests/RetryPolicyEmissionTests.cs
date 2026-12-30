@@ -2,14 +2,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[Retry&lt;TPolicy&gt;]</c> reaches the generated registry.
-/// </summary>
-/// <remarks>
-/// Asserted line by line rather than with a full snapshot baseline because the emission is one
-/// conditional property. The existing snapshots already cover the rest of the descriptor, and their
-/// staying byte-identical is itself the proof that a test without a policy emits nothing new.
-/// </remarks>
 public class RetryPolicyEmissionTests
 {
     private const string PolicySource = """
@@ -43,8 +35,6 @@ public class RetryPolicyEmissionTests
             }
             """);
 
-        // A direct `new` keeps the policy off every reflection path and lets the trimmer see it, so
-        // the emitted text - not just the behavior - is what this pins.
         Assert.Contains("0 => static () => new global::TestProject.RetryOnTimeout(),", registry);
         var retry = GeneratorDriverHarness.ReadPlan(registry).Single().Retry;
         Assert.NotNull(retry.PolicyFactory);
@@ -70,7 +60,6 @@ public class RetryPolicyEmissionTests
             }
             """);
 
-        // The compatibility default costs nothing in the generated file.
         Assert.False(
             registry.Contains("GetRetryPolicyFactory", StringComparison.Ordinal),
             "A retry without a policy must not emit a policy factory.");
@@ -79,11 +68,6 @@ public class RetryPolicyEmissionTests
         Assert.Null(retry.PolicyFactory);
     }
 
-    /// <summary>
-    /// A nullable-annotated type argument is only a nullability warning at the attribute, so the
-    /// emitted constructor call has to drop the annotation: <c>new global::Policy?()</c> is not valid
-    /// C# and would break a consumer that does not promote warnings to errors.
-    /// </summary>
     [Fact]
     public async Task NullableAnnotatedPolicy_EmitsAnUnannotatedConstructorCallAsync()
     {
@@ -107,9 +91,6 @@ public class RetryPolicyEmissionTests
         Assert.Contains("0 => static () => new global::TestProject.RetryOnTimeout(),", registry);
     }
 
-    /// <summary>
-    /// The emitted text is parsed as C#, so an identifier that is a keyword has to keep its escape.
-    /// </summary>
     [Fact]
     public async Task KeywordNamedPolicy_EmitsAnEscapedConstructorCallAsync()
     {
@@ -167,10 +148,6 @@ public class RetryPolicyEmissionTests
         Assert.Equal(2, cases.Count(static test => test.Retry is { Count: 2, PolicyFactory: not null }));
     }
 
-    /// <summary>
-    /// A method that restates the budget takes the whole declaration, policy included - which here
-    /// means no policy at all.
-    /// </summary>
     [Fact]
     public async Task MethodRetry_OverridesTheClassPolicyEntirelyAsync()
     {
