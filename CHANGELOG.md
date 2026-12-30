@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- [Build fewer test cases during replay](docs/GETTING_STARTED.md#how-replay-reads-data-rows)
+  for synchronous, asynchronous and class data sources. All rows still count toward source limits.
+  Set `NextUnit.SkipUnselectedRowFormatting` to opt in to skipping custom formatting for other rows.
 - Skip unrelated data providers when a single CLI `--filter-uid` uniquely identifies an eligible
   plain test or inline keyed row. Discovery and other requests still see the full set of tests.
 - Split large static test registries into smaller initialization methods and reuse identical

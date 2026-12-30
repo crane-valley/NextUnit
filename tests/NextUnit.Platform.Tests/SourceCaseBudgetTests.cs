@@ -50,6 +50,77 @@ public sealed class SourceCaseBudgetTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Replay_CountsUnselectedRowsAndRepeatsBeforeCleanupAsync(bool asyncSource)
+    {
+        using var limit = EnvironmentVariableGuard.Set(Variable, "5");
+        var rows = new Rows(7);
+        var source = asyncSource ? Member(null, _ => rows, repeats: 2) : Member(() => rows, repeats: 2);
+        var uid = TestDataExpander.BuildRowIdPrefix(source) + "[0]#1";
+        var replay = new ReplayRowSelection([uid], skipUserFormatting: false);
+        var cases = new List<TestCaseDescriptor>();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestDataExpander.AppendAsync(cases, [source], default, null, replay).AsTask());
+        Assert.Contains(Variable + "=5", error.Message);
+        Assert.Equal(uid, Assert.Single(cases).Id.Value);
+        Assert.Equal(3, rows.Moves);
+        Assert.Equal(2, rows.Reads);
+        Assert.Equal(1, rows.Disposals);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Replay_DoesNotStopBeforeCancellationOrFailedCleanupAsync(bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var rows = new Rows(2, onSecondMove: cancel ? cancellation.Cancel : null,
+            onDispose: cancel ? null : () => throw new InvalidOperationException("failed cleanup"));
+        var source = Member(null, _ => rows, repeats: 1);
+        var uid = TestDataExpander.BuildRowIdPrefix(source) + "[0]#0";
+        var replay = new ReplayRowSelection([uid], skipUserFormatting: false);
+        var cases = new List<TestCaseDescriptor>();
+        Task Expand() => TestDataExpander.AppendAsync(cases, [source], cancellation.Token, null, replay).AsTask();
+        if (cancel)
+        {
+            var error = await Assert.ThrowsAsync<OperationCanceledException>(Expand);
+            Assert.Equal(cancellation.Token, error.CancellationToken);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(Expand);
+            Assert.Equal("failed cleanup", error.Message);
+        }
+        Assert.Equal(uid, Assert.Single(cases).Id.Value);
+        Assert.Equal(1, rows.Disposals);
+    }
+
+    [Test]
+    public async Task Replay_StillEvaluatesCustomLabelsOnUnselectedRowsAsync()
+    {
+        var source = Member(() => new ITestDataRow[] { new TestDataRow<int>(1) { Key = "one" }, new InvalidLabels() });
+        var uid = TestDataExpander.BuildRowIdPrefix(source) + "[key-one]";
+        var replay = new ReplayRowSelection([uid], skipUserFormatting: true);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestDataExpander.AppendAsync([], [source], default, null, replay).AsTask());
+        Assert.Equal("label lookup failed", error.Message);
+    }
+
+    private sealed class InvalidLabels : ITestDataRow, IReadOnlyList<string>
+    {
+        public object Data => 2;
+        public string? DisplayName => null;
+        public IReadOnlyList<string> Categories => this;
+        public IReadOnlyList<string> Tags => Array.Empty<string>();
+        public string? SkipReason => null;
+        public int Count => throw new InvalidOperationException("label lookup failed");
+        public string this[int index] => throw new NotSupportedException();
+        public IEnumerator<string> GetEnumerator() => throw new NotSupportedException();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Test]
     public async Task InvalidOptionsFailBeforeCallingTheProviderAsync()
     {
         var calls = 0;
@@ -99,6 +170,51 @@ public sealed class SourceCaseBudgetTests
         Assert.Equal(placeholder.Id.Value, error.Test.Id.Value);
         Assert.Contains(Variable, error.Exception.Message);
         Assert.Empty(sink.Passed);
+        Assert.Equal(1, rows.Disposals);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ClassReplay_ValidatesTheNextMoveAndLeavesDisposalToTheStore(bool cancel)
+    {
+        using var limit = EnvironmentVariableGuard.Set(Variable, "2");
+        using var cancellation = new CancellationTokenSource();
+        var rows = new Rows(2, onSecondMove: cancel ? cancellation.Cancel : null);
+        var descriptor = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Read",
+            TestClass = typeof(SourceCaseBudgetTests),
+            MethodName = "Read",
+            ParameterTypes = [typeof(int)],
+            RepeatCount = 2,
+            DataSourceTypes = [typeof(Rows)],
+            DataSourceFactories = [() => rows],
+            SharedType = SharedType.None
+        };
+        var uid = ClassDataSourceExpander.BuildRowIdPrefix(descriptor) + "[0]#0";
+        var selection = new ReplayRowSelection([uid], skipUserFormatting: false);
+        var store = new SharedInstanceStore(cancellation.Token);
+        try
+        {
+            void ReadFirst() => ClassDataSourceExpander.Expand([descriptor], null, store, selection).First();
+            if (cancel)
+            {
+                Assert.Equal(cancellation.Token, Assert.Throws<OperationCanceledException>(ReadFirst).CancellationToken);
+            }
+            else
+            {
+                var error = Assert.Throws<InvalidOperationException>(ReadFirst);
+                Assert.Contains(Variable + "=2", error.InnerException!.Message);
+            }
+            Assert.Equal(2, rows.Moves);
+            Assert.Equal(1, rows.Reads);
+            Assert.Equal(0, rows.Disposals);
+        }
+        finally
+        {
+            store.DisposeAll();
+        }
         Assert.Equal(1, rows.Disposals);
     }
 

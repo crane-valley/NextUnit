@@ -87,11 +87,19 @@ internal static class TestDataExpander
     }
 
     // Only private, unpublished lists may be used here. A failed build discards the list.
+    internal static ValueTask AppendAsync(
+        List<TestCaseDescriptor> testCases,
+        IEnumerable<TestDataDescriptor> testDataDescriptors,
+        CancellationToken cancellationToken,
+        int? registryMaxTestCasesPerMethod) =>
+        AppendAsync(testCases, testDataDescriptors, cancellationToken, registryMaxTestCasesPerMethod, replay: null);
+
     internal static async ValueTask AppendAsync(
         List<TestCaseDescriptor> testCases,
         IEnumerable<TestDataDescriptor> testDataDescriptors,
         CancellationToken cancellationToken,
-        int? registryMaxTestCasesPerMethod)
+        int? registryMaxTestCasesPerMethod,
+        ReplayRowSelection? replay)
     {
         var settings = new SourceCaseBudget.Settings();
         foreach (var descriptor in testDataDescriptors)
@@ -108,7 +116,7 @@ internal static class TestDataExpander
                 continue;
             }
 
-            await AppendRowsAsync(testCases, descriptor, cancellationToken, settings).ConfigureAwait(false);
+            await AppendRowsAsync(testCases, descriptor, cancellationToken, settings, replay).ConfigureAwait(false);
         }
     }
 
@@ -143,11 +151,11 @@ internal static class TestDataExpander
 
     private static async ValueTask AppendRowsAsync(
         List<TestCaseDescriptor> rows, TestDataDescriptor descriptor,
-        CancellationToken cancellationToken, SourceCaseBudget.Settings settings)
+        CancellationToken cancellationToken, SourceCaseBudget.Settings settings, ReplayRowSelection? replay = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var projector = new RowProjector(descriptor, cancellationToken, settings);
+        var projector = new RowProjector(descriptor, cancellationToken, settings, replay);
 
         if (descriptor.AsyncDataSourceProvider is { } asyncProvider)
         {
@@ -385,14 +393,17 @@ internal static class TestDataExpander
         private readonly string _idPrefix;
         private HashSet<string>? _keys;
         private readonly int? _repeatCount;
+        private readonly ReplayRowSelection? _replay;
 
         private readonly CancellationToken _cancellationToken;
 
         public SourceCaseBudget? Budget { get; }
 
-        public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken, SourceCaseBudget.Settings settings)
+        public RowProjector(TestDataDescriptor descriptor, CancellationToken cancellationToken,
+            SourceCaseBudget.Settings settings, ReplayRowSelection? replay = null)
         {
             _cancellationToken = cancellationToken;
+            _replay = replay;
             _idPrefix = BuildRowIdPrefix(descriptor);
             _seed = new TestCaseSeed(descriptor)
             {
@@ -415,29 +426,10 @@ internal static class TestDataExpander
         public void ProjectInto(List<TestCaseDescriptor> testCases, object? dataRow, int index)
         {
             var row = TestDataRowResolver.Resolve(dataRow);
-            var rowId = row.CreateId(_idPrefix, index, ref _keys);
-
-            if (_repeatCount is not { } repeatCount)
+            var ids = row.GetCaseIds(_idPrefix, index, ref _keys, _repeatCount, _seed, _replay);
+            while (ids.TryTake(_cancellationToken, out var id, out var repeatIndex))
             {
-                testCases.Add(_seed.CreateTestCase(rowId, row.Arguments, index, _testMethod, row));
-                return;
-            }
-
-            for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
-            {
-                _cancellationToken.ThrowIfCancellationRequested();
-                // The suffix is emitted whenever the attribute is present, [Repeat(1)] included,
-                // which is what TestCaseEmitter does for every compile-time expansion. Suppressing it
-                // for a count of one would make the id depend on the count rather than on the
-                // attribute, and raising [Repeat(1)] to [Repeat(2)] would then rename the first
-                // iteration's test case. A source with no [Repeat] keeps the bare row id above.
-                testCases.Add(_seed.CreateTestCase(
-                    $"{rowId}#{repeatIndex}",
-                    row.Arguments,
-                    index,
-                    _testMethod,
-                    row,
-                    repeatIndex));
+                testCases.Add(_seed.CreateTestCase(id, row.Arguments, index, _testMethod, row, repeatIndex));
             }
         }
     }

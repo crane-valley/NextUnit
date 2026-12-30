@@ -124,6 +124,81 @@ public sealed class TestDataRowTests
     }
 
     [Fact]
+    public async Task Replay_KeepsOnlyExactRowsWithoutHidingUnselectedKeyCollisionsAsync()
+    {
+        var rows = new List<TestDataRow<(int, int, int)>>
+        {
+            new((1, 1, 2), categories: ["Other"], tags: ["Large"]) { Key = "A" },
+            new((2, 2, 4)),
+            new((3, 3, 6), categories: ["Fast"], tags: ["Small"]) { Key = "a" }
+        };
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceName = "Rows",
+            DataSourceProvider = () => rows,
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)]
+        };
+        var uid = TestDataExpander.BuildRowIdPrefix(source) + "[key-a]";
+        var selection = new ReplayRowSelection([uid], skipUserFormatting: false);
+        var cases = new List<TestCaseDescriptor>();
+        var token = TestContext.Current.CancellationToken;
+        await TestDataExpander.AppendAsync(cases, [source], token, null, selection);
+        var selected = Assert.Single(cases);
+        Assert.Equal(uid, selected.Id.Value);
+        Assert.Equal(new object?[] { 3, 3, 6 }, selected.Arguments);
+        Assert.Equal("Fast", Assert.Single(selected.Categories));
+        Assert.Equal("Small", Assert.Single(selected.Tags));
+        Assert.Null(selected.RepeatIndex);
+
+        rows.Add(rows[0]);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestDataExpander.AppendAsync([], [source], token, null, selection).AsTask());
+        Assert.Contains("Duplicate test data key 'A'", error.Message);
+    }
+
+    [Fact]
+    public async Task Replay_CustomFormattersCanObserveEarlierPrimitiveRowsAsync()
+    {
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DisplayNameFormatterType = typeof(CountingFormatter),
+            DataSourceName = "Rows",
+            DataSourceProvider = () => new TestDataRow<(int, int, int)>[]
+            {
+                new((0, 0, 0), displayName: "Named row") { Key = "named" },
+                new((1, 1, 2)) { Key = "first" },
+                new((2, 2, 4)) { Key = "last" }
+            },
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)]
+        };
+        var uid = TestDataExpander.BuildRowIdPrefix(source) + "[key-last]";
+        foreach (var skip in new[] { false, true })
+        {
+            var formatter = (CountingFormatter)DisplayNameBuilder.GetFormatter(typeof(CountingFormatter));
+            var before = formatter.Calls;
+            var cases = new List<TestCaseDescriptor>();
+            await TestDataExpander.AppendAsync(cases, [source], TestContext.Current.CancellationToken, null,
+                new ReplayRowSelection([uid], skip));
+            var selected = Assert.Single(cases, test => test.Id.Value == uid);
+            Assert.DoesNotContain(cases, test => test.Id.Value.EndsWith("[key-named]", StringComparison.Ordinal));
+            Assert.Equal(before + (skip ? 1 : 2), formatter.Calls);
+            Assert.Equal($"Call {formatter.Calls}, row 2", selected.DisplayName);
+        }
+    }
+
+    public sealed class CountingFormatter : IDisplayNameFormatter
+    {
+        public int Calls { get; private set; }
+        public string Format(DisplayNameContext context) => $"Call {++Calls}, row {context.ArgumentSetIndex}";
+    }
+
+    [Fact]
     public void ClassRows_KeysAreOrdinalAndIndependentOfPositions()
     {
         var source = new ClassDataSourceDescriptor
@@ -144,6 +219,52 @@ public sealed class TestDataRowTests
         }, ids);
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("01", false)]
+    [InlineData("abc", false)]
+    [InlineData("+1", false)]
+    [InlineData("-1", false)]
+    [InlineData("1 ", false)]
+    [InlineData("2147483648", false)]
+    [InlineData("0", true)]
+    [InlineData("10", true)]
+    public void Replay_OnlyScansRepeatsForCanonicalIndices(string suffix, bool expected)
+    {
+        const string row = "Tests.Add:Cases[key-a]";
+        var selection = new ReplayRowSelection([row + "#" + suffix], skipUserFormatting: false);
+        Assert.Equal(expected, selection.IncludesRepeatOf(row));
+    }
+
+    [Fact]
+    public void ClassReplay_OnlyProjectsRequestedIterationsInDiscoveryOrder()
+    {
+        var source = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Add",
+            TestClass = typeof(Target),
+            MethodName = nameof(Target.Add),
+            DataSourceTypes = [typeof(KeyedSource)],
+            ParameterTypes = [typeof(int), typeof(int), typeof(int)],
+            RepeatCount = 3
+        };
+        var prefix = ClassDataSourceExpander.BuildRowIdPrefix(source);
+        var replay = new ReplayRowSelection(
+            [prefix + "[key-a]#2", prefix + "[key-a]#0", prefix + "[key-A]#01", prefix + "[1]#3"], false);
+        var store = new SharedInstanceStore();
+        try
+        {
+            var cases = ClassDataSourceExpander.Expand([source], null, store, replay).ToArray();
+            Assert.Equal(new[] { prefix + "[key-a]#0", prefix + "[key-a]#2" }, cases.Select(c => c.Id.Value).ToArray());
+            Assert.Equal(new int?[] { 0, 2 }, cases.Select(c => c.RepeatIndex).ToArray());
+            Assert.Equal(new object?[] { 3, 3, 6 }, cases[0].Arguments);
+        }
+        finally
+        {
+            store.DisposeAll();
+        }
+    }
+
     [Fact]
     public void ClassRows_DuplicateKeysAcrossSourcesAreRejected()
     {
@@ -158,6 +279,19 @@ public sealed class TestDataRowTests
         var error = Assert.Throws<InvalidOperationException>(() =>
             ClassDataSourceExpander.ExpandSingle(source).ToArray());
         Assert.Contains("Duplicate test data key", error.Message);
+
+        var replay = new ReplayRowSelection([ClassDataSourceExpander.BuildRowIdPrefix(source) + "[key-a]"], false);
+        var store = new SharedInstanceStore();
+        try
+        {
+            var collision = Assert.Throws<InvalidOperationException>(() =>
+                ClassDataSourceExpander.Expand([source], null, store, replay).ToArray());
+            Assert.Equal(error.Message, collision.Message);
+        }
+        finally
+        {
+            store.DisposeAll();
+        }
     }
 
     [Fact]
