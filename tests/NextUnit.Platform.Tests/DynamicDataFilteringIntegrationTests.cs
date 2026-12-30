@@ -241,13 +241,16 @@ public sealed class DynamicDataFilteringIntegrationTests
     }
 
     [Test]
-    [Arguments(false, false, null, 6)]
-    [Arguments(false, true, null, 6)]
-    [Arguments(true, false, null, 1)]
-    [Arguments(true, true, null, 2)]
-    [Arguments(true, false, "row*6*", 6)]
-    [Arguments(true, true, "row*", 6)]
-    public async Task Replay_OnlyOmitsUserFormattingByRequestAsync(bool optIn, bool batch, string? pattern, int expectedFormats)
+    [Arguments(false, false, null, null, 6)]
+    [Arguments(false, true, null, null, 6)]
+    [Arguments(true, false, null, null, 1)]
+    [Arguments(true, true, null, null, 2)]
+    [Arguments(true, false, "row*6*", null, 6)]
+    [Arguments(true, true, "row*", null, 6)]
+    [Arguments(true, false, null, "^row.*value-6", 6)]
+    [Arguments(true, true, null, "^row.*value-(2|6)", 6)]
+    public async Task Replay_OnlyOmitsUserFormattingByRequestAsync(
+        bool optIn, bool batch, string? pattern, string? regex, int expectedFormats)
     {
         var original = GeneratedTestRegistryStore.Current!;
         const string option = "NextUnit.SkipUnselectedRowFormatting";
@@ -294,7 +297,7 @@ public sealed class DynamicDataFilteringIntegrationTests
             AppContext.SetSwitch(option, optIn);
             GeneratedTestRegistryStore.Register(new ProbeRegistry(source));
             using var framework = FilterEnvironmentConstraint.CreateFramework(
-                namePattern: pattern, services: new ReplayOptions(batch, uids));
+                namePattern: pattern, nameRegex: regex, services: new ReplayOptions(batch, uids));
             var opened = await framework.CreateTestSessionAsync(CancellationToken.None);
             Assert.True(opened.IsSuccess, opened.ErrorMessage);
             Assert.True(closed);

@@ -174,6 +174,51 @@ public sealed class SourceCaseBudgetTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public void ClassReplay_ValidatesTheNextMoveAndLeavesDisposalToTheStore(bool cancel)
+    {
+        using var limit = EnvironmentVariableGuard.Set(Variable, "2");
+        using var cancellation = new CancellationTokenSource();
+        var rows = new Rows(2, onSecondMove: cancel ? cancellation.Cancel : null);
+        var descriptor = new ClassDataSourceDescriptor
+        {
+            BaseId = "Tests.Read",
+            TestClass = typeof(SourceCaseBudgetTests),
+            MethodName = "Read",
+            ParameterTypes = [typeof(int)],
+            RepeatCount = 2,
+            DataSourceTypes = [typeof(Rows)],
+            DataSourceFactories = [() => rows],
+            SharedType = SharedType.None
+        };
+        var uid = ClassDataSourceExpander.BuildRowIdPrefix(descriptor) + "[0]#0";
+        var selection = new ReplayRowSelection([uid], skipUserFormatting: false);
+        var store = new SharedInstanceStore(cancellation.Token);
+        try
+        {
+            void ReadFirst() => ClassDataSourceExpander.Expand([descriptor], null, store, selection).First();
+            if (cancel)
+            {
+                Assert.Equal(cancellation.Token, Assert.Throws<OperationCanceledException>(ReadFirst).CancellationToken);
+            }
+            else
+            {
+                var error = Assert.Throws<InvalidOperationException>(ReadFirst);
+                Assert.Contains(Variable + "=2", error.InnerException!.Message);
+            }
+            Assert.Equal(2, rows.Moves);
+            Assert.Equal(1, rows.Reads);
+            Assert.Equal(0, rows.Disposals);
+        }
+        finally
+        {
+            store.DisposeAll();
+        }
+        Assert.Equal(1, rows.Disposals);
+    }
+
+    [Test]
     public void ClassSourcesShareOneLimitAcrossTheTypesOfADescriptor()
     {
         using var limit = EnvironmentVariableGuard.Set(Variable, "4");

@@ -128,7 +128,7 @@ public sealed class TestDataRowTests
     {
         var rows = new List<TestDataRow<(int, int, int)>>
         {
-            new((1, 1, 2)) { Key = "A" },
+            new((1, 1, 2), categories: ["Other"], tags: ["Large"]) { Key = "A" },
             new((2, 2, 4)),
             new((3, 3, 6), categories: ["Fast"], tags: ["Small"]) { Key = "a" }
         };
@@ -171,6 +171,7 @@ public sealed class TestDataRowTests
             DataSourceName = "Rows",
             DataSourceProvider = () => new TestDataRow<(int, int, int)>[]
             {
+                new((0, 0, 0), displayName: "Named row") { Key = "named" },
                 new((1, 1, 2)) { Key = "first" },
                 new((2, 2, 4)) { Key = "last" }
             },
@@ -185,8 +186,9 @@ public sealed class TestDataRowTests
             await TestDataExpander.AppendAsync(cases, [source], TestContext.Current.CancellationToken, null,
                 new ReplayRowSelection([uid], skip));
             var selected = Assert.Single(cases, test => test.Id.Value == uid);
+            Assert.DoesNotContain(cases, test => test.Id.Value.EndsWith("[key-named]", StringComparison.Ordinal));
             Assert.Equal(before + (skip ? 1 : 2), formatter.Calls);
-            Assert.Equal($"Call {formatter.Calls}, row 1", selected.DisplayName);
+            Assert.Equal($"Call {formatter.Calls}, row 2", selected.DisplayName);
         }
     }
 
