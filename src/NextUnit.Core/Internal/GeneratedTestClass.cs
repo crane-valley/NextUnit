@@ -7,8 +7,6 @@ namespace NextUnit.Internal;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class GeneratedTestClass
 {
-    private static readonly LifecycleInfo _noHooks = new();
-
     protected GeneratedTestClass(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
         Type testClass) => TestClass = testClass;
@@ -16,7 +14,7 @@ public abstract class GeneratedTestClass
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
     internal Type TestClass { get; }
 
-    public virtual LifecycleInfo Lifecycle => _noHooks;
+    public virtual LifecycleInfo Lifecycle => LifecycleInfo.None;
 
     public virtual object CreateInstance(ITestOutput output, ITestContext context) => null!;
 

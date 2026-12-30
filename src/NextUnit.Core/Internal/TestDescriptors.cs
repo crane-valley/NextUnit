@@ -46,6 +46,8 @@ public sealed class LifecycleLevel
 
 public sealed class LifecycleInfo
 {
+    internal static LifecycleInfo None { get; } = new();
+
     public TestClassFactoryDelegate? ClassInstanceFactory { get; init; }
 
     public IReadOnlyList<LifecycleMethodDelegate> BeforeTestMethods { get; init; } = Array.Empty<LifecycleMethodDelegate>();
@@ -116,7 +118,6 @@ public sealed class TestCultureInfo
 public sealed class TestCaseDescriptor
 {
     private static readonly TestCaseId _emptyId = new("");
-    private static readonly LifecycleInfo _emptyLifecycle = new();
     private static readonly ParallelInfo _emptyParallel = new();
     private static readonly RetryInfo _emptyRetry = new();
 
@@ -184,7 +185,7 @@ public sealed class TestCaseDescriptor
 
     public TestClassFactoryDelegate? TestClassFactory { get; init; }
 
-    public LifecycleInfo Lifecycle { get; init; } = _emptyLifecycle;
+    public LifecycleInfo Lifecycle { get; init; } = LifecycleInfo.None;
 
     public ParallelInfo Parallel { get; init; } = _emptyParallel;
 
