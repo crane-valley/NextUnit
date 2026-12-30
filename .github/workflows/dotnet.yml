@@ -212,8 +212,12 @@ jobs:
       run: |
         set -euo pipefail
         test -s GeneratedTestRegistry.g.cs
-        # Large registries assign directly into a typed array and use target-typed new.
-        grep -Eq '^[[:space:]]*Id = new( global::NextUnit\.Internal\.TestCaseId)?\("NextUnit\.SampleTests\.SkipTests\.ThisTestRuns"\),[[:space:]]*$' GeneratedTestRegistry.g.cs
+        # A T record belongs to the class of the C record above it (docs/adr/0001-static-test-plan.md).
+        awk -F '\t' '
+          $1 ~ /^ *C$/ { class = $2 }
+          $1 ~ /^ *T$/ && class == "NextUnit.SampleTests.SkipTests" && $3 == "ThisTestRuns" { found = 1 }
+          END { exit !found }
+        ' GeneratedTestRegistry.g.cs
 
   package-smoke:
     name: Package Integration

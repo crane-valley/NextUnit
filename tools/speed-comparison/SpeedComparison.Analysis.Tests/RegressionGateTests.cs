@@ -2,7 +2,6 @@ using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>Covers the decisions the gate is allowed to reach, and the ones it must refuse to reach.</summary>
 public class RegressionGateTests
 {
     [Test]
@@ -64,8 +63,6 @@ public class RegressionGateTests
     [Test]
     public void SlowerMachine_IsStable()
     {
-        // Every participant runs in the same round on the same machine, so a runner that is 40 percent
-        // slower must cancel out entirely. This is the property the whole gate rests on.
         var history = SyntheticRuns.Baseline(10);
         var slowMachine = SyntheticRuns.Samples(seed: 100, machineFactor: 1.4);
 
@@ -117,8 +114,6 @@ public class RegressionGateTests
     [Test]
     public void PullRequestSeries_NeverConfirms()
     {
-        // A pull-request run does not enter the history, so the run before it belongs to the default
-        // branch and cannot corroborate anything about the change under review.
         var history = SyntheticRuns.Baseline(10);
         history[^1] = SyntheticRuns.Record(
             SyntheticRuns.Samples(seed: 50, subjectMilliseconds: 300.0 * 1.25),
@@ -212,8 +207,6 @@ public class RegressionGateTests
     [Test]
     public void ARunThatDidNotMeasureTheParticipantCannotCorroborate()
     {
-        // Gated participants are deliberately not part of the baseline key, so one can be dropped and later
-        // restored. A suspected verdict from before the gap must not confirm a repeat that never happened.
         var history = SyntheticRuns.Baseline(10);
         history[^2] = SyntheticRuns.Record(
             SyntheticRuns.Samples(seed: 50, subjectMilliseconds: 300.0 * 1.25),
@@ -249,8 +242,6 @@ public class RegressionGateTests
     [Test]
     public void ARecordCarryingANonPositiveSampleIsDropped()
     {
-        // The history is a git branch, so a hand-edited or truncated record can carry a sample no
-        // measurement would produce. It must not reach the statistics, where it would poison the divisor.
         var history = SyntheticRuns.Baseline(10);
         history[^1] = WithSubjectSamples(history[^1], [0.0, 0.0, 0.0]);
 

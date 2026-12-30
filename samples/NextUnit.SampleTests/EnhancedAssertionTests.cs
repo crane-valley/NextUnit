@@ -1,12 +1,7 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating enhanced assertion functionality (Priority 1.1 features).
-/// </summary>
 public class EnhancedAssertionTests
 {
-    // Approximate Equality Assertions for Floating-Point
-
     [Test]
     public void Equal_WithPrecision_ComparesDoubles()
     {
@@ -89,8 +84,6 @@ public class EnhancedAssertionTests
         Assert.Contains("Actual:", exception.Message);
     }
 
-    // Custom Comparer Support
-
     [Test]
     public void Equal_WithCustomComparer_UsesComparer()
     {
@@ -132,8 +125,6 @@ public class EnhancedAssertionTests
 
     private sealed record AssertionValue(int Value);
 
-    // Exception Assertions with Message Matching
-
     [Test]
     public void Throws_ReturnedException_ExposesMessageForMatching()
     {
@@ -166,8 +157,6 @@ public class EnhancedAssertionTests
 
         Assert.Equal(expectedMessage, exception.Message);
     }
-
-    // Collection Comparison Assertions
 
     [Test]
     public void Equivalent_VerifiesUnorderedEquality()
@@ -241,8 +230,6 @@ public class EnhancedAssertionTests
         Assert.Disjoint(collection1, collection2);
     }
 
-    // Combined Scenarios
-
     [Test]
     public void ScientificCalculations_UsePrecisionAssertions()
     {
@@ -291,7 +278,6 @@ public class EnhancedAssertionTests
         var exception = Assert.Throws<ArgumentNullException>(
             () => ArgumentNullException.ThrowIfNull((object?)null, parameter));
 
-        // Check that the exception message contains the parameter name for robustness across .NET versions/cultures
         Assert.Contains(parameter, exception.Message);
         Assert.Equal(parameter, exception.ParamName);
     }

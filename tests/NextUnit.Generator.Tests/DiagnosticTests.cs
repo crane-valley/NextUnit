@@ -3,9 +3,6 @@ using Microsoft.CodeAnalysis.Testing;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Tests for diagnostic reporting in NextUnitGenerator.
-/// </summary>
 public class DiagnosticTests
 {
     [Fact]
@@ -37,7 +34,6 @@ public class TestClass
             TestBehaviors = Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // Expect NEXTUNIT001 diagnostic for circular dependency
         test.ExpectedDiagnostics.Add(
             new DiagnosticResult("NEXTUNIT001", DiagnosticSeverity.Error)
         );
@@ -71,7 +67,6 @@ public class TestClass
             TestBehaviors = Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // Expect NEXTUNIT002 diagnostic for unresolved dependency
         test.ExpectedDiagnostics.Add(
             new DiagnosticResult("NEXTUNIT002", DiagnosticSeverity.Warning)
         );
@@ -107,7 +102,6 @@ public class TestClass
             TestBehaviors = Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // No diagnostics expected
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
 
@@ -134,7 +128,6 @@ public class TestClass
             TestBehaviors = Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // Expect NEXTUNIT001 diagnostic for self-dependency (cycle)
         test.ExpectedDiagnostics.Add(
             new DiagnosticResult("NEXTUNIT001", DiagnosticSeverity.Error)
         );
@@ -142,11 +135,6 @@ public class TestClass
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// NEXTUNIT009 is not gated on the partition the way NU0022 is. The parameter-level source
-    /// shadows the class source, so nothing expands it and nothing roots it, and the keyed
-    /// declaration is still an error: it judges what the user wrote, not what the registry emitted.
-    /// </summary>
     [Fact]
     public async Task KeyedClassDataSourceWithoutKey_ShadowedByParameterSource_ReportsErrorAsync()
     {

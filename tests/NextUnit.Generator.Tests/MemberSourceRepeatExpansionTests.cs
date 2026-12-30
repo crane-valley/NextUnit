@@ -6,16 +6,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[Repeat]</c> multiplies a <c>[TestData]</c> member and a <c>[ClassDataSource]</c>
-/// type.
-/// </summary>
-/// <remarks>
-/// Both buckets are emitted as one descriptor per source rather than as one test case per iteration,
-/// so the count has to survive as descriptor state and be applied where the rows appear. Both halves
-/// are covered here -- what the generator writes, and what each expander does with it -- because a
-/// count emitted but never applied is exactly the silent drop this replaced.
-/// </remarks>
 public class MemberSourceRepeatExpansionTests
 {
     private const string BaseId = "Tests.Repeat";
@@ -52,8 +42,6 @@ public class MemberSourceRepeatExpansionTests
             }
             """);
 
-        // The descriptor is the only place the count can survive to: the emitter writes no test case
-        // for a [TestData] method, so there is nothing here for it to have been folded into.
         Assert.Contains("RepeatCount = 5,", registry);
     }
 
@@ -132,8 +120,6 @@ public class MemberSourceRepeatExpansionTests
             }
             """);
 
-        // Emitting a null count for every runtime descriptor would churn every existing baseline for
-        // a property that already defaults to null.
         Assert.False(
             registry.Contains("RepeatCount", StringComparison.Ordinal),
             "A member source without [Repeat] must not emit a repeat count.");
@@ -161,15 +147,12 @@ public class MemberSourceRepeatExpansionTests
             $" (Repeat #{(testCase.RepeatIndex!.Value + 1).ToString(CultureInfo.InvariantCulture)})",
             testCase.DisplayName));
 
-        // Every iteration runs the same row, so the arguments must not shift with the suffix.
         Assert.Equal(new object?[] { 1, 2 }, testCases[1].Arguments);
     }
 
     [Fact]
     public void TestData_WithRepeatOfOne_StillSuffixesTheId()
     {
-        // The suffix tracks the attribute, not the count. Suppressing it at one would rename the
-        // first iteration of a test case the moment [Repeat(1)] became [Repeat(2)].
         var testCases = TestDataExpander
             .ExpandSingle(CreateTestDataDescriptor(repeatCount: 1), CancellationToken.None)
             .ToList();
@@ -186,8 +169,6 @@ public class MemberSourceRepeatExpansionTests
             .ExpandSingle(CreateTestDataDescriptor(repeatCount: null), CancellationToken.None)
             .ToList();
 
-        // Threading the count through must not move an id that no [Repeat] participates in; these are
-        // published test case ids that a rerun, a filter, or a CI history refers to by name.
         Assert.Equal(
             new[] { $"{_rowIdPrefix}[0]", $"{_rowIdPrefix}[1]" },
             testCases.Select(testCase => testCase.Id.Value));
@@ -259,10 +240,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.All(testCases, testCase => Assert.Null(testCase.RepeatIndex));
     }
 
-    /// <summary>
-    /// A deferred source stays one placeholder however large the repeat count is. Multiplying at
-    /// discovery would report a row count that discovery is not allowed to know.
-    /// </summary>
     [Fact]
     public async Task DeferredTestData_WithRepeat_ReportsOneUnsuffixedPlaceholderAsync()
     {
@@ -280,10 +257,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.Same(descriptor, placeholder.DeferredDataSource);
     }
 
-    /// <summary>
-    /// The repeat rides on the rows the placeholder expands into, so a deferred row is addressable
-    /// exactly like an eager one.
-    /// </summary>
     [Fact]
     public async Task ExpandDeferredAsync_WithRepeat_MultipliesTheRowsAsync()
     {
@@ -323,10 +296,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.Equal([0, 1, 0, 1], testCases.Select(testCase => testCase.RepeatIndex));
     }
 
-    /// <summary>
-    /// The rows of these two sources are the user's own code and stay uncapped, so a source longer
-    /// than the cap must still expand.
-    /// </summary>
     [Fact]
     public void TestData_RowsOverTheCap_AreNotRejected()
     {
@@ -350,8 +319,6 @@ public class MemberSourceRepeatExpansionTests
     [Fact]
     public void TestData_RepeatOverTheCap_IsRejected()
     {
-        // The rows are two; the repeat is what carries the method over the cap, and nothing else
-        // charges it -- TestCaseExpansionValidator charges this bucket one descriptor.
         var descriptor = CreateTestDataDescriptor(repeatCount: _limit + 1);
 
         var exception = Assert.Throws<InvalidOperationException>(
@@ -361,10 +328,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.Contains(_limit.ToString(CultureInfo.InvariantCulture), exception.Message);
     }
 
-    /// <summary>
-    /// Refused before the member runs, which is what makes the refusal reachable for a deferred
-    /// source at all: reading its rows is the one thing discovery must not do.
-    /// </summary>
     [Fact]
     public async Task DeferredTestData_RepeatOverTheCap_IsRejectedWithoutReadingTheSourceAsync()
     {
@@ -379,11 +342,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.Equal(0, invocations);
     }
 
-    /// <summary>
-    /// A count below one cannot come from the attribute, so it means a hand-written registry.
-    /// Refused rather than clamped to one: running the test once would report a green suite over a
-    /// registry that asked for something impossible, and expanding to nothing hides it just as well.
-    /// </summary>
     [Fact]
     public void TestData_NonPositiveRepeat_IsRejected()
     {
@@ -417,10 +375,6 @@ public class MemberSourceRepeatExpansionTests
         Assert.Contains(_limit.ToString(CultureInfo.InvariantCulture), exception.Message);
     }
 
-    /// <summary>
-    /// The cap the registry carries is the baseline, so a project that raised it admits a count the
-    /// built-in default refuses.
-    /// </summary>
     [Fact]
     public void TestData_RepeatUnderTheRegistryCap_IsAdmitted()
     {

@@ -13,6 +13,19 @@ public sealed class MethodMetadataTests
             [Test, Arguments(2), Arguments(3)]
             public void Number(int value) { }
         }
+        public static class Reader
+        {
+            public static string[] ReadRows(System.Threading.CancellationToken token)
+            {
+                var tests = NextUnit.Generated.GeneratedTestRegistry.TestCases;
+                var method = tests[0].MethodMetadata!;
+                return
+                [
+                    $"{method.ReturnTypeFullName}({string.Join(",", method.ParameterTypeFullNames)}) {method.FilePath}:{method.LineNumber}",
+                    ReferenceEquals(method, tests[1].MethodMetadata).ToString(),
+                ];
+            }
+        }
         """;
 
     [Theory]
@@ -31,20 +44,11 @@ public sealed class MethodMetadataTests
         var registry = GetFile(driver, "GeneratedTestRegistry.g.cs");
         Xunit.Assert.DoesNotContain("sentinel", metadata);
         Xunit.Assert.DoesNotContain("sentinel", registry);
-        Assert.Contains("\"System.Int32\"", metadata);
-        Assert.Contains("ReturnTypeFullName = \"System.Void\"", metadata);
-        Assert.Equal(2, registry.Split("MethodMetadata = GeneratedTestMetadata.Method0,").Length - 1);
         Assert.DoesNotContain(updated.GetDiagnostics(token), d => d.Severity == DiagnosticSeverity.Error);
-        if (relative is null)
-        {
-            Xunit.Assert.DoesNotContain("FilePath =", metadata);
-            Xunit.Assert.DoesNotContain("LineNumber =", metadata);
-        }
-        else
-        {
-            Assert.Contains($"FilePath = \"{relative}\",", metadata);
-            Assert.Contains("LineNumber = 6,", metadata);
-        }
+        const string expected = "System.Void(System.Int32)";
+        Assert.Equal(
+            new[] { $"{expected} {relative}:{(relative is null ? 0 : 6)}", "True" },
+            GeneratorDriverHarness.ReadRows(updated, "Example.Reader", token));
     }
 
     [Fact]
@@ -97,7 +101,8 @@ public sealed class MethodMetadataTests
             CSharpSyntaxTree.ParseText("\n" + Source, path: path, cancellationToken: token));
         driver = driver.RunGenerators(edited, token);
         Assert.Equal(registry, GetFile(driver, "GeneratedTestRegistry.g.cs"));
-        Assert.Contains("LineNumber = 7,", GetFile(driver, "GeneratedTestMetadata.g.cs"));
+        driver.RunGeneratorsAndUpdateCompilation(edited, out var updated, out _, token);
+        Assert.Contains("Numbers.cs:7", GeneratorDriverHarness.ReadRows(updated, "Example.Reader", token)[0]);
         var outputs = driver.GetRunResult().Results.Single().TrackedOutputSteps.Values
             .SelectMany(steps => steps).SelectMany(step => step.Outputs);
         Assert.Single(outputs, output => output.Reason == IncrementalStepRunReason.Modified);

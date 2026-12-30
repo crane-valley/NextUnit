@@ -20,21 +20,14 @@ public static class NextUnitApplicationBuilderExtensions
             _ => new NextUnitFrameworkCapabilities(),
             (caps, services) => new NextUnitFramework(caps, services));
 
-        // Register command-line options provider for filtering
         builder.CommandLine.AddProvider(() => new NextUnitCommandLineOptionsProvider());
 
         return builder;
     }
 }
 
-/// <summary>
-/// Provides capability information for the NextUnit test framework.
-/// </summary>
 internal sealed class NextUnitFrameworkCapabilities : ITestFrameworkCapabilities
 {
-    /// <summary>
-    /// Gets the collection of test framework capabilities.
-    /// </summary>
     public IReadOnlyCollection<ITestFrameworkCapability> Capabilities { get; } = [new NextUnitTrxCapability()];
 }
 

@@ -1,12 +1,8 @@
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Keeps the discovery token valid for providers that outlive the cancelled request.
-/// </summary>
 internal sealed class DiscoveryCancellation : IDisposable
 {
-    // Generated delegates pass only a token. Scope ownership to the build that invoked
-    // them and require a matching token so a nested expansion cannot borrow another run.
+    // Generated delegates pass only a token, so a nested expansion must match it or it could borrow another run.
     private static readonly AsyncLocal<DiscoveryCancellation?> _current = new();
     private readonly CancellationTokenSource _source = new();
     private int _references = 1;

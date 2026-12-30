@@ -2,9 +2,6 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.CodeAnalysis.Shared;
 
-/// <summary>
-/// BCL type names the source generator and the analyzers both match against.
-/// </summary>
 internal static class WellKnownTypeNames
 {
     public static bool IsCancellationToken(ITypeSymbol type) =>

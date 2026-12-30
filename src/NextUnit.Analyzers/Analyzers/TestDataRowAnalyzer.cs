@@ -6,9 +6,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Validates constant metadata supplied to typed rows and references.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestDataRowAnalyzer : DiagnosticAnalyzer
 {

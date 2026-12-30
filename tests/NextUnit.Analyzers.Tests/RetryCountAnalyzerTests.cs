@@ -60,9 +60,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryCountAnalyzer>.VerifyAnalyzerAsync(source, expected);
     }
 
-    /// <summary>
-    /// The generic form bypasses its constructor guard the same way, so it needs the same check.
-    /// </summary>
     [Fact]
     public async Task PolicyRetryZero_ReportsDiagnosticAsync()
     {
@@ -127,10 +124,6 @@ public class Tests
         await CSharpAnalyzerVerifier<RetryCountAnalyzer>.VerifyAnalyzerAsync(source);
     }
 
-    /// <summary>
-    /// A negative delay is not flagged: the engine waits only when the delay is greater than zero, so
-    /// the value cannot reach <c>Task.Delay</c> and has no runtime effect.
-    /// </summary>
     [Fact]
     public async Task NegativeDelay_NoDiagnosticAsync()
     {

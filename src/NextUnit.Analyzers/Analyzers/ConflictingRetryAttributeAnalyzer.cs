@@ -5,17 +5,7 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects a target carrying more than one retry attribute.
-/// </summary>
-/// <remarks>
-/// <c>[Retry]</c> and every constructed <c>[Retry&lt;TPolicy&gt;]</c> are distinct types, so the
-/// compiler's <c>AllowMultiple = false</c> check does not catch the combination even though all of
-/// them declare the same attempt budget and delay. Two different policies are just as ambiguous as a
-/// policy alongside a plain budget. The generator has to resolve it somehow and picks the first
-/// policy-bearing declaration, but nothing in the source says which one the author meant, so it is
-/// reported rather than silently picked.
-/// </remarks>
+// The constructed attributes are distinct types, so AllowMultiple = false does not catch the combination.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ConflictingRetryAttributeAnalyzer : DiagnosticAnalyzer
 {
@@ -43,9 +33,6 @@ public sealed class ConflictingRetryAttributeAnalyzer : DiagnosticAnalyzer
 
             if (!seen)
             {
-                // The first declaration is the anchor; every later one is what makes the budget
-                // ambiguous, so the diagnostic points at the redundant declaration rather than at
-                // the one a reader would naturally treat as the intended setting.
                 seen = true;
                 continue;
             }

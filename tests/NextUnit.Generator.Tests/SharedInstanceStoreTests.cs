@@ -5,20 +5,7 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins which shared data source instances the two expanders hand out, and when those instances are
-/// disposed.
-/// </summary>
-/// <remarks>
-/// Every test lives in this one class on purpose. The store is process-wide, so tests that populate
-/// or empty it must not run concurrently, and xUnit runs the methods of a single class sequentially.
-/// Each test also uses its own marker type, so one test only ever counts its own instances.
-/// <para>
-/// Through 1.x each expander kept its own caches: the first two assertions below produced two and
-/// three instances respectively, because the same type reached through the other attribute was
-/// instantiated again.
-/// </para>
-/// </remarks>
+// The registry store is process-wide, so tests that fill or empty it must not run in parallel.
 public sealed class SharedInstanceStoreTests
 {
     private static readonly List<string> _log = [];
@@ -76,15 +63,12 @@ public sealed class SharedInstanceStoreTests
         ExpandClassDataSource(typeof(RecordingSource<ScopeSeparationScope>), SharedType.PerAssembly, typeof(FirstTestClass));
         ExpandValuesFrom(typeof(RecordingSource<ScopeSeparationScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        // The two scopes coincide in a single-assembly run, but they are documented as different
-        // lifetimes, so unifying the store must not collapse them onto one instance.
         Assert.Equal(2, CreatedCount<ScopeSeparationScope>());
     }
 
     [Fact]
     public void SharedInstance_PerAssembly_IsCreatedOncePerTestAssembly()
     {
-        // Assert stands in for a test class in another assembly, which is all the scope keys on.
         ExpandClassDataSource(typeof(RecordingSource<AssemblyScope>), SharedType.PerAssembly, typeof(FirstTestClass));
         ExpandClassDataSource(typeof(RecordingSource<AssemblyScope>), SharedType.PerAssembly, typeof(SecondTestClass));
         ExpandClassDataSource(typeof(RecordingSource<AssemblyScope>), SharedType.PerAssembly, typeof(Assert));
@@ -98,7 +82,6 @@ public sealed class SharedInstanceStoreTests
         ExpandClassDataSource(typeof(RecordingSource<SessionScope>), SharedType.PerSession, typeof(FirstTestClass));
         ExpandClassDataSource(typeof(RecordingSource<SessionScope>), SharedType.PerSession, typeof(Assert));
 
-        // The one thing PerSession does that PerAssembly does not.
         Assert.Equal(1, CreatedCount<SessionScope>());
     }
 
@@ -111,18 +94,11 @@ public sealed class SharedInstanceStoreTests
 
         Assert.Equal(new[] { "created", "disposed" }, Entries<DisposalScope>());
 
-        // The store is emptied as well as disposed, so a later expansion cannot be handed an instance
-        // that was already released.
         ExpandClassDataSource(typeof(RecordingSource<DisposalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
         Assert.Equal(2, CreatedCount<DisposalScope>());
     }
 
-    /// <summary>
-    /// A source read through a generated row reader is still the store's to release. The reader
-    /// wraps the read, not the ownership: wrapping the factory instead would hand the store a
-    /// wrapper to dispose and leave the source itself owned by nobody.
-    /// </summary>
     [Fact]
     public async Task DisposeAllAsync_StillOwnsAnInstanceReadThroughARowReaderAsync()
     {
@@ -186,8 +162,7 @@ public sealed class SharedInstanceStoreTests
         ExpandClassDataSource(typeof(RecordingSource<SurvivingScope>), SharedType.PerSession, typeof(FirstTestClass));
         ExpandClassDataSource(typeof(FailingDisposableSource<FailingScope>), SharedType.PerSession, typeof(FirstTestClass));
 
-        // Reverse creation order disposes the failing instance first, so the surviving one proves that
-        // a failure does not abandon the instances behind it.
+        // Reverse creation order disposes the failing instance first.
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => SharedInstanceStore.Standalone.DisposeAllAsync().AsTask());
 
@@ -198,7 +173,6 @@ public sealed class SharedInstanceStoreTests
     [Fact]
     public void CriticalFailure_IsFoundThroughEveryWrapperADisposerCanUse()
     {
-        // Constructed, never thrown: these stand for the trees a disposer can hand a cleanup path.
         Assert.True(ExceptionHelper.IsCriticalFailure(new OutOfMemoryException()));
         Assert.True(ExceptionHelper.IsCriticalFailure(new AggregateException(new OutOfMemoryException())));
         Assert.True(ExceptionHelper.IsCriticalFailure(
@@ -208,8 +182,7 @@ public sealed class SharedInstanceStoreTests
         Assert.True(ExceptionHelper.IsCriticalFailure(
             new AggregateException(new InvalidOperationException("first"), new OutOfMemoryException())));
 
-        // The third container the BCL has, and the one that hides best: InnerException stays null, so
-        // without the LoaderExceptions branch this looks like an exception carrying nothing.
+        // InnerException stays null here, so only LoaderExceptions shows the failure.
         var loaderFailure = new ReflectionTypeLoadException(
             [null],
             [new OutOfMemoryException()]);
@@ -225,8 +198,6 @@ public sealed class SharedInstanceStoreTests
         Assert.False(ExceptionHelper.IsCriticalFailure(
             new AggregateException(new InvalidOperationException("first"), new InvalidOperationException("second"))));
 
-        // No depth at which the answer flips back to "ordinary": a bound would have to guess, and
-        // guessing wrong here is what swallows the failure.
         Exception deeplyWrapped = new OutOfMemoryException();
         for (var depth = 0; depth < 64; depth++)
         {
@@ -239,17 +210,13 @@ public sealed class SharedInstanceStoreTests
     [Fact]
     public async Task DisposeAllAsync_LetsACriticalFailureInsideAnAggregateEscapeAsync()
     {
-        // Reverse creation order disposes the critical one first, so whether the ordinary one is
-        // disposed after it is what separates escaping from being collected as a failure: filed as an
-        // ordinary disposal failure, this would be reported as one badly behaved data source while
-        // the process is actually out of memory, and the loop would carry on.
+        // Reverse creation order disposes the critical one first.
         ExpandClassDataSource(typeof(RecordingSource<UntouchedScope>), SharedType.PerSession, typeof(FirstTestClass));
         ExpandClassDataSource(typeof(CriticallyFailingSource<CriticalScope>), SharedType.PerSession, typeof(FirstTestClass));
 
         var exception = await Assert.ThrowsAsync<AggregateException>(
             () => SharedInstanceStore.Standalone.DisposeAllAsync().AsTask());
 
-        // The disposer's own aggregate, not the store's "one or more instances failed" wrapper.
         Assert.True(exception.Message.StartsWith("cleanup failed", StringComparison.Ordinal));
         Assert.True(exception.InnerExceptions.Any(inner => inner is OutOfMemoryException));
         Assert.Equal(new[] { "created" }, Entries<UntouchedScope>());
@@ -258,10 +225,7 @@ public sealed class SharedInstanceStoreTests
     [Fact]
     public async Task DisposeAllAsync_StillOwnsAnInstanceCreatedWhileItWasRunningAsync()
     {
-        // The constructor empties the store from inside its own creation, which is the worst case a
-        // cleanup interleaving with a data source constructor can produce. Neither host does this,
-        // but the store's own state has to survive it: the instance must end up owned rather than
-        // orphaned, and must not be disposed before the caller that asked for it sees it.
+        // The constructor empties the store during its own creation, the worst interleaving that can happen.
         ExpandClassDataSource(typeof(SelfDisposingStoreSource<RacingScope>), SharedType.PerSession, typeof(FirstTestClass));
 
         Assert.Equal(new[] { "created" }, Entries<RacingScope>());
@@ -330,9 +294,6 @@ public sealed class SharedInstanceStoreTests
         }
     }
 
-    /// <summary>
-    /// Returns what one marker type recorded, with the marker name stripped off.
-    /// </summary>
     private static string[] Entries<TScope>()
     {
         var prefix = $"{typeof(TScope).Name}:";
@@ -349,9 +310,6 @@ public sealed class SharedInstanceStoreTests
     private static int CreatedCount<TScope>() =>
         Entries<TScope>().Count(entry => entry == "created");
 
-    /// <summary>
-    /// Returns the disposals recorded by the named marker types, in the order they happened.
-    /// </summary>
     private static string[] DisposalOrder(params string[] scopeNames)
     {
         lock (_log)
@@ -430,9 +388,6 @@ public sealed class SharedInstanceStoreTests
         public void Dispose() => Record(typeof(TScope), "disposed");
     }
 
-    /// <summary>
-    /// Offers a second element arm, so it is the shape the generator emits a row reader for.
-    /// </summary>
     private sealed class DualArmRecordingSource<TScope> : SingleRowSource, IEnumerable<int>, IDisposable
     {
         public DualArmRecordingSource() => Record(typeof(TScope), "created");
@@ -482,10 +437,6 @@ public sealed class SharedInstanceStoreTests
         }
     }
 
-    /// <summary>
-    /// A disposer that reports a critical failure the way a real one would: wrapped in whatever it
-    /// caught rather than thrown bare.
-    /// </summary>
     private sealed class CriticallyFailingSource<TScope> : SingleRowSource, IDisposable
     {
         public CriticallyFailingSource() => Record(typeof(TScope), "created");
@@ -494,10 +445,6 @@ public sealed class SharedInstanceStoreTests
             throw new AggregateException("cleanup failed", new OutOfMemoryException());
     }
 
-    /// <summary>
-    /// Stands in for a cleanup that runs while this constructor is still going, by emptying the store
-    /// from inside the constructor itself.
-    /// </summary>
     private sealed class SelfDisposingStoreSource<TScope> : SingleRowSource, IDisposable
     {
         public SelfDisposingStoreSource()

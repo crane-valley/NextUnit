@@ -2,9 +2,6 @@ using System.Globalization;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// A run-wide hint for eager row expansion. The host still validates the complete selection.
-/// </summary>
 internal sealed class ReplayRowSelection
 {
     private readonly HashSet<string> _uids = new(StringComparer.Ordinal);
@@ -25,7 +22,6 @@ internal sealed class ReplayRowSelection
         }
     }
 
-    // Reject malformed suffixes before scanning repeats. The full UID still decides each match.
     private static bool IsRepeatIndex(ReadOnlySpan<char> suffix) =>
         suffix.Length is >= 1 and <= 10 &&
         (suffix.Length == 1 || suffix[0] != '0') &&
@@ -38,7 +34,7 @@ internal sealed class ReplayRowSelection
 
     public bool CanSkip(TestCaseSeed seed, in ResolvedTestDataRow row)
     {
-        // Custom label lists can run code or throw while merging or filtering, even in shared mode.
+        // Custom label lists can run code or throw, even in shared mode.
         if (seed.Categories is not string[] || seed.Tags is not string[] ||
             row.Categories is not string[] || row.Tags is not string[])
         {
@@ -50,7 +46,6 @@ internal sealed class ReplayRowSelection
             return true;
         }
 
-        // A formatter, ToString or collection preview can affect subsequent rows of this same source.
         if (seed.DisplayNameFormatterType is not null)
         {
             return false;

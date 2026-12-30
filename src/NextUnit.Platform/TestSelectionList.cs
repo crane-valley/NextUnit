@@ -15,7 +15,6 @@ internal sealed class TestSelectionList(string path)
 
     public void Record(IReadOnlyList<TestCaseDescriptor> cases, CancellationToken cancellationToken = default)
     {
-        // Saving can outlive discovery. Keep only the fields written to the selection list.
         var entries = new Entry[cases.Count];
         for (var i = 0; i < entries.Length; i++)
         {
@@ -32,7 +31,6 @@ internal sealed class TestSelectionList(string path)
         var cases = Interlocked.Exchange(ref _cases, null);
         if (requests == 1 && cases is null)
         {
-            // Discovery already failed or was canceled. Preserve the original failure.
             return;
         }
 

@@ -399,7 +399,6 @@ public sealed class FrameworkFailureTests
         Assert.Equal(0, providers);
         Assert.Equal("First", Assert.Single(bus.TestNodeUpdates).TestNode.Uid.Value);
 
-        // Requests from the same host must still see the registry that supplied session setup.
         using var replacement = new RegistryScope(new Registry());
         var discovered = new RecordingMessageBus();
         await framework.DiscoverAsync(_session, discovered, CancellationToken.None);
@@ -598,7 +597,6 @@ public sealed class FrameworkFailureTests
                 Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
             }
 
-            // A canceled run must publish the failure even before the host closes the session.
             using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
             Assert.False(report.RootElement.GetProperty("completed").GetBoolean());
             Assert.Equal("setup", report.RootElement.GetProperty("startupFailure").GetString());
@@ -628,7 +626,6 @@ public sealed class FrameworkFailureTests
             var bus = new RecordingMessageBus();
             Task CancelRunAsync() => framework.RunAsync(_session, bus, new CancellationToken(true), new TestNodeUidListFilter([new("First")]));
 
-            // Local diagnostics format the rollback error after it is recorded, before the opener returns.
             Task? duringRollback = null;
             var failure = new RollbackException("rollback failed") { OnRead = () => duringRollback ??= CancelRunAsync() };
             var source = SharedSourceRegistry(() => throw new InvalidOperationException("unexpected provider"), static _ => [1]);

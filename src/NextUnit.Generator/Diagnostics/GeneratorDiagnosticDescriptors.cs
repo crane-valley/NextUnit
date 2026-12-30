@@ -2,15 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Diagnostics;
 
-/// <summary>
-/// The diagnostics reported by the NextUnit source generator.
-/// </summary>
-/// <remarks>
-/// The IDs and message formats are a public suppression contract: users pin them in
-/// <c>#pragma warning disable</c> and in .editorconfig severity overrides. Never renumber an ID or
-/// reword a message format; add a new descriptor instead. The NEXTUNIT prefix is deliberately
-/// distinct from the NU00xx analyzer family, and unifying the two is a separate, breaking decision.
-/// </remarks>
+// Users pin these IDs and messages in suppressions. Never renumber or reword one; add a new descriptor.
 internal static class GeneratorDiagnosticDescriptors
 {
     private const string Category = "NextUnit";
@@ -75,18 +67,7 @@ internal static class GeneratorDiagnosticDescriptors
         "Missing Key for Keyed ValuesFrom",
         "Test '{0}' uses [ValuesFrom] with SharedType.Keyed on parameter '{1}' but no Key is specified.");
 
-    /// <summary>
-    /// Reported for a test method that would expand past the configured test case cap.
-    /// </summary>
-    /// <remarks>
-    /// Not configurable, unlike every other rule here, because reporting it is only half of what the
-    /// generator does: the method is also dropped from the registry, since leaving it in would run
-    /// the expansion the cap exists to prevent. Suppressing the rule would therefore turn a failed
-    /// build into a green one that silently omits those tests -- the shortened suite the whole
-    /// feature is written to avoid. Raising the cap with
-    /// <c>&lt;NextUnitMaxTestCasesPerMethod&gt;</c> is the escape hatch, so nothing is trapped by
-    /// taking suppression away.
-    /// </remarks>
+    // Not configurable: the method is also dropped from the registry, so a suppressed report would hide that.
     public static readonly DiagnosticDescriptor TestCaseExpansionLimitExceeded = Create(
         "NEXTUNIT013",
         "Test case expansion limit exceeded",
@@ -94,22 +75,7 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
-    /// <summary>
-    /// Reported when <c>&lt;NextUnitMaxTestCasesPerMethod&gt;</c> is set to something that cannot be
-    /// used as a cap.
-    /// </summary>
-    /// <remarks>
-    /// Not configurable, for the reason <see cref="TestCaseExpansionLimitExceeded"/> is and one more:
-    /// suppressing it would restore exactly the fail-open behavior it replaces, where a typo meant to
-    /// tighten the cap loosened it to the default instead. Nothing is trapped by taking suppression
-    /// away, because correcting the value or deleting the property both resolve it, and deleting it
-    /// is what the default was always for.
-    /// <para>
-    /// Reported rather than silently rounded to the nearest usable cap: there is no reading of
-    /// <c>100O</c> that yields a number the user asked for, and guessing one on a bound that governs
-    /// how much a compilation may expand is the failure mode this rule exists to remove.
-    /// </para>
-    /// </remarks>
+    // Not configurable: suppressing it would silently replace a mistyped cap with the looser default.
     public static readonly DiagnosticDescriptor TestCaseExpansionLimitOverrideUnusable = Create(
         "NEXTUNIT014",
         "Test case expansion limit override is unusable",
@@ -117,16 +83,7 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
-    /// <summary>
-    /// Reported for a lifecycle hook the generated registry cannot call.
-    /// </summary>
-    /// <remarks>
-    /// Not configurable, for the reason <see cref="TestCaseExpansionLimitExceeded"/> is not: the
-    /// hook is also dropped from the registry, because emitting a call the registry cannot make
-    /// would replace this report with a <c>CS0122</c> in a file the user did not write. Suppressing
-    /// the rule would therefore turn a failed build into a green one whose setup silently does not
-    /// run -- the failure inherited hooks exist to remove.
-    /// </remarks>
+    // Not configurable: the hook is also dropped from the registry, so a suppressed report would hide that.
     public static readonly DiagnosticDescriptor LifecycleMethodNotAccessible = Create(
         "NEXTUNIT015",
         "Lifecycle method is not accessible to generated code",
@@ -134,14 +91,6 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
-    /// <summary>
-    /// Reported for a type a test attribute names and the generated registry cannot.
-    /// </summary>
-    /// <remarks>
-    /// Covers a required reference row type, a display name formatter and an inherited retry policy.
-    /// <c>NU0016</c> already reports a directly applied retry policy. Like
-    /// <see cref="LifecycleMethodNotAccessible"/>, this error cannot be suppressed.
-    /// </remarks>
     public static readonly DiagnosticDescriptor InheritedTypeNotAccessible = Create(
         "NEXTUNIT016",
         "Attribute type is not accessible to generated code",
@@ -149,43 +98,7 @@ internal static class GeneratorDiagnosticDescriptors
         DiagnosticSeverity.Error,
         WellKnownDiagnosticTags.NotConfigurable);
 
-    /// <summary>
-    /// Reported for a <c>[Before]</c> or <c>[After]</c> hook declared as an explicit interface
-    /// implementation.
-    /// </summary>
-    /// <remarks>
-    /// Its own rule rather than <see cref="LifecycleMethodNotAccessible"/>, which it replaces for
-    /// this shape, because that message names an edit C# rejects: an explicit implementation takes
-    /// no accessibility modifier at all (<c>CS0106</c>), so "make it public" cannot be applied. The
-    /// remedy is the declaration form -- an ordinary method implementing the member implicitly.
-    /// <para>
-    /// It names <c>public</c> only, where <see cref="LifecycleMethodNotAccessible"/> offers
-    /// <c>internal</c> as well: an implicit implementation of an interface member must be
-    /// <c>public</c> (<c>CS0737</c>), so the alternative this rule's remedy leaves is to stop
-    /// implementing the interface, which is a different edit than the one it is naming.
-    /// </para>
-    /// <para>
-    /// Reported at the declaration, whether or not anything derives from it, which is the one place
-    /// the lifecycle rules do not wait for a use site. A consumer cannot report it: a compilation
-    /// imports metadata with <c>MetadataImportOptions.Public</c>, so an explicit implementation on a
-    /// base class in a referenced assembly is not among that type's members at all. The declaring
-    /// assembly is the last compilation in which the hook is visible, so it is the last place the
-    /// silence can be broken.
-    /// </para>
-    /// <para>
-    /// Calling the hook through a cast to its interface was the rejected alternative. It leaves the
-    /// referenced-assembly case exactly as silent, since the member is still not imported; an
-    /// interface cast dispatches on the runtime type's interface map, so a derived class that
-    /// re-implements the interface captures the call the base declaration was annotated for --
-    /// the capture the cast to the declaring type exists to prevent; and a static explicit
-    /// implementation cannot be called through an interface without a generic constraint the
-    /// registry has no type parameter to put it on.
-    /// </para>
-    /// <para>
-    /// Not configurable and the hook is dropped, for the reason
-    /// <see cref="LifecycleMethodNotAccessible"/> is both.
-    /// </para>
-    /// </remarks>
+    // Separate from NEXTUNIT015, whose advice C# rejects here: an explicit implementation takes no modifier.
     public static readonly DiagnosticDescriptor LifecycleMethodIsExplicitInterfaceImplementation = Create(
         "NEXTUNIT017",
         "Lifecycle method is an explicit interface implementation",

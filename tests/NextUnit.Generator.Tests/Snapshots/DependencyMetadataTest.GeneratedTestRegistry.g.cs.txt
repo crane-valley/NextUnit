@@ -15,47 +15,57 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 4, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.DependencyTests
+        T		Dependent	DependsOn=TestProject.DependencyTests.First	DependsOn=TestProject.DependencyTests.Second	DependsOnAnyOutcome=TestProject.DependencyTests.First	DependsOnAnyOutcome=TestProject.ExternalTests.External
+        T		First
+        T		Second
+        C	TestProject.ExternalTests
+        T		External
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        1 => new Class1(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.DependencyTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.DependencyTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Dependent"),
-                DisplayName = "Dependent",
-                TestClass = typeof(global::TestProject.DependencyTests),
-                MethodName = "Dependent",
-                TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).Dependent(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Dependencies = new global::NextUnit.Internal.TestCaseId[] { new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Second"), new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), new global::NextUnit.Internal.TestCaseId("TestProject.ExternalTests.External") },
-                DependencyInfos = new global::NextUnit.Internal.DependencyInfo[] { new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), ProceedOnFailure = false }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Second"), ProceedOnFailure = false }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"), ProceedOnFailure = true }, new global::NextUnit.Internal.DependencyInfo { DependsOnId = new global::NextUnit.Internal.TestCaseId("TestProject.ExternalTests.External"), ProceedOnFailure = true } },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.DependencyTests)instance).Dependent(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                case 1: { ((global::TestProject.DependencyTests)instance).First(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                case 2: { ((global::TestProject.DependencyTests)instance).Second(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class1() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ExternalTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ExternalTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.First"),
-                DisplayName = "First",
-                TestClass = typeof(global::TestProject.DependencyTests),
-                MethodName = "First",
-                TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).First(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
-            {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.DependencyTests.Second"),
-                DisplayName = "Second",
-                TestClass = typeof(global::TestProject.DependencyTests),
-                MethodName = "Second",
-                TestClassFactory = static (output, context) => new global::TestProject.DependencyTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.DependencyTests)instance).Second(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
-            {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ExternalTests.External"),
-                DisplayName = "External",
-                TestClass = typeof(global::TestProject.ExternalTests),
-                MethodName = "External",
-                TestClassFactory = static (output, context) => new global::TestProject.ExternalTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ExternalTests)instance).External(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-        };
+                case 0: { ((global::TestProject.ExternalTests)instance).External(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]

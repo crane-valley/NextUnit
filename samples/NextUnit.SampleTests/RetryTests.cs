@@ -10,7 +10,6 @@ public class RetryTests
     [Test]
     public void RegularTestWithoutRetry()
     {
-        // This test runs once and passes
         Assert.True(true);
     }
 
@@ -18,7 +17,6 @@ public class RetryTests
     [Retry(3)]
     public void RetryEventuallyPasses()
     {
-        // This test fails twice and then passes on the third attempt
         var attempt = Interlocked.Increment(ref _retryCounter);
         if (attempt < 3)
         {
@@ -31,7 +29,6 @@ public class RetryTests
     [Retry(2, 100)]
     public void RetryWithDelay()
     {
-        // This test uses a 100ms delay between retries
         Assert.True(true, "This test passes immediately");
     }
 
@@ -39,7 +36,6 @@ public class RetryTests
     [Flaky("Known intermittent issue due to timing")]
     public void FlakyTestMarkedAsFlaky()
     {
-        // This test is marked as flaky for documentation purposes
         Assert.True(true);
     }
 
@@ -48,7 +44,6 @@ public class RetryTests
     [Retry(3)]
     public void FlakyTestWithRetry()
     {
-        // This test is both flaky and has retry enabled
         var attempt = Interlocked.Increment(ref _flakyCounter);
         if (attempt < 2)
         {
@@ -61,27 +56,17 @@ public class RetryTests
     [Retry(2)]
     public void RetryAttemptIsVisibleInTheContext()
     {
-        // The one-based attempt number is available to the test itself, so a test can log or branch
-        // on it without the framework keeping separate statistics.
         Assert.True(TestContext.Current!.RetryAttempt >= 1);
     }
 
     [Before(LifecycleScope.Class)]
     public void ResetCounters()
     {
-        // Reset counters before each class run using thread-safe operations
         Interlocked.Exchange(ref _retryCounter, 0);
         Interlocked.Exchange(ref _flakyCounter, 0);
     }
 }
 
-/// <summary>
-/// Retries only the failures that are worth another attempt.
-/// </summary>
-/// <remarks>
-/// The generator emits a direct <c>new RetryOnTransientFailure()</c>, so the policy works under
-/// Native AOT with no reflection and no trimming annotation.
-/// </remarks>
 public sealed class RetryOnTransientFailure : IRetryPolicy
 {
     public ValueTask<bool> ShouldRetryAsync(RetryContext context) =>
@@ -96,9 +81,6 @@ public class SelectiveRetryTests
     [Retry<RetryOnTransientFailure>(3)]
     public void RetriesOnlyTheFailuresThePolicyAccepts()
     {
-        // Fails twice with the exception the policy accepts, then passes. A failure the policy
-        // rejects - anything that is not a TimeoutException - would be reported immediately instead
-        // of spending the remaining attempts, and the attempt count reaches the failure output.
         var attempt = Interlocked.Increment(ref _transientCounter);
         if (attempt < 3)
         {
@@ -123,7 +105,6 @@ public class ClassLevelRetryTests
     [Test]
     public void InheritedRetryFromClass()
     {
-        // This test inherits retry count from the class
         var attempt = Interlocked.Increment(ref _classRetryCounter);
         if (attempt < 2)
         {
@@ -136,7 +117,6 @@ public class ClassLevelRetryTests
     [Retry(3)]
     public void MethodOverridesClassRetry()
     {
-        // Method-level retry overrides class-level
         Assert.True(true, "This test has 3 retries");
     }
 

@@ -2,9 +2,6 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Generator.Models;
 
-/// <summary>
-/// Describes a test method discovered by the source generator.
-/// </summary>
 internal sealed record TestMethodDescriptor
 {
     public TestMethodDescriptor(
@@ -151,29 +148,11 @@ internal sealed record TestMethodDescriptor
     public string? CultureName { get; }
     public string? UICultureName { get; }
 
-    /// <summary>
-    /// Gets the lifecycle hooks the test class inherits from its base classes, base-most first.
-    /// </summary>
-    /// <remarks>
-    /// Carried per test rather than joined against the <c>[Before]</c>/<c>[After]</c> providers in
-    /// the emitter, because those providers are syntax based and see only this compilation. A base
-    /// class in a referenced assembly -- a shared fixture package -- would otherwise keep failing in
-    /// exactly the silent way this inheritance exists to remove. Walking the base chain here reads
-    /// metadata symbols too, and it is also the only place the constructed base type is known, which
-    /// <see cref="LifecycleMethodDescriptor.InvocationTypeName"/> needs.
-    /// </remarks>
     public EquatableArray<LifecycleMethodDescriptor> InheritedLifecycleMethods { get; }
 
-    /// <summary>
-    /// Gets a required type the registry cannot name, including an inherited retry policy,
-    /// display name formatter or reference index entry.
-    /// </summary>
     public string? UnreachableTypeName { get; }
 }
 
-/// <summary>
-/// Describes a lifecycle method (Before/After) discovered by the source generator.
-/// </summary>
 internal sealed record LifecycleMethodDescriptor
 {
     public LifecycleMethodDescriptor(
@@ -202,51 +181,18 @@ internal sealed record LifecycleMethodDescriptor
         AcceptsCancellationToken = acceptsCancellationToken;
     }
 
-    /// <summary>
-    /// Gets the type that declares the hook.
-    /// </summary>
     public string FullyQualifiedTypeName { get; }
 
-    /// <summary>
-    /// Gets the type the emitted delegate casts the instance to before calling the hook.
-    /// </summary>
-    /// <remarks>
-    /// The declaring type, not the test class: a derived class that hides an annotated base hook
-    /// with an unannotated <c>new</c> method would otherwise capture the call, and the hook the user
-    /// annotated would never run. For a base declared as an open generic it is the constructed form
-    /// the test class derives from -- <c>Base&lt;int&gt;</c> rather than <c>Base&lt;T&gt;</c> --
-    /// because only the constructed form is valid in a cast.
-    /// </remarks>
+    // The declaring type, because a derived method declared with new would otherwise capture the call.
     public string InvocationTypeName { get; }
 
     public string MethodName { get; }
 
-    /// <summary>
-    /// Gets the identity of the C# override chain this declaration belongs to.
-    /// </summary>
-    /// <remarks>
-    /// The signature of the base-most method in the chain, so a base declaration and a derived
-    /// override of it collapse to one hook while a <c>new</c> method, which is a different method,
-    /// stays its own hook. Matching by method name was rejected: it collapses hiding and overloads
-    /// that C# keeps apart, and it separates nothing that C# joins.
-    /// </remarks>
+    // Matching by name would merge overloads and methods that C# keeps apart.
     public string OverrideRootId { get; }
 
-    /// <summary>
-    /// Gets whether the generated registry can call the hook.
-    /// </summary>
     public bool IsReachable { get; }
 
-    /// <summary>
-    /// Gets whether the hook is declared as an explicit interface implementation.
-    /// </summary>
-    /// <remarks>
-    /// Carried separately from <see cref="IsReachable"/>, which it always implies, because the two
-    /// answer different questions. Reachability is a property of this compilation and can differ in
-    /// the next one; an explicit implementation is uncallable from the registry of every assembly
-    /// there will ever be, which is what lets <c>NEXTUNIT017</c> report it at its declaration
-    /// instead of waiting for a test to inherit it.
-    /// </remarks>
     public bool IsExplicitInterfaceImplementation { get; }
 
     public EquatableArray<int> BeforeScopes { get; }
@@ -258,21 +204,9 @@ internal sealed record LifecycleMethodDescriptor
 
 internal enum TestClassConstructorKind
 {
-    /// <summary>
-    /// No constructor the generator can call, but the runtime reflection fallback still can -- a
-    /// class whose only constructor is private, for instance.
-    /// </summary>
     None,
 
-    /// <summary>
-    /// Nothing can construct the class, so a hook needing an instance cannot be honored.
-    /// </summary>
-    /// <remarks>
-    /// Kept apart from <see cref="None"/> because the two want opposite treatment: a private
-    /// constructor is handed to the reflection fallback on purpose, while an abstract class has no
-    /// instance to fall back to and only produces an <c>Activator</c> message about a type the user
-    /// never asked it to build.
-    /// </remarks>
+    // Kept apart from None: a private constructor still has the reflection fallback, an abstract class has not.
     Uninstantiable,
     Parameterless,
     Context,
@@ -289,9 +223,6 @@ internal enum DataSourceMemberKind
     Field
 }
 
-/// <summary>
-/// Describes a test data source for parameterized tests.
-/// </summary>
 internal sealed record TestDataSource
 {
     public TestDataSource(
@@ -319,90 +250,22 @@ internal sealed record TestDataSource
     public string MemberName { get; }
     public string? MemberTypeName { get; }
 
-    /// <summary>
-    /// Gets the type that declares the resolved member, which qualifies the emitted access, or
-    /// <c>null</c> when no member was bound -- or when the declaring type has a name the generated
-    /// file cannot bind, where the emitter keeps the type the attribute points at instead.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately a second type rather than a correction to <see cref="MemberTypeName"/>: that one
-    /// is emitted as the descriptor's <c>DataSourceType</c>, which the runtime reads into the row id
-    /// prefix. Moving it would rename every test case of an inherited source from
-    /// <c>Derived.Rows</c> to <c>Base.Rows</c>, where filters and the VSTest adapter's
-    /// id-to-descriptor mapping can both see it.
-    /// <para>
-    /// Qualifying by the declaring type is what stops another source generator from capturing the
-    /// call. Generators cannot see each other's output, so a same-named member added to the same
-    /// partial test class is invisible while this resolves and present once every generated source
-    /// compiles together. Naming the type resolution bound against leaves that member two ways to
-    /// go and no silent one: added to the declaring type it is a duplicate-member build error,
-    /// added to any nearer type it is not what the emitted access names.
-    /// </para>
-    /// <para>
-    /// It comes from the same <c>DataSourceMemberResolver</c> result the shape and the accessibility
-    /// verdict do. A second lookup at the emitter would be a second precedence rule, free to drift
-    /// from the one the analyzers validated. The name is always emittable when a member bound:
-    /// <c>GeneratedRegistryAccess.CanReachMember</c> tests the containing type as part of the
-    /// member, so a member out of reach is never bound in the first place.
-    /// </para>
-    /// </remarks>
+    // Not MemberTypeName, because the runtime builds the row ID prefix from that one.
     public string? DeclaringTypeName { get; }
 
     public DataSourceMemberKind MemberKind { get; }
 
-    /// <summary>
-    /// Gets the name for the error provider when an explicit <c>MemberType</c> or a required
-    /// reference index member is inaccessible, or <c>null</c> for a normal provider.
-    /// </summary>
-    /// <remarks>
-    /// Kept as a string so that it reaches the emitted message without being emitted as a
-    /// <c>typeof</c>. Telling this apart from a source that names no type at all is what stops the
-    /// runtime falling back to the test class, where a same-named member would silently supply the
-    /// wrong rows.
-    /// </remarks>
     public string? UnreachableMemberTypeName { get; }
 
-    /// <summary>
-    /// Gets how the member hands over its rows, which decides whether the generator emits the
-    /// synchronous provider delegate or the asynchronous one.
-    /// </summary>
     public DataSourceShape Shape { get; }
 
-    /// <summary>
-    /// Gets the row type to name in the emitted adapter call, or <c>null</c> to emit no name.
-    /// </summary>
-    /// <remarks>
-    /// Pins ambiguous sources and synchronous collections of references to the arm validated by
-    /// <c>NU0009</c>. Ordinary single-interface members keep their original binding.
-    /// <para>
-    /// It comes from the same <c>KnownDataSourceTypes.Classify</c> result <see cref="Shape"/> does.
-    /// Recomputing it at the emitter was rejected: a second walk over the interfaces would be a
-    /// second precedence rule, free to drift from the analyzers'.
-    /// </para>
-    /// </remarks>
     public string? RowTypeName { get; }
 
-    /// <summary>
-    /// Gets a value indicating whether the member is a method that takes the discovery cancellation
-    /// token. Only asynchronous sources can accept one; the synchronous provider delegate has no
-    /// token to pass.
-    /// </summary>
     public bool AcceptsCancellationToken { get; }
 
-    /// <summary>
-    /// Gets a value indicating whether the attribute asked for the rows to be enumerated during
-    /// execution instead of during discovery.
-    /// </summary>
-    /// <remarks>
-    /// Orthogonal to <see cref="Shape"/>: a deferred source is still emitted with whichever provider
-    /// delegate its shape calls for, and the runtime decides when to invoke it.
-    /// </remarks>
     public bool DeferredEnumeration { get; }
 }
 
-/// <summary>
-/// Describes a test dependency including proceed-on-failure setting.
-/// </summary>
 internal sealed record DependencyDescriptor
 {
     public DependencyDescriptor(string dependsOnId, bool proceedOnFailure)
@@ -415,9 +278,6 @@ internal sealed record DependencyDescriptor
     public bool ProceedOnFailure { get; }
 }
 
-/// <summary>
-/// Describes a matrix parameter with its possible values for Cartesian product generation.
-/// </summary>
 internal sealed record MatrixParameterDescriptor
 {
     public MatrixParameterDescriptor(int parameterIndex, string parameterName, EquatableArray<ConstantValue> values)
@@ -432,9 +292,6 @@ internal sealed record MatrixParameterDescriptor
     public EquatableArray<ConstantValue> Values { get; }
 }
 
-/// <summary>
-/// Describes a combination of values to exclude from matrix test generation.
-/// </summary>
 internal sealed record MatrixExclusionDescriptor
 {
     public MatrixExclusionDescriptor(EquatableArray<ConstantValue> values)
@@ -445,9 +302,6 @@ internal sealed record MatrixExclusionDescriptor
     public EquatableArray<ConstantValue> Values { get; }
 }
 
-/// <summary>
-/// Describes a class-based data source for parameterized tests.
-/// </summary>
 internal sealed record ClassDataSource
 {
     public ClassDataSource(string typeName, string metadataName, int sharedType, string? key, string? rowTypeName)
@@ -459,57 +313,25 @@ internal sealed record ClassDataSource
         RowTypeName = rowTypeName;
     }
 
-    /// <summary>
-    /// Gets the fully qualified type name of the data source class.
-    /// </summary>
     public string TypeName { get; }
     public string MetadataName { get; }
 
-    /// <summary>
-    /// Gets the sharing scope as an integer (maps to NextUnit.SharedType enum).
-    /// </summary>
     public int SharedType { get; }
 
-    /// <summary>
-    /// Gets the key for keyed sharing (null if not applicable).
-    /// </summary>
     public string? Key { get; }
 
-    /// <summary>
-    /// Gets the row type the emitted reader reads the instance through, or <c>null</c> to leave the
-    /// runtime on its non-generic read.
-    /// </summary>
-    /// <remarks>
-    /// Pins ambiguous sources and reference indexes to the row type validated by <c>NU0009</c>
-    /// when the generated file can name it.
-    /// </remarks>
     public string? RowTypeName { get; }
 }
 
-/// <summary>
-/// Specifies the kind of data source for a parameter.
-/// </summary>
 internal enum ParameterDataSourceKind
 {
-    /// <summary>
-    /// Inline values from [Values] attribute.
-    /// </summary>
     Inline,
 
-    /// <summary>
-    /// Values from a static member via [ValuesFromMember] attribute.
-    /// </summary>
     Member,
 
-    /// <summary>
-    /// Values from a class data source via [ValuesFrom&lt;T&gt;] attribute.
-    /// </summary>
     Class
 }
 
-/// <summary>
-/// Describes a data source for a single parameter in a combined data source test.
-/// </summary>
 internal sealed record ParameterDataSourceDescriptor
 {
     public ParameterDataSourceDescriptor(
@@ -540,74 +362,27 @@ internal sealed record ParameterDataSourceDescriptor
         UnreachableMemberTypeName = unreachableMemberTypeName;
     }
 
-    /// <summary>
-    /// Gets the explicit <c>MemberType</c> that was dropped from <see cref="MemberTypeName"/>
-    /// because the generated registry cannot name it, or <c>null</c> when nothing was dropped.
-    /// </summary>
     public string? UnreachableMemberTypeName { get; }
 
-    /// <summary>
-    /// Gets the zero-based index of the parameter.
-    /// </summary>
     public int ParameterIndex { get; }
 
-    /// <summary>
-    /// Gets the name of the parameter.
-    /// </summary>
     public string ParameterName { get; }
 
-    /// <summary>
-    /// Gets the kind of data source.
-    /// </summary>
     public ParameterDataSourceKind Kind { get; }
 
-    /// <summary>
-    /// Gets the inline values for [Values] attribute.
-    /// Empty for other kinds.
-    /// </summary>
     public EquatableArray<ConstantValue> InlineValues { get; }
 
-    /// <summary>
-    /// Gets the member name for [ValuesFromMember] attribute.
-    /// Null for other kinds.
-    /// </summary>
     public string? MemberName { get; }
 
-    /// <summary>
-    /// Gets the fully qualified type name containing the member.
-    /// Null if the test class should be used.
-    /// </summary>
     public string? MemberTypeName { get; }
 
-    /// <summary>
-    /// Gets the type that declares the resolved member, which qualifies the emitted access, or
-    /// <c>null</c> when no member was bound -- or when the declaring type has a name the generated
-    /// file cannot bind, where the emitter keeps the type the attribute points at instead.
-    /// </summary>
-    /// <remarks>
-    /// The parameter-level counterpart of <see cref="TestDataSource.DeclaringTypeName"/>, kept
-    /// separate from <see cref="MemberTypeName"/> for the same reason: that one is emitted as the
-    /// descriptor's <c>MemberType</c>, which the runtime reflection fallback searches from.
-    /// </remarks>
     public string? DeclaringTypeName { get; }
 
     public DataSourceMemberKind MemberKind { get; }
 
-    /// <summary>
-    /// Gets the fully qualified type name of the class data source.
-    /// Null for non-class kinds.
-    /// </summary>
     public string? ClassTypeName { get; }
 
-    /// <summary>
-    /// Gets the sharing scope as an integer (maps to NextUnit.SharedType enum).
-    /// Only applicable for class data sources.
-    /// </summary>
     public int SharedType { get; }
 
-    /// <summary>
-    /// Gets the key for keyed sharing.
-    /// Only applicable when SharedType is Keyed.
-    /// </summary>
     public string? SharedKey { get; }
 }

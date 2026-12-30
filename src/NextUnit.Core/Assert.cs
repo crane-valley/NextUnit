@@ -114,9 +114,6 @@ public static partial class Assert
     private static string DescribeValue<T>(T value) =>
         Internal.AssertionMessageFormatter.RenderValue(value, interpolate: true);
 
-    // Guards Same/NotSame against boxed value types: reference identity on a fresh box is
-    // meaningless, so a value-type argument is a test-authoring bug rather than a failed
-    // assertion. null is a reference (not a ValueType), so null arguments are allowed.
     private static void ThrowIfValueType(object? argument, string parameterName)
     {
         if (argument is ValueType)

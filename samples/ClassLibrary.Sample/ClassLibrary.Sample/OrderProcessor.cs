@@ -1,8 +1,5 @@
 namespace ClassLibrary.Sample;
 
-/// <summary>
-/// Represents an order in an e-commerce system.
-/// </summary>
 public class Order
 {
     public string Id { get; init; } = string.Empty;
@@ -15,9 +12,6 @@ public class Order
     public decimal Total => Subtotal - DiscountAmount;
 }
 
-/// <summary>
-/// Represents an item in an order.
-/// </summary>
 public class OrderItem
 {
     public string ProductId { get; init; } = string.Empty;
@@ -26,9 +20,6 @@ public class OrderItem
     public int Quantity { get; init; }
 }
 
-/// <summary>
-/// Processes orders and applies business rules.
-/// </summary>
 public class OrderProcessor
 {
     private readonly Dictionary<string, decimal> _couponCodes = new()
@@ -38,9 +29,6 @@ public class OrderProcessor
         ["WELCOME"] = 15m
     };
 
-    /// <summary>
-    /// Validates an order before processing.
-    /// </summary>
     public OrderValidationResult ValidateOrder(Order order)
     {
         var errors = new List<string>();
@@ -72,9 +60,6 @@ public class OrderProcessor
         };
     }
 
-    /// <summary>
-    /// Applies a coupon code to an order.
-    /// </summary>
     public bool ApplyCoupon(Order order, string couponCode)
     {
         if (string.IsNullOrWhiteSpace(couponCode))
@@ -92,25 +77,17 @@ public class OrderProcessor
         return false;
     }
 
-    /// <summary>
-    /// Calculates shipping cost based on order total.
-    /// </summary>
     public decimal CalculateShipping(Order order)
     {
-        // Free shipping for orders over $50
         if (order.Total >= 50m)
         {
             return 0m;
         }
 
-        // Flat rate shipping for smaller orders
         return 5.99m;
     }
 }
 
-/// <summary>
-/// Result of order validation.
-/// </summary>
 public class OrderValidationResult
 {
     public bool IsValid { get; init; }

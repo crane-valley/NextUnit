@@ -1,9 +1,5 @@
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins the once-only semantics that <see cref="SessionLifecycleRunner"/> relies on for session
-/// setup: the hooks run once, every caller observes them as finished, and a failed run is retried.
-/// </summary>
 public sealed class AsyncOnceGateTests
 {
     [Test]
@@ -24,8 +20,6 @@ public sealed class AsyncOnceGateTests
             .Select(_ => Task.Run(() => gate.RunOnceAsync(Operation, CancellationToken.None)))
             .ToArray();
 
-        // Nothing may complete while the operation is still in flight: a gate that published
-        // completion before awaiting would let the other callers through here.
         await WaitUntilAsync(() => Volatile.Read(ref starts) == 1);
         Assert.False(callers.Any(static c => c.IsCompleted));
         Assert.False(gate.HasCompleted);
@@ -69,8 +63,6 @@ public sealed class AsyncOnceGateTests
                 : Task.CompletedTask;
         }
 
-        // A failure must not be recorded as completion, otherwise a later caller would silently skip
-        // setup that never ran.
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => gate.RunOnceAsync(Operation, CancellationToken.None));
         Assert.False(gate.HasCompleted);
@@ -87,8 +79,7 @@ public sealed class AsyncOnceGateTests
         var gate = new AsyncOnceGate();
         var runs = 0;
 
-        // The operation observes cancellation itself, which is how a session hook aborts; the gate's
-        // own token stays live so the throw comes from the operation, not from the wait.
+        // The gate's own token stays live, so the throw comes from the operation and not from the wait.
         Task Operation(CancellationToken _)
         {
             runs++;

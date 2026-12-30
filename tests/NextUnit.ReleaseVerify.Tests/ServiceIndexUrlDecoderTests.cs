@@ -2,14 +2,7 @@ using System.Formats.Asn1;
 
 namespace NextUnit.ReleaseVerify.Tests;
 
-/// <summary>
-/// Covers the single-value decoder directly, with hand-built attribute bytes.
-/// </summary>
-/// <remarks>
-/// A malformed attribute value cannot be reached end to end: <see cref="System.Security.Cryptography.Pkcs.SignedCms"/>
-/// rejects broken ASN.1 while signing, so a blob carrying one can never be synthesized here. Calling
-/// the decoder directly is what keeps the trailing-data and wrong-tag rules under test at all.
-/// </remarks>
+// SignedCms rejects broken ASN.1 while signing, so a malformed value cannot be reached end to end.
 public sealed class ServiceIndexUrlDecoderTests
 {
     private const string NuGetServiceIndex = "https://api.nuget.org/v3/index.json";

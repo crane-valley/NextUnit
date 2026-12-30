@@ -100,7 +100,6 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
         for (var current = type as INamedTypeSymbol; current is not null && current.TypeKind != TypeKind.Error;
             current = current.BaseType)
         {
-            // A malformed generic base can repeat a definition with different type arguments.
             if (!visited.Add(current.OriginalDefinition))
             {
                 yield break;

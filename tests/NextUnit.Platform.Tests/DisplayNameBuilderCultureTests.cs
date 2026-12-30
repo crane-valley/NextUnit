@@ -3,16 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins that display names built at run time - the ones a <c>[TestData]</c>,
-/// <c>[ClassDataSource]</c>, or combined-source row gets - are formatted with the invariant culture,
-/// so a reported test name is a property of the test rather than of the machine running it.
-/// </summary>
-/// <remarks>
-/// Each test asserts a literal name and first proves the ambient culture would have produced a
-/// different one; deriving the expectation from the same formatting the product uses would make the
-/// assertions pass no matter which culture the product picked.
-/// </remarks>
 public sealed class DisplayNameBuilderCultureTests
 {
     private static DateTime SampleDate { get; } = new(2026, 8, 4, 13, 5, 0, DateTimeKind.Unspecified);
@@ -89,18 +79,11 @@ public sealed class DisplayNameBuilderCultureTests
             arguments: [argument],
             argumentSetIndex: 0);
 
-    /// <summary>
-    /// Models a user type that violates the non-null annotation on
-    /// <see cref="IFormattable.ToString(string?, IFormatProvider?)"/>.
-    /// </summary>
     private sealed class NullReturningFormattable : IFormattable
     {
         public string ToString(string? format, IFormatProvider? formatProvider) => null!;
     }
 
-    /// <summary>
-    /// Pins the ambient culture for the duration of a test and puts back what was there.
-    /// </summary>
     private readonly struct AmbientCulture : IDisposable
     {
         private readonly CultureInfo _culture;

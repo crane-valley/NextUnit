@@ -3,14 +3,8 @@ using System.Text;
 
 namespace ClassLibrary.Sample;
 
-/// <summary>
-/// Helper class for string manipulation operations.
-/// </summary>
 public static class StringHelpers
 {
-    /// <summary>
-    /// Reverses a string.
-    /// </summary>
     public static string Reverse(string input)
     {
         if (string.IsNullOrEmpty(input))
@@ -30,9 +24,6 @@ public static class StringHelpers
         return result.ToString();
     }
 
-    /// <summary>
-    /// Checks if a string is a palindrome.
-    /// </summary>
     public static bool IsPalindrome(string input)
     {
         if (string.IsNullOrEmpty(input))
@@ -44,9 +35,6 @@ public static class StringHelpers
         return normalized == Reverse(normalized);
     }
 
-    /// <summary>
-    /// Counts the number of words in a string.
-    /// </summary>
     public static int CountWords(string input)
     {
         if (string.IsNullOrWhiteSpace(input))
@@ -57,9 +45,6 @@ public static class StringHelpers
         return input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
     }
 
-    /// <summary>
-    /// Keeps up to maxLength text elements and appends the suffix only when shortened.
-    /// </summary>
     public static string Truncate(string input, int maxLength, string suffix = "...")
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLength);

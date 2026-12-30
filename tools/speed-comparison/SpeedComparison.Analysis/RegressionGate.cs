@@ -1,178 +1,93 @@
 namespace SpeedComparison.Analysis;
 
-/// <summary>What the gate concluded about one participant of one run.</summary>
 public enum RegressionVerdict
 {
-    /// <summary>The participant is a reference rather than a gate subject.</summary>
     NotEvaluated,
 
-    /// <summary>There are too few usable runs or samples for a comparison.</summary>
     InsufficientBaseline,
 
-    /// <summary>The run matches its baseline.</summary>
     Stable,
 
-    /// <summary>The run is faster than its baseline by more than noise explains.</summary>
     Improved,
 
-    /// <summary>This run regressed, but no earlier recorded run did, so the regression is unconfirmed.</summary>
     Suspected,
 
-    /// <summary>This run and the recorded run before it both regressed. This is the only failing verdict.</summary>
     Confirmed
 }
 
-/// <summary>Which line of runs a comparison belongs to.</summary>
 public enum GateSeries
 {
-    /// <summary>A default-branch run. It appends to the history and can therefore confirm a repeat.</summary>
     Baseline,
 
-    /// <summary>
-    /// A run that reads the history without appending, and therefore never reaches a failing verdict.
-    /// Pull requests are the usual case; a manual dispatch outside the default branch behaves the same way.
-    /// </summary>
     PullRequest
 }
 
-/// <summary>The gate's finding for one participant.</summary>
 public sealed record ParticipantAssessment
 {
-    /// <summary>The participant name.</summary>
     public required string Framework { get; init; }
 
-    /// <summary>The conclusion for this participant.</summary>
     public required RegressionVerdict Verdict { get; init; }
 
-    /// <summary>How many normalized samples are available for this run.</summary>
     public required int CurrentSampleCount { get; init; }
 
-    /// <summary>The median of this run's per-round normalised samples.</summary>
     public required double CurrentNormalizedMedian { get; init; }
 
-    /// <summary>The median of the baseline runs' normalised medians, or zero without a baseline.</summary>
     public required double BaselineNormalizedMedian { get; init; }
 
-    /// <summary>The change relative to the baseline, where a positive value means slower.</summary>
     public required double RelativeChange { get; init; }
 
-    /// <summary>The run-to-run spread of the baseline, estimated robustly.</summary>
     public required double BaselineRobustDeviation { get; init; }
 
-    /// <summary>The one-sided probability that this run is slower only by chance.</summary>
     public required double RegressionProbability { get; init; }
 
-    /// <summary>The one-sided probability that this run is faster only by chance.</summary>
     public required double ImprovementProbability { get; init; }
 
-    /// <summary>How many recorded runs the baseline was built from.</summary>
     public required int BaselineRunCount { get; init; }
 
-    /// <summary>The verdict the most recent recorded run reached for this participant.</summary>
     public required RegressionVerdict PreviousVerdict { get; init; }
 }
 
-/// <summary>Everything the gate produced for one run.</summary>
 public sealed record GateResult
 {
-    /// <summary>The key that selected the comparable runs.</summary>
     public required string BaselineKey { get; init; }
 
-    /// <summary>The series the run belongs to.</summary>
     public required GateSeries Series { get; init; }
 
-    /// <summary>How many recorded runs matched the key.</summary>
     public required int BaselineRunCount { get; init; }
 
-    /// <summary>How many recorded lines were written by a different schema version and therefore skipped.</summary>
     public required int SkippedRecordCount { get; init; }
 
-    /// <summary>
-    /// Reference frameworks whose version differs from the most recent comparable run, as
-    /// <c>name old -&gt; new</c>. The references are the denominator of the metric, so an upgrade among them
-    /// can shift participants sharing its mode and is important context when a finding is surprising.
-    /// </summary>
     public required IReadOnlyList<string> ReferenceVersionChanges { get; init; }
 
-    /// <summary>The finding for every gated participant.</summary>
     public required IReadOnlyList<ParticipantAssessment> Assessments { get; init; }
 
-    /// <summary>
-    /// All-reference comparisons retained as diagnostic context, never a confirmation chain. A common
-    /// AOT slowdown can cancel in a same-mode ratio; this view keeps that signal visible for investigation.
-    /// </summary>
     public required IReadOnlyList<ParticipantAssessment> CrossModeAssessments { get; init; }
 
-    /// <summary>The record this run would append to the history.</summary>
     public required HistoryRecord Record { get; init; }
 
-    /// <summary>Whether any gated participant reached <see cref="RegressionVerdict.Confirmed"/>.</summary>
     public bool HasConfirmedRegression
         => Assessments.Any(assessment => assessment.Verdict == RegressionVerdict.Confirmed);
 }
 
-/// <summary>
-/// Decides whether a round-robin run regressed against the runs recorded before it.
-/// <para>
-/// The gate measures each participant against the other participants of the same round rather than
-/// against wall-clock time. Every participant runs once per round on the same machine within a couple of
-/// seconds. Common multiplicative movement cancels within each execution mode; AOT and managed startup
-/// need not respond equally to an environment change. Ratios cannot identify the cause of a shift.
-/// </para>
-/// <para>
-/// A finding has to clear three independent bars and then repeat. It must be large enough to matter, it
-/// must exceed the run-to-run spread the baseline actually exhibits, and it must be improbable under a
-/// distribution-free rank test. Only when the recorded run before it also regressed does the gate fail,
-/// which is what keeps one unlucky median from turning the build red.
-/// </para>
-/// </summary>
 public static class RegressionGate
 {
-    /// <summary>
-    /// How many recorded runs form the baseline. At the weekly cadence this is about five months, long
-    /// enough to characterise run-to-run spread and short enough to follow deliberate performance work.
-    /// </summary>
     public const int BaselineWindow = 20;
 
-    /// <summary>
-    /// The baseline stays disarmed below this many runs. Two runs cannot show a spread, so the gate would
-    /// be guessing at what counts as noise.
-    /// </summary>
+    // Two runs cannot show a spread.
     public const int MinimumBaselineRuns = 3;
 
-    /// <summary>
-    /// The one-sided significance level. It is deliberately stricter than the customary 0.05 because the
-    /// pooled samples within a run are correlated, which flatters the rank test.
-    /// </summary>
+    // Stricter than 0.05, because the samples pooled within a run are correlated and flatter the rank test.
     public const double SignificanceLevel = 0.01;
 
-    /// <summary>
-    /// The smallest change worth acting on. The workload is startup-heavy and measured end to end, so a
-    /// change below this is not distinguishable from ordinary variation in process start cost.
-    /// </summary>
     public const double MinimumRelativeChange = 0.05;
 
-    /// <summary>
-    /// How many robust standard deviations of the observed run-to-run spread a change must exceed. Three
-    /// keeps a baseline that happens to be noisy from arming a gate it cannot support.
-    /// </summary>
     public const double RobustDeviationMultiple = 3.0;
 
-    /// <summary>The smallest sample count the normal approximation of the rank test is used at.</summary>
     public const int MinimumComparableSamples = 8;
 
-    /// <summary>
-    /// Whether a participant is a gate subject rather than a reference. Only this project's own
-    /// participants are gated; the competing frameworks are pinned dependencies that supply the reference.
-    /// </summary>
     public static bool IsGated(string framework)
         => framework.StartsWith("NextUnit", StringComparison.Ordinal);
 
-    /// <summary>Evaluates <paramref name="result"/> against <paramref name="history"/>.</summary>
-    /// <param name="result">The run that has just been measured.</param>
-    /// <param name="history">Previously recorded runs, in any order.</param>
-    /// <param name="series">Which line of runs this run belongs to.</param>
-    /// <param name="skippedRecordCount">Lines the history reader could not interpret.</param>
     public static GateResult Evaluate(
         ComparisonResult result,
         IReadOnlyList<HistoryRecord> history,
@@ -219,8 +134,7 @@ public static class RegressionGate
             SkippedRecordCount = skippedRecordCount,
             ReferenceVersionChanges = ReferenceVersionChanges(result, baseline),
             Assessments = assessments,
-            // These verdicts are deliberately never confirmed: history stores the primary same-mode
-            // verdict, not a cross-mode predecessor. Do not reuse that chain for another metric.
+            // History stores only the same-mode verdict, so a cross-mode one can never be confirmed.
             CrossModeAssessments = result.Summaries.Where(summary => IsGated(summary.Framework))
                 .Select(summary => Assess(summary.Framework, crossModeNormalized,
                     baseline, GateSeries.PullRequest, false)).ToArray(),
@@ -228,16 +142,7 @@ public static class RegressionGate
         };
     }
 
-    /// <summary>
-    /// Names the reference frameworks whose version moved since the most recent comparable run.
-    /// <para>
-    /// Reference versions are deliberately not part of the baseline key. They are dependency-managed and
-    /// move often, so keying on them would retire the baseline before it could arm. The metric is also
-    /// resistant to an individual change when multiple references share a mode. Native AOT currently
-    /// has only one reference, so there is no dilution there. Always surface version changes, and do
-    /// not infer a participant's code regressed merely because its reference-relative metric moved.
-    /// </para>
-    /// </summary>
+    // Not part of the baseline key: reference versions move too often for a baseline ever to arm.
     private static IReadOnlyList<string> ReferenceVersionChanges(
         ComparisonResult result,
         IReadOnlyList<HistoryRecord> baseline)
@@ -270,9 +175,7 @@ public static class RegressionGate
         var current = normalized.TryGetValue(framework, out var samples) ? samples : [];
         var currentMedian = current.Length > 0 ? RobustStatistics.Median(current) : 0;
 
-        // The floor is measured against run medians, which are independent observations, while the rank
-        // test pools the samples inside those runs. Mixing the two on purpose: the floor answers "is this
-        // beyond normal run-to-run movement" and the rank test answers "is the shift consistent".
+        // The floor uses run medians, which are independent. The rank test needs the samples inside the runs.
         var usable = new List<double[]>();
         var previousVerdict = RegressionVerdict.NotEvaluated;
         for (var index = 0; index < baseline.Count; index++)
@@ -325,8 +228,7 @@ public static class RegressionGate
             && currentMedian - baselineMedian >= floor
             && regressionProbability < SignificanceLevel)
         {
-            // A pull-request run cannot repeat: it never enters the history, so the run before it belongs
-            // to the default branch and says nothing about the change under review.
+            // A pull request never enters the history, so the run before it says nothing about this change.
             verdict = series == GateSeries.Baseline
                 && previousVerdict is RegressionVerdict.Suspected or RegressionVerdict.Confirmed
                     ? RegressionVerdict.Confirmed
@@ -474,13 +376,9 @@ public static class RegressionGate
         return Normalize(samples, references, record.Rounds, matchExecutionMode);
     }
 
-    /// <summary>Whether a participant uses the benchmark's explicit Native AOT naming convention.</summary>
     public static bool IsAot(string framework) => framework.EndsWith(" (AOT)", StringComparison.Ordinal);
 
-    /// <summary>
-    /// Divides a sample by references in the same round and execution mode. Missing same-mode references
-    /// leave that participant unevaluated rather than silently falling back to a different startup model.
-    /// </summary>
+    // Another startup model would distort the ratio, so a missing same-mode reference means no evaluation.
     private static Dictionary<string, double[]> Normalize(
         IReadOnlyDictionary<string, double[]> samples,
         IReadOnlyList<string> references,

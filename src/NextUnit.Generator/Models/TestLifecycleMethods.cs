@@ -1,13 +1,6 @@
 namespace NextUnit.Generator.Models;
 
-/// <summary>
-/// The hooks of one test, in both directions the emitter needs.
-/// </summary>
-/// <remarks>
-/// Only the class levels are reversed for <c>[After]</c>, never the hooks inside one class. That
-/// is what lets <c>[Before]</c> run base to derived and <c>[After]</c> derived to base while the
-/// order of several hooks declared in one class stays what it was before inheritance existed.
-/// </remarks>
+// Only the class levels are reversed for [After], never the hooks inside one class.
 internal sealed class TestLifecycleMethods
 {
     private TestLifecycleMethods(
@@ -24,15 +17,6 @@ internal sealed class TestLifecycleMethods
 
     public List<LifecycleMethodDescriptor> DerivedToBase { get; }
 
-    /// <summary>
-    /// The invocation type name of each level, base-most first.
-    /// </summary>
-    /// <remarks>
-    /// Published from the split that already defines what a level is, so the emitter can group hooks
-    /// into levels without re-deriving the grouping and drifting from the order above. It is only the
-    /// ORDER: which levels a given scope actually has is decided by that scope's own selection, since
-    /// a level may declare hooks of one scope and none of another.
-    /// </remarks>
     public List<string> LevelOrder { get; }
 
     public static TestLifecycleMethods Create(
@@ -64,15 +48,6 @@ internal sealed class TestLifecycleMethods
         return new TestLifecycleMethods(baseToDerived, derivedToBase, levelOrder);
     }
 
-    /// <summary>
-    /// Splits the inherited hooks into one list per declaring class, base-most first.
-    /// </summary>
-    /// <remarks>
-    /// The array arrives grouped by declaring class already, so a level is a contiguous run
-    /// sharing an invocation type. Splitting on that rather than carrying a level index keeps the
-    /// index out of the descriptor, where it would be a per-test value on a value model that is
-    /// otherwise about the declaration alone.
-    /// </remarks>
     private static List<List<LifecycleMethodDescriptor>> SplitIntoLevels(
         EquatableArray<LifecycleMethodDescriptor> inherited)
     {

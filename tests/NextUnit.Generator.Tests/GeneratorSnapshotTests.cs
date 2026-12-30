@@ -1,17 +1,7 @@
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins the full text of every file the generator emits for a representative matrix
-/// of emission paths.
-/// </summary>
-/// <remarks>
-/// These snapshots are the safety net for generator refactoring: emitted output must stay
-/// byte-identical. To update a baseline, run the failing test and copy the actual text from
-/// the assertion diff into the matching file under <c>Snapshots/</c>.
-/// </remarks>
 public class GeneratorSnapshotTests
 {
     [Fact]
@@ -66,18 +56,9 @@ public class GeneratorSnapshotTests
     public async Task DependencyMetadataTest_EmitsAlignedDependencyViewsAsync()
     {
         var registry = await GenerateRegistryAsync(GeneratorSnapshotSources.DependencyMetadataTest);
-        var lines = registry.Split('\n');
-        var dependenciesLine = lines.Single(static line =>
-            line.Contains(
-                "Dependencies = new global::NextUnit.Internal.TestCaseId[]",
-                StringComparison.Ordinal));
-        var dependencyInfosLine = lines.Single(static line =>
-            line.Contains(
-                "DependencyInfos = new global::NextUnit.Internal.DependencyInfo[]",
-                StringComparison.Ordinal));
-
-        var dependencies = ExtractQuotedValues(dependenciesLine);
-        var dependencyInfoIds = ExtractQuotedValues(dependencyInfosLine);
+        var test = GeneratorDriverHarness.ReadPlan(registry).Single(static test => test.Dependencies.Count != 0);
+        var dependencies = test.Dependencies.Select(static id => id.Value).ToArray();
+        var dependencyInfoIds = test.DependencyInfos.Select(static info => info.DependsOnId.Value).ToArray();
 
         Assert.Equal(
             new[]
@@ -95,10 +76,6 @@ public class GeneratorSnapshotTests
     public Task ConstructorInjectionTest_MatchesSnapshotAsync() =>
         VerifySnapshotAsync("ConstructorInjectionTest", GeneratorSnapshotSources.ConstructorInjectionTest);
 
-    /// <summary>
-    /// A compilation that already has an entry point must not receive Program.g.cs.
-    /// The exact-sources check fails if the generator emits it anyway.
-    /// </summary>
     [Fact]
     public Task UserEntryPointTest_MatchesSnapshotAsync() =>
         VerifySnapshotAsync("UserEntryPointTest", GeneratorSnapshotSources.UserEntryPointTest, emitsEntryPoint: false);
@@ -150,20 +127,6 @@ public class GeneratorSnapshotTests
             .ToString();
     }
 
-    private static string[] ExtractQuotedValues(string line) =>
-        Regex.Matches(line, "\"([^\"]+)\"")
-            .Select(static match => match.Groups[1].Value)
-            .ToArray();
-
-    /// <summary>
-    /// Reads a baseline as LF-terminated text.
-    /// </summary>
-    /// <remarks>
-    /// Every file the generator emits ends its lines with LF by construction, on every host OS and
-    /// regardless of how the generator's own sources were checked out, so one convention covers all
-    /// baselines. The read still normalizes CRLF because a baseline file can reach the build output
-    /// with CRLF if .gitattributes normalization is bypassed.
-    /// </remarks>
     private static string ReadSnapshot(string fileName) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Snapshots", fileName))
             .Replace("\r\n", "\n");

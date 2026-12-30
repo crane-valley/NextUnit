@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.DoesNotThrow and Assert.DoesNotThrowAsync.
-/// </summary>
 public class AssertDoesNotThrowTests
 {
     [Test]
@@ -48,7 +45,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public void DoesNotThrow_ActionCallsSkip_PropagatesSkipNotFailure()
     {
-        // A runtime skip must reach the engine as a skip, not be reported as a failure.
         Assert.Throws<TestSkippedException>(
             () => Assert.DoesNotThrow(() => Assert.Skip("conditionally skipped")));
     }
@@ -56,8 +52,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public void DoesNotThrow_ActionThrowsCancellation_PropagatesNotFailure()
     {
-        // The engine derives timeout results from OperationCanceledException, so it must
-        // propagate rather than be wrapped in an assertion failure.
         Assert.Throws<OperationCanceledException>(
             () => Assert.DoesNotThrow(() => throw new OperationCanceledException()));
     }
@@ -65,8 +59,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public void DoesNotThrow_InnerAssertionFails_PreservesOriginalMessage()
     {
-        // An assertion failure inside the action must surface with its original formatted
-        // message, not be double-wrapped behind "Expected no exception but got ...".
         var ex = Assert.Throws<AssertionFailedException>(
             () => Assert.DoesNotThrow(() => Assert.Equal("abc", "abd")));
         Assert.Contains("String assertion failed", ex.Message);
@@ -77,7 +69,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public void DoesNotThrow_ActionThrowsCritical_PropagatesUnwrapped()
     {
-        // Critical fail-fast exceptions must not be wrapped, mirroring the engine.
         Assert.Throws<OutOfMemoryException>(
             () => Assert.DoesNotThrow(() => throw new OutOfMemoryException()));
     }
@@ -119,8 +110,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public async Task DoesNotThrowAsync_ActionReturnsNullTask_ThrowsArgumentExceptionAsync()
     {
-        // A delegate returning a null Task is caller misuse, so it is reported as such rather
-        // than as a failed assertion or an opaque NullReferenceException from awaiting null.
         var ex = await Assert.ThrowsAsync<ArgumentException>(
             () => Assert.DoesNotThrowAsync(() => null!));
         Assert.Contains("null Task", ex.Message);
@@ -152,8 +141,6 @@ public class AssertDoesNotThrowTests
     [Test]
     public async Task DoesNotThrowAsync_ActionThrowsTaskCanceled_PropagatesNotFailureAsync()
     {
-        // TaskCanceledException derives from OperationCanceledException, so the OCE
-        // rethrow covers it without a separate catch.
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => Assert.DoesNotThrowAsync(async () =>
             {

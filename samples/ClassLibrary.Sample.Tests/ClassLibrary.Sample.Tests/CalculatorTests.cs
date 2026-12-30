@@ -2,9 +2,6 @@ using NextUnit;
 
 namespace ClassLibrary.Sample.Tests;
 
-/// <summary>
-/// Tests for the Calculator class, demonstrating basic test scenarios.
-/// </summary>
 public class CalculatorTests
 {
     private readonly Calculator _calculator = new();
@@ -12,14 +9,11 @@ public class CalculatorTests
     [Test]
     public void Add_TwoPositiveNumbers_ReturnsSum()
     {
-        // Arrange
         double a = 5;
         double b = 3;
 
-        // Act
         double result = _calculator.Add(a, b);
 
-        // Assert
         Assert.Equal(8, result);
     }
 
@@ -82,8 +76,7 @@ public class CalculatorTests
     [Test]
     public void Divide_SmallNumbers_UsesPrecisionComparison()
     {
-        // Demonstrate approximate equality for floating-point operations
         double result = _calculator.Divide(1, 3);
-        Assert.Equal(0.333333, result, precision: 5); // Compare with 5 decimal places
+        Assert.Equal(0.333333, result, precision: 5);
     }
 }

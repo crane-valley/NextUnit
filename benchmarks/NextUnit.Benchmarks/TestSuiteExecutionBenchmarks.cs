@@ -4,9 +4,6 @@ using BenchmarkSupport;
 
 namespace NextUnit.Benchmarks;
 
-/// <summary>
-/// Benchmarks comparing NextUnit performance with baseline measurements
-/// </summary>
 [MemoryDiagnoser]
 [SimpleJob(warmupCount: 3, iterationCount: 10)]
 public class TestSuiteExecutionBenchmarks
@@ -18,19 +15,13 @@ public class TestSuiteExecutionBenchmarks
     public Task BuildSampleSuiteAsync() =>
         RunProcessAsync("dotnet", ["build", _sampleTestsPath, "--configuration", "Release"], verifySuite: false);
 
-    /// <summary>
-    /// Locates the repository root by walking up from the assembly location.
-    /// This approach works regardless of where BenchmarkDotNet places its output artifacts.
-    /// </summary>
     private static string GetRepositoryRoot()
     {
-        // Start from the benchmark assembly location and walk up to find the repository root
         var assemblyLocation = AppContext.BaseDirectory;
         var directory = new DirectoryInfo(assemblyLocation);
 
         while (directory != null)
         {
-            // Look for a marker file that exists in the repository root (e.g., .git directory or a specific file)
             if (Directory.Exists(Path.Combine(directory.FullName, ".git")) ||
                 File.Exists(Path.Combine(directory.FullName, "NextUnit.slnx")))
             {

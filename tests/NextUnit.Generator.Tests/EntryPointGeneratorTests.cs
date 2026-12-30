@@ -3,9 +3,6 @@ using Microsoft.CodeAnalysis.Testing;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Tests for entry point generation in NextUnitGenerator.
-/// </summary>
 public class EntryPointGeneratorTests
 {
     [Fact]
@@ -27,11 +24,9 @@ public class TestClass
         var test = new CSharpSourceGeneratorVerifier<NextUnitGenerator>.Test
         {
             TestCode = source,
-            // Skip source verification - we just want to ensure it compiles
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // Set the output kind to ConsoleApplication so the entry point is recognized
         test.SolutionTransforms.Add((solution, projectId) =>
         {
             var project = solution.GetProject(projectId)!;
@@ -40,7 +35,6 @@ public class TestClass
             return solution.WithProjectCompilationOptions(projectId, compilationOptions);
         });
 
-        // The test passing means the generated entry point compiled successfully
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
 
@@ -72,11 +66,9 @@ public static class Program
         var test = new CSharpSourceGeneratorVerifier<NextUnitGenerator>.Test
         {
             TestCode = source,
-            // Skip source verification to avoid complex test registry content
             TestBehaviors = TestBehaviors.SkipGeneratedSourcesCheck,
         };
 
-        // Set the output kind to ConsoleApplication so the entry point is recognized
         test.SolutionTransforms.Add((solution, projectId) =>
         {
             var project = solution.GetProject(projectId)!;
@@ -85,8 +77,7 @@ public static class Program
             return solution.WithProjectCompilationOptions(projectId, compilationOptions);
         });
 
-        // If Program.g.cs is incorrectly generated, we'll get a CS0017 error (multiple entry points).
-        // We don't expect that error, so test should pass if generator correctly skips generation.
+        // A second entry point would fail with CS0017.
         await test.RunAsync(TestContext.Current.CancellationToken);
     }
 

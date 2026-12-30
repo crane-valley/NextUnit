@@ -2,8 +2,8 @@ using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Helpers;
 
-// Keep symbols local to a single transform. A new compilation may change a base class
-// or assembly attribute even when the test declaration itself is unchanged.
+// A new compilation may change a base class or assembly attribute even when the test declaration
+// itself is unchanged, so symbols must not outlive one transform.
 internal sealed class TestAttributeSources
 {
     private readonly ISymbol[] _levels;
@@ -26,10 +26,8 @@ internal sealed class TestAttributeSources
         SymbolEqualityComparer.Default.Equals(level, Method) ||
         SymbolEqualityComparer.Default.Equals(level, Method.ContainingType);
 
-    // Visit overrides before base classes, nearest first. Keep each declaration whole so a
-    // retry budget cannot pick up a policy from a different declaration. Interfaces can
-    // have multiple equally near declarations, so only the base class chain applies.
-    // Stop at cycles and error types because the IDE can supply incomplete code.
+    // Each declaration stays whole, so a retry budget cannot pick up a policy from another one. Cycles and
+    // error types end the walk, because the IDE can supply half-typed code.
     private static IEnumerable<ISymbol> InheritanceLevels(
         IMethodSymbol methodSymbol,
         INamedTypeSymbol typeSymbol)

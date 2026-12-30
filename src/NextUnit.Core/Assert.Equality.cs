@@ -4,60 +4,57 @@ namespace NextUnit;
 
 public static partial class Assert
 {
-    // Lookup table for common precision values to avoid Math.Pow overhead
-    // _powersOfTen[n] = 10^(-n) for precision values 0 through 15
     private static readonly double[] _powersOfTen =
     [
-        1.0,                // 10^0
-        0.1,                // 10^-1
-        0.01,               // 10^-2
-        0.001,              // 10^-3
-        0.0001,             // 10^-4
-        0.00001,            // 10^-5
-        0.000001,           // 10^-6
-        0.0000001,          // 10^-7
-        0.00000001,         // 10^-8
-        0.000000001,        // 10^-9
-        0.0000000001,       // 10^-10
-        0.00000000001,      // 10^-11
-        0.000000000001,     // 10^-12
-        0.0000000000001,    // 10^-13
-        0.00000000000001,   // 10^-14
-        0.000000000000001   // 10^-15
+        1.0,
+        0.1,
+        0.01,
+        0.001,
+        0.0001,
+        0.00001,
+        0.000001,
+        0.0000001,
+        0.00000001,
+        0.000000001,
+        0.0000000001,
+        0.00000000001,
+        0.000000000001,
+        0.0000000000001,
+        0.00000000000001,
+        0.000000000000001
     ];
 
-    // _powersOfTenDecimal[n] = 10^(-n) for precision values 0 through 28
     private static readonly decimal[] _powersOfTenDecimal =
     [
-        1.0m,                // 10^0
-        0.1m,                // 10^-1
-        0.01m,               // 10^-2
-        0.001m,              // 10^-3
-        0.0001m,             // 10^-4
-        0.00001m,            // 10^-5
-        0.000001m,           // 10^-6
-        0.0000001m,          // 10^-7
-        0.00000001m,         // 10^-8
-        0.000000001m,        // 10^-9
-        0.0000000001m,       // 10^-10
-        0.00000000001m,      // 10^-11
-        0.000000000001m,     // 10^-12
-        0.0000000000001m,    // 10^-13
-        0.00000000000001m,   // 10^-14
-        0.000000000000001m,  // 10^-15
-        0.0000000000000001m, // 10^-16
-        0.00000000000000001m, // 10^-17
-        0.000000000000000001m, // 10^-18
-        0.0000000000000000001m, // 10^-19
-        0.00000000000000000001m, // 10^-20
-        0.000000000000000000001m, // 10^-21
-        0.0000000000000000000001m, // 10^-22
-        0.00000000000000000000001m, // 10^-23
-        0.000000000000000000000001m, // 10^-24
-        0.0000000000000000000000001m, // 10^-25
-        0.00000000000000000000000001m, // 10^-26
-        0.000000000000000000000000001m, // 10^-27
-        0.0000000000000000000000000001m // 10^-28
+        1.0m,
+        0.1m,
+        0.01m,
+        0.001m,
+        0.0001m,
+        0.00001m,
+        0.000001m,
+        0.0000001m,
+        0.00000001m,
+        0.000000001m,
+        0.0000000001m,
+        0.00000000001m,
+        0.000000000001m,
+        0.0000000000001m,
+        0.00000000000001m,
+        0.000000000000001m,
+        0.0000000000000001m,
+        0.00000000000000001m,
+        0.000000000000000001m,
+        0.0000000000000000001m,
+        0.00000000000000000001m,
+        0.000000000000000000001m,
+        0.0000000000000000000001m,
+        0.00000000000000000000001m,
+        0.000000000000000000000001m,
+        0.0000000000000000000000001m,
+        0.00000000000000000000000001m,
+        0.000000000000000000000000001m,
+        0.0000000000000000000000000001m
     ];
 
     /// <summary>
@@ -70,7 +67,6 @@ public static partial class Assert
     /// <exception cref="AssertionFailedException">Thrown when the values are not equal.</exception>
     public static void Equal<T>(T expected, T actual, string? message = null)
     {
-        // Handle strings first (before generic Equals check)
         if (expected is string expectedStr && actual is string actualStr)
         {
             if (expectedStr != actualStr)
@@ -81,7 +77,6 @@ public static partial class Assert
             return;
         }
 
-        // Handle collections (but not strings) before generic Equals to avoid double enumeration
         if (expected is IEnumerable expectedEnum && actual is IEnumerable actualEnum
             && expected is not string && actual is not string)
         {
@@ -100,7 +95,6 @@ public static partial class Assert
 
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
         {
-            // For complex objects, use rich formatting
             if (expected != null && actual != null &&
                 !expected.GetType().IsPrimitive && !actual.GetType().IsPrimitive &&
                 expected.GetType() != typeof(decimal) && actual.GetType() != typeof(decimal))
@@ -114,8 +108,7 @@ public static partial class Assert
         }
     }
 
-    // The default and comparer overloads both use <null> as a sentinel. Keep the existing blank
-    // field for an empty string, but quote non-empty strings so literal "<null>" is unambiguous.
+    // Quoting tells the text "<null>" apart from the null marker.
     private static string DescribeEqualityValue<T>(T value) =>
         value is string { Length: 0 } && !Internal.DiagnosticPolicy.Structural ? string.Empty : DescribeValue(value);
 
@@ -154,8 +147,6 @@ public static partial class Assert
 
         if (IsNonFinite(expected) || IsNonFinite(actual))
         {
-            // A distance is meaningless here, so non-finite values are compared exactly and
-            // reported without a tolerance.
             if (!expected.Equals(actual))
             {
                 throw new AssertionFailedException(
@@ -232,8 +223,6 @@ public static partial class Assert
     /// <exception cref="AssertionFailedException">Thrown when the values are equal.</exception>
     public static void NotEqual<T>(T notExpected, T actual, string? message = null)
     {
-        // EqualityComparer<T>.Default avoids boxing value-type arguments while keeping the
-        // semantics of object.Equals, including NaN being equal to NaN.
         if (EqualityComparer<T>.Default.Equals(notExpected, actual))
         {
             const string prefix = "Did not expect: ";
@@ -282,8 +271,6 @@ public static partial class Assert
 
         if (IsNonFinite(notExpected) || IsNonFinite(actual))
         {
-            // A distance is meaningless here, so non-finite values are compared exactly and
-            // reported without a tolerance.
             if (notExpected.Equals(actual))
             {
                 throw new AssertionFailedException(
@@ -350,8 +337,7 @@ public static partial class Assert
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
 
-        // Only a NaN with a clear sign bit reaches this guard: double.NaN has its sign bit
-        // set, so ThrowIfNegative rejects it first.
+        // double.NaN has its sign bit set, so ThrowIfNegative rejects it first. Only a NaN with a clear sign bit gets here.
         if (double.IsNaN(tolerance))
         {
             throw new ArgumentOutOfRangeException(nameof(tolerance), "Tolerance must be a number.");
@@ -365,21 +351,10 @@ public static partial class Assert
             ? _powersOfTen[precision]
             : Math.Pow(10, -precision);
 
-    // Precision beyond decimal's maximum scale rounds the tolerance to zero.
     private static decimal DecimalToleranceForPrecision(int precision) =>
         precision < _powersOfTenDecimal.Length ? _powersOfTenDecimal[precision] : 0m;
 
-    /// <summary>
-    /// The single comparison core shared by the double tolerance and precision overloads.
-    /// The reported <paramref name="difference"/> is only meaningful when this returns false.
-    /// </summary>
-    /// <remarks>
-    /// Exact equality is tested first, before any subtraction, because double.Equals
-    /// (IEquatable&lt;double&gt;, no boxing) treats NaN as equal to NaN and each infinity as
-    /// equal to itself, matching xUnit's tolerance-comparison behavior. The distance test is
-    /// a plain <c>&lt;=</c> whose result is used as-is, so a NaN difference such as
-    /// abs(NaN - 1.0) is never within tolerance.
-    /// </remarks>
+    // Exact equality comes first, because the difference of two NaNs or two infinities is NaN.
     private static bool IsWithinTolerance(double expected, double actual, double tolerance, out double difference)
     {
         if (expected.Equals(actual))

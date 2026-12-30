@@ -92,7 +92,6 @@ internal sealed record IndexDocument(int Schema, string ArtifactSha256, IndexEnt
 
             if (entry.Kind == "case")
             {
-                // An overload can contribute A[0] alongside a separate A[0]#0.
                 if (entry.Repeat is < 0 or > MaxCases || !shapes.Add((entry.Key, entry.Repeat > 0)))
                 {
                     throw new InvalidDataException("Duplicate static identity or invalid repeat count.");

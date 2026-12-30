@@ -212,7 +212,6 @@ public static partial class Assert
                 message ?? "Collection contains multiple elements matching the predicate. Expected exactly one matching element.");
         }
 
-        // matchingItem is guaranteed to be non-null because hasMatch is true
         return matchingItem!;
     }
 
@@ -300,7 +299,6 @@ public static partial class Assert
             actualCount++;
             if (!mismatch)
             {
-                // After a mismatch, only the final count can affect the diagnostic.
                 ref var remaining = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, item, out _);
                 mismatch = remaining-- == 0;
             }

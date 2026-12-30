@@ -1,13 +1,7 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.Same and Assert.NotSame, which compare object
-/// identity via ReferenceEquals rather than value equality.
-/// </summary>
 public class AssertSameTests
 {
-    // Distinct instances that are value-equal, to prove Same/NotSame use reference
-    // identity rather than Equals.
     private sealed record Box(int Value);
 
     [Test]
@@ -84,7 +78,6 @@ public class AssertSameTests
     [Test]
     public void Same_ExpectedIsValueType_ThrowsArgumentException()
     {
-        // Boxing makes reference identity meaningless; a value-type argument is a test bug.
         var ex = Assert.Throws<ArgumentException>(() => Assert.Same(42, new Box(1)));
         Assert.Contains("value type", ex.Message);
         Assert.Equal("expected", ex.ParamName);

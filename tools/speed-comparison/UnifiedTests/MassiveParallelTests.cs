@@ -3,7 +3,6 @@ namespace UnifiedTests;
 [TestClass]
 public class MassiveParallelTests
 {
-    // Tests designed to run in parallel to test framework's parallel execution efficiency
     [Test] public void ParallelTest_001() => DoWork(1);
     [Test] public void ParallelTest_002() => DoWork(2);
     [Test] public void ParallelTest_003() => DoWork(3);
@@ -58,7 +57,6 @@ public class MassiveParallelTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void DoWork(int id)
     {
-        // Simulate some work - benchmark measures parallel execution overhead
         var sum = 0;
         for (int i = 0; i < 100; i++)
         {

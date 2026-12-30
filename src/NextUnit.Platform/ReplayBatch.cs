@@ -2,10 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform;
 
-/// <summary>
-/// Checks a run-wide selection before session setup and accounts for each terminal result.
-/// Discovery can overlap execution, so the requested set is never mutated after construction.
-/// </summary>
 internal sealed class ReplayBatch
 {
     internal const string SharedDiscoveryError = "NEXTUNIT-BATCH: Could not discover the full replay selection. "
@@ -58,7 +54,6 @@ internal sealed class ReplayBatch
             return false;
         }
 
-        // Runtime UIDs with this declaration form a contiguous range in ordinal order.
         var prefix = baseId + ":";
         var start = _sourceUids.BinarySearch(prefix, StringComparer.Ordinal);
         for (var i = start < 0 ? ~start : start; i < _sourceUids.Count; i++)
@@ -107,7 +102,6 @@ internal sealed class ReplayBatch
             { } match => TestSelection.ReplayError(match)
         });
 
-        // Use the scheduler's own matching rules, including prerequisites with expanded rows.
         if (selected.Exists(static test => test.Dependencies.Count > 0))
         {
             try
@@ -178,7 +172,6 @@ internal sealed class ReplayBatch
 
     public void RecordResult(string uid)
     {
-        // Class and assembly cleanup failures are published as separate error nodes.
         if (!_requested.ContainsKey(uid))
         {
             return;

@@ -4,9 +4,6 @@ using Microsoft.Testing.Platform.Extensions.CommandLine;
 
 namespace NextUnit.Platform;
 
-/// <summary>
-/// Provides command-line option definitions for NextUnit test filtering.
-/// </summary>
 internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsProvider
 {
     public const string CategoryOption = "category";
@@ -23,34 +20,16 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string JsonOption = "nextunit-json";
     public const string HtmlOption = "nextunit-html";
 
-    /// <summary>
-    /// Gets the unique identifier for this extension.
-    /// </summary>
     public string Uid => nameof(NextUnitCommandLineOptionsProvider);
 
-    /// <summary>
-    /// Gets the version of this extension, taken from the assembly informational version.
-    /// </summary>
     public string Version => PlatformVersion.Value;
 
-    /// <summary>
-    /// Gets the display name of this extension.
-    /// </summary>
     public string DisplayName => "NextUnit Filter Options";
 
-    /// <summary>
-    /// Gets the description of this extension.
-    /// </summary>
     public string Description => "Command-line options for filtering tests by category, tag, and name";
 
-    /// <summary>
-    /// Determines whether the extension is enabled.
-    /// </summary>
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);
 
-    /// <summary>
-    /// Gets the command-line option definitions.
-    /// </summary>
     public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions()
     {
         return new[]
@@ -135,9 +114,6 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
         };
     }
 
-    /// <summary>
-    /// Validates the option arguments.
-    /// </summary>
     public Task<ValidationResult> ValidateOptionArgumentsAsync(CommandLineOption commandOption, string[] arguments)
     {
         return commandOption.Name == TestNameRegexOption
@@ -145,9 +121,6 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
             : ValidationResult.ValidTask;
     }
 
-    /// <summary>
-    /// Validates all command-line options together.
-    /// </summary>
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
         try

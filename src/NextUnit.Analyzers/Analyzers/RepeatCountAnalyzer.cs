@@ -5,9 +5,6 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Checks repeat counts before the generator reads the attribute without running its constructor.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RepeatCountAnalyzer : DiagnosticAnalyzer
 {

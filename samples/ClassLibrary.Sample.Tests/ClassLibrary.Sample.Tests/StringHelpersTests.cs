@@ -2,9 +2,6 @@ using NextUnit;
 
 namespace ClassLibrary.Sample.Tests;
 
-/// <summary>
-/// Tests for the StringHelpers class, demonstrating string manipulation tests.
-/// </summary>
 public class StringHelpersTests
 {
     [Test]
@@ -121,9 +118,6 @@ public class StringHelpersTests
         Assert.Equal("This is a [...]", result);
     }
 
-    /// <summary>
-    /// Demonstrates parameterized tests with TestData attribute.
-    /// </summary>
     [Test]
     [TestData(nameof(ReverseTestCases))]
     public void Reverse_VariousInputs_ReturnsExpectedOutput(string input, string expected)
@@ -132,9 +126,6 @@ public class StringHelpersTests
         Assert.Equal(expected, result);
     }
 
-    /// <summary>
-    /// Demonstrates multiple test cases for palindromes.
-    /// </summary>
     [Test]
     [TestData(nameof(PalindromeTestCases))]
     public void IsPalindrome_VariousInputs_ReturnsExpectedResult(string input, bool expected)
@@ -143,7 +134,6 @@ public class StringHelpersTests
         Assert.Equal(expected, result);
     }
 
-    // Test data providers
     public static IEnumerable<object[]> ReverseTestCases()
     {
         yield return new object[] { "hello", "olleh" };

@@ -5,20 +5,8 @@ using NextUnit.Shared;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[Repeat]</c> multiplies a combined data source.
-/// </summary>
-/// <remarks>
-/// The other three buckets expand <c>[Repeat]</c> at compile time, so this is the one combination
-/// where the count has to survive as descriptor state and be applied at discovery. Both halves are
-/// covered here -- what the generator writes, and what the expander does with it -- because a count
-/// emitted but never charged is exactly the silent drop this replaced.
-/// </remarks>
 public class CombinedRepeatExpansionTests
 {
-    /// <summary>
-    /// The highest configured cap the expansion cases here can still exercise by actually expanding.
-    /// </summary>
     private const int MaxExercisableLimit = 1_000_000;
 
     private static readonly int _limit = TestCaseExpansionLimits.ResolveFromEnvironment(registryBaseline: null);
@@ -46,8 +34,6 @@ public class CombinedRepeatExpansionTests
             }
             """);
 
-        // The descriptor is the only place the count can survive to: the emitter writes no test case
-        // for a combined method, so there is nothing here for it to have been folded into.
         Assert.Contains("RepeatCount = 5,", registry);
     }
 
@@ -68,8 +54,6 @@ public class CombinedRepeatExpansionTests
             }
             """);
 
-        // Emitting a null count for every combined descriptor would churn every existing baseline for
-        // a property that already defaults to null.
         Assert.False(
             registry.Contains("RepeatCount", StringComparison.Ordinal),
             "A combined test without [Repeat] must not emit a repeat count.");
@@ -97,8 +81,6 @@ public class CombinedRepeatExpansionTests
             .ExpandSingle(CreateDescriptor(repeatCount: 2, "x", "y"), registryMaxTestCasesPerMethod: null)
             .ToList();
 
-        // The suffix is the one the generator writes for every compile-time expansion, so a repeated
-        // combined case is addressable the same way a repeated [Arguments] case is.
         Assert.Equal(
             new[]
             {
@@ -120,8 +102,6 @@ public class CombinedRepeatExpansionTests
     {
         Assert.SkipWhen(_limit < 2, $"A configured cap of {_limit} cannot admit this expansion.");
 
-        // The suffix tracks the attribute, not the count. Suppressing it at one would rename the first
-        // iteration's test case the moment [Repeat(1)] became [Repeat(2)].
         var testCases = CombinedDataSourceExpander
             .ExpandSingle(CreateDescriptor(repeatCount: 1, "x", "y"), registryMaxTestCasesPerMethod: null)
             .ToList();
@@ -140,8 +120,6 @@ public class CombinedRepeatExpansionTests
             .ExpandSingle(CreateDescriptor(repeatCount: null, "x", "y"), registryMaxTestCasesPerMethod: null)
             .ToList();
 
-        // Threading the count through must not move an id that no [Repeat] participates in; these are
-        // published test case ids that a rerun, a filter, or a CI history refers to by name.
         Assert.Equal(
             new[] { "Tests.Combined.Repeat:Combined[0]", "Tests.Combined.Repeat:Combined[1]" },
             testCases.Select(testCase => testCase.Id.Value));
@@ -152,28 +130,17 @@ public class CombinedRepeatExpansionTests
     [Fact]
     public void ExpandSingle_RepeatOverTheCap_ThrowsChargingTheRepeatFactor()
     {
-        // Two values are far under any cap; the repeat is what carries the method over it, so a cap
-        // that ignored the factor would admit an expansion of 2 x _limit test cases.
         var descriptor = CreateDescriptor(repeatCount: _limit, "x", "y");
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => CombinedDataSourceExpander.ExpandSingle(descriptor, registryMaxTestCasesPerMethod: null).ToList());
 
-        // Asserted against the shared helper rather than against a literal: this is the same call
-        // TestCaseExpansionValidator projects NEXTUNIT013 from, so the two caps cannot report
-        // different numbers for the same method without this failing.
         var charged = TestCaseExpansionPolicy.ApplyRepeat(2, _limit);
 
         Assert.Contains(charged.ToString(CultureInfo.InvariantCulture), exception.Message);
         Assert.Contains(_limit.ToString(CultureInfo.InvariantCulture), exception.Message);
     }
 
-    /// <summary>
-    /// A count below one cannot reach a generated registry, so it means a hand-written one. Refused
-    /// rather than left to collapse the product: the limit check passes over a zero product because
-    /// an empty resolved source has always meant no test cases, and a broken count would ride out on
-    /// that as a silently empty method.
-    /// </summary>
     [Fact]
     public void ExpandSingle_NonPositiveRepeat_IsRejected()
     {
@@ -216,16 +183,10 @@ public class CombinedRepeatExpansionTests
         Assert.Throws<InvalidOperationException>(
             () => CombinedDataSourceExpander.ExpandSingle(descriptor, registryMaxTestCasesPerMethod: null).ToList());
 
-        // The repeat seeds the running product, so the source may only contribute a quarter of the cap
-        // before the product is over it. Charging the repeat after the sources were drawn would have
-        // let this one fill the whole cap first.
         var bound = (_limit / repeatCount) + 2;
         Assert.True(drawn <= bound, $"Drew {drawn} values from a source bounded at {bound}.");
     }
 
-    /// <summary>
-    /// A lazy sequence that reports each value as it is drawn.
-    /// </summary>
     private static IEnumerable<object?> Counted(int length, Action onDraw)
     {
         for (var index = 0; index < length; index++)

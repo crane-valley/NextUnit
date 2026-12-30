@@ -2,20 +2,8 @@ using System.Runtime.CompilerServices;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating asynchronous [TestData] member sources.
-/// </summary>
-/// <remarks>
-/// Rows are enumerated once during discovery, so each row is an individually selectable and
-/// filterable test case, exactly as it is for a synchronous source. This file is also the Native
-/// AOT check for the feature: the sample project is what the AOT workflow publishes.
-/// </remarks>
 public class AsyncDataSourceTests
 {
-    /// <summary>
-    /// A cancellation-aware asynchronous source. The token is the discovery cancellation token, so
-    /// a slow source can be interrupted instead of stalling the run.
-    /// </summary>
     public static async IAsyncEnumerable<object[]> StreamedAdditionRowsAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -34,9 +22,6 @@ public class AsyncDataSourceTests
         Assert.Equal(expected, a + b);
     }
 
-    /// <summary>
-    /// A source that fetches its rows once and returns them as a task-wrapped collection.
-    /// </summary>
     public static async Task<IEnumerable<object[]>> LoadMultiplicationRowsAsync()
     {
         await Task.Yield();
@@ -50,9 +35,6 @@ public class AsyncDataSourceTests
         Assert.Equal(expected, a * b);
     }
 
-    /// <summary>
-    /// Typed rows keep their per-row metadata when they arrive from an asynchronous source.
-    /// </summary>
     public static async IAsyncEnumerable<TestDataRow<(int Value, bool IsEven)>> StreamedTypedRowsAsync()
     {
         await Task.Yield();
@@ -73,9 +55,6 @@ public class AsyncDataSourceTests
         Assert.Equal(isEven, value % 2 == 0);
     }
 
-    /// <summary>
-    /// A value-task-wrapped collection, the cheapest shape for rows that are already in memory.
-    /// </summary>
     public static ValueTask<IReadOnlyList<object[]>> SubtractionRows() =>
         new(new object[][] { [9, 4, 5] });
 

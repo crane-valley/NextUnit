@@ -2,7 +2,6 @@ using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>Covers the durability guarantees of the rolling history file.</summary>
 public class PerformanceHistoryStoreTests
 {
     [Test]
@@ -67,15 +66,12 @@ public class PerformanceHistoryStoreTests
         var records = PerformanceHistoryStore.Read(path, out _);
 
         Assert.Equal(PerformanceHistoryStore.MaximumRecords, records.Count);
-        // Trimming drops the oldest runs, so the newest one has to survive.
         Assert.Equal($"run-{PerformanceHistoryStore.MaximumRecords + 4}", records[^1].RunId);
     }
 
     [Test]
     public void AppendingTheSameRunTwiceRecordsItOnce()
     {
-        // A publishing job that retries after an uncertain push must not turn one measurement into two
-        // independent baseline observations.
         using var directory = new TemporaryDirectory();
         var path = directory.Resolve("history.jsonl");
 

@@ -1,10 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for Assert.Throws and Assert.ThrowsAsync, covering the correct
-/// exception type, wrong type, no exception, derived-exception matching, and the
-/// binding of the optional custom-message argument.
-/// </summary>
 public class AssertThrowsTests
 {
     [Test]
@@ -18,7 +13,6 @@ public class AssertThrowsTests
     [Test]
     public void Throws_DerivedException_MatchesBaseType()
     {
-        // catch (TException) matches derived exceptions, so expecting the base type succeeds.
         var ex = Assert.Throws<ArgumentException>(
             () => throw new ArgumentNullException("param"));
         Assert.NotNull(ex);
@@ -37,7 +31,6 @@ public class AssertThrowsTests
     [Test]
     public void Throws_BaseThrownWhenDerivedExpected_Throws()
     {
-        // Expecting the derived type but the base type is thrown does not match.
         Assert.Throws<AssertionFailedException>(
             () => Assert.Throws<ArgumentNullException>(
                 () => throw new ArgumentException("base")));
@@ -54,9 +47,7 @@ public class AssertThrowsTests
     [Test]
     public void Throws_TwoArgStringOverload_TreatsStringAsCustomMessageNotExpectedMessage()
     {
-        // Overload resolution binds Throws(action, string) to the (Action, string? message)
-        // overload, so the string is a custom failure message, not an expected-message check.
-        // The mismatched second argument is therefore ignored when the exception type matches.
+        // The string binds to the failure message, not to an expected exception message.
         var ex = Assert.Throws<InvalidOperationException>(
             () => throw new InvalidOperationException("actual"), "totally different");
         Assert.Equal("actual", ex.Message);
@@ -81,7 +72,6 @@ public class AssertThrowsTests
     [Test]
     public async Task ThrowsAsync_ExceptionAfterAwait_ReturnsExceptionAsync()
     {
-        // Guards against a regression where the returned task is invoked but not awaited.
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await Task.Yield();
@@ -118,7 +108,6 @@ public class AssertThrowsTests
     [Test]
     public void Throws_NullAction_ThrowsArgumentNull()
     {
-        // A missing delegate is caller misuse, so it must not be reported as a failed assertion.
         var ex = Assert.Throws<ArgumentNullException>(
             () => Assert.Throws<InvalidOperationException>((Action)null!));
         Assert.Equal("action", ex.ParamName);
@@ -135,8 +124,6 @@ public class AssertThrowsTests
     [Test]
     public async Task ThrowsAsync_ActionReturnsNullTask_ThrowsArgumentExceptionAsync()
     {
-        // Awaiting a null Task would surface as an opaque NullReferenceException reported
-        // against the tested code, so the delegate misuse is named instead.
         var ex = await Assert.ThrowsAsync<ArgumentException>(
             () => Assert.ThrowsAsync<InvalidOperationException>(() => null!));
         Assert.Contains("null Task", ex.Message);
@@ -146,8 +133,6 @@ public class AssertThrowsTests
     [Test]
     public async Task ThrowsAsync_NullReturningActionExpectedExceptionType_StillReportsMisuseAsync()
     {
-        // The misuse guard must win even when the expected type would swallow it: expecting
-        // ArgumentException must not let a null Task masquerade as the expected exception.
         var ex = await Assert.ThrowsAsync<ArgumentException>(
             () => Assert.ThrowsAsync<ArgumentException>(() => null!));
         Assert.Contains("null Task", ex.Message);

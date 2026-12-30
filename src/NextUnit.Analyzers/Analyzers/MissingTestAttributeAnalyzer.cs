@@ -4,9 +4,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects data-source attributes on methods without [Test].
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
 {
@@ -20,19 +17,12 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
         context.RegisterSymbolAction(AnalyzeMethod, SymbolKind.Method);
     }
 
-    // This runs on every method in the compilation, so it avoids ToDisplayString()
-    // (which allocates a formatted string per attribute) and LINQ (which allocates
-    // enumerators/closures per call) in favor of plain loops and cheap Name/namespace
-    // symbol comparisons.
+    // This runs on every method, and ToDisplayString or LINQ would allocate each time.
     private static void AnalyzeMethod(SymbolAnalysisContext context)
     {
         var method = (IMethodSymbol)context.Symbol;
 
-        // Constructors, property/event accessors, operators, and other non-ordinary
-        // method kinds can never carry [Test] and would only produce false positives
-        // (e.g. a primary-constructor parameter carrying [Matrix]). Compiler-synthesized
-        // members (record equality members, etc.) can also report an empty Locations
-        // array, which would throw on the Locations[0] access below.
+        // Synthesized members can report an empty location, and constructors can never carry [Test].
         if (method.MethodKind != MethodKind.Ordinary || method.Locations.IsEmpty)
         {
             return;
@@ -41,8 +31,6 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
         var methodAttributes = method.GetAttributes();
         var parameters = method.Parameters;
 
-        // The overwhelming majority of methods carry no relevant attributes at all;
-        // bail out before touching parameter attribute lists or doing any name matching.
         if (methodAttributes.Length == 0 && !AnyParameterHasAttributes(parameters))
         {
             return;
@@ -92,12 +80,6 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    /// <summary>
-    /// Finds the name of the first data-source attribute covering all attributes the
-    /// generator honors when discovering test cases: method-level [Arguments], [KeyedData],
-    /// [TestData], [ClassDataSource&lt;T&gt;] and parameter-level [Matrix], [Values],
-    /// [ValuesFromMember], [ValuesFrom&lt;T&gt;].
-    /// </summary>
     private static string? GetDataSourceName(
         ImmutableArray<AttributeData> methodAttributes,
         ImmutableArray<IParameterSymbol> parameters)
@@ -160,12 +142,6 @@ public sealed class MissingTestAttributeAnalyzer : DiagnosticAnalyzer
         };
     }
 
-    /// <summary>
-    /// Checks an attribute's class against the NextUnit namespace (and, optionally, an
-    /// exact simple name) by walking symbols directly instead of formatting a display
-    /// string, since a named type symbol's simple Name already excludes generic arity
-    /// (e.g. "ClassDataSourceAttribute" for every ClassDataSourceAttribute&lt;...&gt; arity).
-    /// </summary>
     private static bool IsNextUnitAttribute(INamedTypeSymbol? attributeClass, string? expectedName = null)
     {
         if (attributeClass is null)

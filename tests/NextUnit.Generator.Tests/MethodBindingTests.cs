@@ -58,7 +58,7 @@ public sealed class MethodBindingTests
             """);
         Xunit.Assert.Empty(result.Diagnostics);
         var registry = RegistryText(result);
-        Xunit.Assert.Contains("\"T.switch[0]\"", registry);
+        Xunit.Assert.Contains(GeneratorDriverHarness.ReadPlan(registry), test => test.Id.Value == "T.switch[0]");
         Xunit.Assert.Contains("\"T.class\"", registry);
         Xunit.Assert.Contains(".@event()", registry);
         Xunit.Assert.Contains(".@return()", registry);
@@ -97,10 +97,10 @@ public sealed class MethodBindingTests
             [Test] public void B() {}
             """);
         Xunit.Assert.Empty(result.Diagnostics);
-        var registry = RegistryText(result);
-        Xunit.Assert.Contains("\"T.B\"", registry);
-        Xunit.Assert.DoesNotContain("TimeoutMs = -2", registry);
-        Xunit.Assert.Contains("NotInParallel = true", registry);
+        var cases = GeneratorDriverHarness.ReadPlan(RegistryText(result));
+        Assert.Equal(new[] { "T.A", "T.B" }, cases.Select(static test => test.Id.Value).ToArray());
+        Assert.Null(cases[0].TimeoutMs);
+        Assert.True(cases[0].Parallel.NotInParallel);
     }
 
     private static string RegistryText(GeneratorDriverRunResult result) =>

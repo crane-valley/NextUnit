@@ -1,12 +1,7 @@
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>
-/// Builds comparison runs and recorded runs from explicit per-round samples, so a test states the timing
-/// behaviour it is describing and nothing else.
-/// </summary>
 internal static class SyntheticRuns
 {
-    /// <summary>The reference participants every synthetic run carries, with their undisturbed level.</summary>
     private static readonly (string Framework, double Milliseconds)[] _references =
     [
         ("TUnit", 380.0),
@@ -15,14 +10,8 @@ internal static class SyntheticRuns
         ("xUnit", 470.0)
     ];
 
-    /// <summary>The participant the gate judges.</summary>
     public const string Subject = "NextUnit";
 
-    /// <summary>
-    /// Produces per-round samples for one run. <paramref name="subjectMilliseconds"/> sets the subject's
-    /// level and <paramref name="machineFactor"/> scales every participant, which is how a slow runner
-    /// looks: everything moves together.
-    /// </summary>
     public static Dictionary<string, double[]> Samples(
         int seed,
         int rounds = 20,
@@ -43,7 +32,6 @@ internal static class SyntheticRuns
         return samples;
     }
 
-    /// <summary>Wraps samples in the comparison result the gate consumes.</summary>
     public static ComparisonResult Result(
         IReadOnlyDictionary<string, double[]> samples,
         string runId = "current",
@@ -98,7 +86,6 @@ internal static class SyntheticRuns
         };
     }
 
-    /// <summary>Builds a baseline of recorded runs that differ only by ordinary noise.</summary>
     public static List<HistoryRecord> Baseline(
         int count,
         double subjectMilliseconds = 300.0,
@@ -119,7 +106,6 @@ internal static class SyntheticRuns
         return records;
     }
 
-    /// <summary>Wraps samples in the history record the store would have written for them.</summary>
     public static HistoryRecord Record(
         IReadOnlyDictionary<string, double[]> samples,
         string runId,

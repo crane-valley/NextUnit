@@ -1,4 +1,3 @@
-// Framework-specific namespaces
 #if NEXTUNIT
 global using NextUnit;
 global using NextUnit.Core;
@@ -13,7 +12,6 @@ global using NUnit.Framework;
 global using Microsoft.VisualStudio.TestTools.UnitTesting;
 #endif
 
-// Unified attribute aliases for cross-framework compatibility
 #if NEXTUNIT
 global using TestAttribute = NextUnit.TestAttribute;
 global using DataDrivenTestAttribute = NextUnit.TestAttribute;
@@ -44,7 +42,6 @@ global using TestDataSourceAttribute = Microsoft.VisualStudio.TestTools.UnitTest
 global using TestClassAttribute = Microsoft.VisualStudio.TestTools.UnitTesting.TestClassAttribute;
 #endif
 
-// Empty attribute for frameworks that don't require class-level attributes
 #if NEXTUNIT || TUNIT || XUNIT
 [System.AttributeUsage(System.AttributeTargets.Class)]
 internal class TestClassAttribute : System.Attribute { }

@@ -2,12 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating display name customization features.
-/// </summary>
 public class DisplayNameTests
 {
-    // Basic DisplayName usage
     [Test]
     [DisplayName("User authentication should succeed with valid credentials")]
     public void UserAuth_ValidCredentials_Succeeds()
@@ -15,7 +11,6 @@ public class DisplayNameTests
         Assert.True(true);
     }
 
-    // DisplayName with placeholders for parameterized tests
     [Test]
     [DisplayName("Adding {0} + {1} should equal {2}")]
     [Arguments(1, 2, 3)]
@@ -26,7 +21,6 @@ public class DisplayNameTests
         Assert.Equal(expected, a + b);
     }
 
-    // DisplayName with TestData
     public static IEnumerable<object[]> DivisionCases =>
     [
         [10, 2, 5],
@@ -42,7 +36,6 @@ public class DisplayNameTests
         Assert.Equal(expected, dividend / divisor);
     }
 
-    // Existing simple tests (unchanged)
     [Test]
     [Arguments(1, 2)]
     [Arguments(10, 20)]
@@ -60,14 +53,10 @@ public class DisplayNameTests
     }
 }
 
-/// <summary>
-/// Custom formatter that converts method names to human-readable format.
-/// </summary>
 public class HumanReadableFormatter : IDisplayNameFormatter
 {
     public string Format(DisplayNameContext context)
     {
-        // Convert "UserLogin_ValidCredentials_Succeeds" to "User login valid credentials succeeds"
         var result = Regex.Replace(context.MethodName, "([a-z])([A-Z])", "$1 $2")
                           .Replace("_", " ");
 
@@ -81,16 +70,12 @@ public class HumanReadableFormatter : IDisplayNameFormatter
     }
 }
 
-/// <summary>
-/// Tests demonstrating DisplayNameFormatter usage.
-/// </summary>
 [DisplayNameFormatter<HumanReadableFormatter>]
 public class FormatterTests
 {
     [Test]
     public void UserLogin_ValidCredentials_Succeeds()
     {
-        // Display name: "user login valid credentials succeeds"
         Assert.True(true);
     }
 
@@ -98,11 +83,9 @@ public class FormatterTests
     [Arguments(1, 2)]
     public void Add_TwoNumbers_ReturnsSum(int a, int b)
     {
-        // Display name: "add two numbers returns sum (1, 2)"
         Assert.Equal(a + b, a + b);
     }
 
-    // Method-level DisplayName overrides class-level formatter
     [Test]
     [DisplayName("This uses explicit DisplayName, not formatter")]
     public void ExplicitDisplayName()

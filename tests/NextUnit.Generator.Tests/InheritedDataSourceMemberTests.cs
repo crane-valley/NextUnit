@@ -2,15 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the runtime reflection fallback over a data source declared on a base test class.
-/// </summary>
-/// <remarks>
-/// The descriptors are built by hand with no provider, which is the shape the generator emits for
-/// a member it declined to bind, so these exercise the reflection path rather than the emitted one.
-/// The fallback used to stop at the declaring type, reporting a source C# resolves as
-/// <c>Derived.Rows</c> as missing.
-/// </remarks>
 public sealed class InheritedDataSourceMemberTests
 {
     [Fact]
@@ -37,10 +28,6 @@ public sealed class InheritedDataSourceMemberTests
         Assert.Equal(new object?[] { 6, 7, 13 }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// A member declared two levels up is still the one C# binds, so the walk cannot stop at the
-    /// immediate base type.
-    /// </summary>
     [Fact]
     public void ExpandSingle_MemberOnGrandparent_ResolvesThroughBaseChain()
     {
@@ -49,10 +36,6 @@ public sealed class InheritedDataSourceMemberTests
         Assert.Equal(new object?[] { 2, 3, 5 }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The most-derived declaration wins, matching the precedence the compile-time resolver applies
-    /// and the member C# itself would bind.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ShadowedMember_ResolvesMostDerived()
     {
@@ -61,10 +44,6 @@ public sealed class InheritedDataSourceMemberTests
         Assert.Equal(new object?[] { 8, 9, 17 }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The type the attribute names is what the walk starts from, so the base class on its own
-    /// still resolves its own member rather than the shadowing one.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ShadowedMemberOnBaseType_ResolvesBaseDeclaration()
     {
@@ -76,12 +55,6 @@ public sealed class InheritedDataSourceMemberTests
         Assert.Equal(new object?[] { 0, 1, 1 }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The derived type declares the name, so it is the only level consulted, and the token-taking
-    /// overload it declares is not something this synchronous path can invoke. The inherited
-    /// parameterless member is not reached -- reaching it would answer with a member the nearest
-    /// declaring level has taken over.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedTokenOverload_ReportsNotFound()
     {
@@ -93,11 +66,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A derived method takes the name over, so the base property it hides must not be read. The
-    /// fallback searching kind by kind would run the test against data C# says the name does not
-    /// refer to, which is worse than reporting the source as missing.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedMethodHidingInheritedProperty_ReportsNotFound()
     {
@@ -109,11 +77,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A derived instance declaration hides the base static one it repeats, so the name is not a
-    /// static reference at all. Reading the base member would run the test against data the name
-    /// does not refer to -- the analyzer reports NU0003 for the same declaration.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedInstanceMemberHidingBaseStatic_ReportsNotFound()
     {
@@ -125,11 +88,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// C# binds a derived overload whose parameters it can fill in, so the inherited parameterless
-    /// member is not what the name refers to. Reflection cannot supply the omitted arguments, so
-    /// the lookup reports the source as missing rather than reading the member C# reduced away.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedOptionalParameterOverload_ReportsNotFound()
     {
@@ -141,9 +99,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The same for a <c>params</c> overload, which C# binds in its expanded form with no elements.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedParamsOverload_ReportsNotFound()
     {
@@ -155,11 +110,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A derived overload that requires an argument still claims the name for its level, so the
-    /// inherited parameterless member is not reached. C# would fall back to it; the contract
-    /// reports the source instead of resolving against a farther level.
-    /// </summary>
     [Fact]
     public void ExpandSingle_DerivedRequiredParameterOverload_ReportsNotFound()
     {
@@ -171,9 +121,6 @@ public sealed class InheritedDataSourceMemberTests
         Xunit.Assert.Contains("not found", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The parameter-level fallback applies the same hiding, since it shares the lookup.
-    /// </summary>
     [Fact]
     public void ExpandSingle_ParameterMemberHiddenByDerivedMethod_ReportsNotFound()
     {
@@ -182,18 +129,13 @@ public sealed class InheritedDataSourceMemberTests
         var exception = Assert.Throws<InvalidOperationException>(
             () => CombinedDataSourceExpander.ExpandSingle(descriptor, registryMaxTestCasesPerMethod: null).ToList());
 
-        // The expander wraps the lookup failure with the parameter it was resolving, so the
-        // member-level reason is the inner exception.
+        // The expander wraps the lookup failure, so the reason is the inner exception.
         Xunit.Assert.Contains(
             "not found",
             exception.InnerException?.Message ?? exception.Message,
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The parameter-level fallback reaches the base chain too. It is a separate lookup from the
-    /// <c>[TestData]</c> one, so it needs its own coverage.
-    /// </summary>
     [Fact]
     public void ExpandSingle_InheritedParameterMember_ResolvesThroughBaseChain()
     {

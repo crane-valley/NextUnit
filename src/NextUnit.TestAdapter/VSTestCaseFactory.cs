@@ -4,9 +4,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.TestAdapter;
 
-/// <summary>
-/// Factory for creating VSTest TestCase objects from NextUnit test descriptors.
-/// </summary>
 internal static class VSTestCaseFactory
 {
     private static readonly Uri _executorUri = new(NextUnitTestExecutor.ExecutorUri);
@@ -46,12 +43,6 @@ internal static class VSTestCaseFactory
     private static TestProperty RegisterTraitProperty(string name) =>
         TestProperty.Register($"NextUnit.{name}", name, typeof(string[]), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    /// <summary>
-    /// Creates a VSTest TestCase from a test descriptor.
-    /// </summary>
-    /// <param name="descriptor">The test case descriptor.</param>
-    /// <param name="source">The source assembly path.</param>
-    /// <returns>A VSTest TestCase object.</returns>
     public static TestCase Create(TestCaseDescriptor descriptor, string source) =>
         DiagnosticPolicy.Shared ? CreateShared(descriptor.Id.Value, source) : CreateDetailed(descriptor, source);
 
@@ -128,9 +119,6 @@ internal static class VSTestCaseFactory
         return testCase;
     }
 
-    /// <summary>
-    /// Keeps the trait names, order and duplicates identical for VSTest and its filter.
-    /// </summary>
     private static void AddTraits<T>(TestCaseDescriptor descriptor, T target, Action<T, string, string> add)
     {
         foreach (var category in descriptor.Categories)

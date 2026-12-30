@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating class-scoped lifecycle functionality.
-/// </summary>
 [NotInParallel]
 public class ClassLifecycleTests
 {
@@ -49,9 +46,6 @@ public class ClassLifecycleTests
     }
 }
 
-/// <summary>
-/// Second test class to verify class-scoped lifecycle isolation.
-/// </summary>
 public class SecondClassLifecycleTests
 {
     private static int _setupCount;
@@ -71,14 +65,12 @@ public class SecondClassLifecycleTests
     [Test]
     public void Test1()
     {
-        // Each class gets its own setup
         Assert.Equal(1, _setupCount);
     }
 
     [Test]
     public void Test2()
     {
-        // Setup should still be 1 for this class
         Assert.Equal(1, _setupCount);
     }
 }

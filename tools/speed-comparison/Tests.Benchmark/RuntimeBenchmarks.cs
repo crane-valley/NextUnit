@@ -25,10 +25,8 @@ public class RuntimeBenchmarks : BenchmarkBase
     [GlobalSetup]
     public async Task SetupAsync()
     {
-        // Validate and cache executable paths
         var exeName = GetExecutableFileName();
 
-        // Regular builds
         _nextUnitPath = GetExecutablePath("NEXTUNIT", exeName);
         _tUnitPath = GetExecutablePath("TUNIT", exeName);
         _nunitPath = GetExecutablePath("NUNIT", exeName);
@@ -72,7 +70,6 @@ public class RuntimeBenchmarks : BenchmarkBase
 
     private string GetRuntimeIdentifier()
     {
-        // Determine the runtime identifier based on the current platform
         string rid;
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -108,7 +105,6 @@ public class RuntimeBenchmarks : BenchmarkBase
             throw new PlatformNotSupportedException($"Unsupported operating system: {RuntimeInformation.OSDescription}");
         }
 
-        // Validate against whitelist as an extra safety measure
         if (!_validRuntimeIdentifiers.Contains(rid))
         {
             throw new PlatformNotSupportedException($"Runtime identifier '{rid}' is not in the validated whitelist.");

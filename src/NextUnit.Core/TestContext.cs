@@ -27,9 +27,5 @@ public static class TestContext
     /// </remarks>
     public static ITestContext? Current => _current.Value?.Value;
 
-    /// <summary>
-    /// Sets the current test context. This method is intended for internal use by the test execution engine.
-    /// </summary>
-    /// <param name="context">The context for one attempt.</param>
     internal static Scope Enter(ITestContext context) => _current.Value = new Scope(context);
 }

@@ -5,9 +5,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Captures every result the engine reports, so a test can assert on which scope a result landed on.
-/// </summary>
 internal sealed class RecordingSink : ITestExecutionSink
 {
     private readonly object _lock = new();
@@ -17,10 +14,6 @@ internal sealed class RecordingSink : ITestExecutionSink
     public List<(TestCaseDescriptor Test, Exception Exception)> Errors { get; } = [];
     public List<(TestCaseDescriptor Test, AssertionFailedException Exception)> Failed { get; } = [];
 
-    /// <summary>
-    /// The output and artifacts delivered with each result, in report order. Retry publishes only the
-    /// last attempt's output and artifacts, so tests assert on what actually reached the adapter.
-    /// </summary>
     public List<TestResultDetails> Reports { get; } = [];
 
     public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default)
@@ -68,10 +61,6 @@ internal sealed class RecordingSink : ITestExecutionSink
     }
 }
 
-/// <summary>
-/// Fails every error report, standing in for an adapter whose message bus is down. Counts the
-/// attempts so a test can prove reporting continued after the first failure.
-/// </summary>
 internal sealed class ThrowingReportSink(CancellationToken cancellationToken = default) : ITestExecutionSink
 {
     private int _errorReportAttempts;
@@ -92,20 +81,11 @@ internal sealed class ThrowingReportSink(CancellationToken cancellationToken = d
     public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) => Task.CompletedTask;
 }
 
-/// <summary>
-/// Resolves nothing, so the framework under test falls back to its own defaults.
-/// </summary>
 internal sealed class NullServiceProvider : IServiceProvider
 {
     public object? GetService(Type serviceType) => null;
 }
 
-/// <summary>
-/// Captures every message the framework publishes, standing in for the platform's message bus.
-/// </summary>
-/// <remarks>
-/// Discovery publishes sequentially, but parallel test workers can report results concurrently.
-/// </remarks>
 internal sealed class RecordingMessageBus : IMessageBus
 {
     private readonly ConcurrentQueue<TestNodeUpdateMessage> _testNodeUpdates = new();

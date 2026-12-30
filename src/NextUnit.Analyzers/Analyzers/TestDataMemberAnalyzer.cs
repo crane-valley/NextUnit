@@ -5,10 +5,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects [TestData] and [ValuesFromMember] attributes
-/// referencing non-existent or inaccessible members.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
 {
@@ -37,10 +33,7 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
     {
         var method = (IMethodSymbol)context.Symbol;
 
-        // A method symbol action also fires for constructors, accessors, operators, and synthesized
-        // methods, none of which can carry a data source attribute. Skipping them early also keeps
-        // the fallback location safe: a synthesized symbol can have no location at all, and
-        // Locations[0] on one of those would crash the analyzer rather than report a diagnostic.
+        // The action also fires for synthesized methods, which can have no location.
         if (method.MethodKind != MethodKind.Ordinary || method.Locations.IsEmpty)
         {
             return;
@@ -48,7 +41,6 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
 
         var shadowedByParameterSources = ParameterDataSourceSelector.AnyParameterHasDataSource(method);
 
-        // Check method-level [TestData] attributes
         foreach (var attribute in method.GetAttributes())
         {
             if (attribute.AttributeClass?.ToDisplayString() == NextUnitAttributeNames.TestData)
@@ -67,15 +59,12 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // Check parameter-level [ValuesFromMember] attributes
         foreach (var parameter in method.Parameters)
         {
             foreach (var attribute in parameter.GetAttributes())
             {
                 if (attribute.AttributeClass?.ToDisplayString() == NextUnitAttributeNames.ValuesFromMember)
                 {
-                    // Never shadowed: a parameter's own source is the one the registry expands, and
-                    // is in fact what shadows the method-level attributes above.
                     ValidateMemberReference(
                         context,
                         method,
@@ -102,20 +91,17 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // First argument is the member name
         if (constructorArgs[0].Value is not string memberName)
         {
             return;
         }
 
-        // Second argument (optional) is the member type
         INamedTypeSymbol? memberType = null;
         if (constructorArgs.Length > 1 && constructorArgs[1].Value is INamedTypeSymbol specifiedType)
         {
             memberType = specifiedType;
         }
 
-        // Also check named argument "MemberType"
         foreach (var namedArg in attribute.NamedArguments)
         {
             if (namedArg.Key == "MemberType" && namedArg.Value.Value is INamedTypeSymbol namedType)
@@ -124,23 +110,14 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // Default to the containing type if no type specified
         var targetType = memberType ?? method.ContainingType;
         if (targetType is null)
         {
             return;
         }
 
-        // Every answer below comes from one resolution. An independent "does a usable member of
-        // this name exist" test was tried and drifted from what the resolver accepts three times,
-        // each time leaving a source that binds nothing and reports nothing; the issue taxonomy is
-        // now the single truth, and the mapping here covers all of it. Silence is therefore
-        // reachable only when a provider is emitted.
         var resolved = DataSourceMemberResolver.Resolve(targetType, memberName, knownDataSourceTypes);
 
-        // A parameter-level source binds only a parameterless member, so a token-taking one is out
-        // of its reach whatever else is true of it -- the same expression the shadowing hint uses
-        // to decide whether a base type would answer the name.
         var usableHere = resolved.Symbol is not null &&
             (isTestDataSource ||
                 resolved.Symbol is IMethodSymbol { Parameters.Length: 0 } or IPropertySymbol or IFieldSymbol);
@@ -161,20 +138,8 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
 
         if (resolved.Issue == DataSourceBindingIssue.MemberNotAccessible)
         {
-            // A parameter-level source shadows the method-level [TestData]: the registry buckets the
-            // whole method by its parameter sources, so it writes a CombinedDataSourceDescriptor and
-            // no TestDataDescriptor at all -- no DataSourceName, no provider, and since PR #257 no
-            // trimming root either. Unshadowed, the same private member is emitted as a descriptor
-            // naming it beside either a null provider that leaves the reflection fallback or a
-            // provider that throws this rule's own message; shadowed, nothing in the generated file
-            // mentions the member, so making it public would change no emitted code and the error
-            // rejects a test that compiles and runs on its parameter sources. NEXTUNIT010 already
-            // warns that only those are processed. Same reasoning and same shared gate as NU0022,
-            // and it is sound for the same reason: the emitter reads the partition.
-            // Gating the whole path was rejected. NU0003, NU0021, and the row type check judge the
-            // declaration -- a name that binds to nothing, or a token the synchronous provider could
-            // never pass, is wrong whichever bucket the test lands in -- and only this rule judges
-            // what generated code can reach. That is the NU0022 against NEXTUNIT009 split.
+            // A parameter-level source shadows [TestData], so the registry never mentions this member. This holds only
+            // while the emitter reads the same partition.
             if (shadowedByParameterSources)
             {
                 return;
@@ -203,8 +168,6 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Reported here rather than left to ValidateRowType so that a parameter-level source gets
-        // it too: the shape supplies no rows either way, and that path runs for [TestData] alone.
         if (resolved.Issue == DataSourceBindingIssue.UnsupportedAwaitable)
         {
             ReportDiagnostic(
@@ -229,15 +192,6 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    /// <summary>
-    /// Builds the sentence appended to a failed lookup when a base type also declares the name.
-    /// </summary>
-    /// <remarks>
-    /// Inherited lookup stops at the nearest type that declares the name, so a base declaration
-    /// further up is not consulted at all. Without this the report describes a member the user can
-    /// see plainly declared on a base class as missing or unreachable, with nothing to suggest why.
-    /// Empty when no farther type declares the name, which is the ordinary case.
-    /// </remarks>
     private static string DescribeShadowedBaseType(
         INamedTypeSymbol targetType,
         string memberName,
@@ -255,9 +209,7 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
             return string.Empty;
         }
 
-        // The prose name is the short one a reader recognises; the typeof operand is fully
-        // qualified, because the suggestion is meant to be pasted. A short name would not compile
-        // for a base type in another namespace, nested in another type, or generic.
+        // The typeof operand is fully qualified, because the suggestion is meant to be pasted.
         var readableName = shadowed.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         var typeOfOperand = shadowed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
@@ -273,8 +225,6 @@ public sealed class TestDataMemberAnalyzer : DiagnosticAnalyzer
     {
         foreach (var sourceType in ClassDataSourceAttributeMatcher.GetClassDataSourceTypes(attribute))
         {
-            // A type argument that is not a named type -- an array, or an unsubstituted type
-            // parameter -- has no simple name to report and no row type the generator could read.
             if (sourceType is not INamedTypeSymbol namedSourceType)
             {
                 continue;

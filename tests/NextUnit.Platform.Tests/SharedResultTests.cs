@@ -7,7 +7,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-// CI also runs these tests in a fresh process with shared diagnostics enabled.
 [NotInParallel(FilterEnvironmentConstraint.Key)]
 public sealed class SharedResultTests
 {
@@ -36,7 +35,6 @@ public sealed class SharedResultTests
     [Test]
     public void SharedResult_StoresOnlyPublicIdentityOutcomeAndTiming()
     {
-        // Check fields as well as observable values to catch accidental primary constructor captures.
         const BindingFlags fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         Assert.Equal(3, typeof(TestIdentity).GetFields(fields).Length);
         Assert.Equal(5, typeof(SharedTestResult).GetFields(fields).Length);

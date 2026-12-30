@@ -76,7 +76,6 @@ internal static class IndexExporter
                 _ => throw new InvalidDataException("Unknown registry entry."),
             };
             var entry = new IndexEntry(kind, line[(colon + 1)..].ToString(), repeat, line[1] == '1', line[2] == '1');
-            // Dynamic overloads with the same flags can share a single unresolved marker.
             if (kind == "case" || sources.Add(entry))
             {
                 entries.Add(entry);

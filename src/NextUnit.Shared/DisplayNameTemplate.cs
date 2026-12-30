@@ -2,10 +2,7 @@ using System.Text;
 
 namespace NextUnit.Shared;
 
-/// <summary>
-/// Expands the original template identically during source generation and runtime discovery.
-/// Braces in argument text are data and must never select another argument.
-/// </summary>
+// Braces in argument text are data and must never select another argument.
 internal static class DisplayNameTemplate
 {
     public static string Format<T>(string template, T arguments, int count, Func<T, int, string> formatArgument)

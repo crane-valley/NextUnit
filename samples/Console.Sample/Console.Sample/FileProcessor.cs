@@ -1,13 +1,7 @@
 namespace Console.Sample;
 
-/// <summary>
-/// Processes text files and generates reports.
-/// </summary>
 public class FileProcessor
 {
-    /// <summary>
-    /// Analyzes a text file and returns statistics.
-    /// </summary>
     public FileStatistics AnalyzeFile(string content)
     {
         if (string.IsNullOrEmpty(content))
@@ -28,9 +22,6 @@ public class FileProcessor
         };
     }
 
-    /// <summary>
-    /// Filters lines based on a predicate.
-    /// </summary>
     public IEnumerable<string> FilterLines(string content, Func<string, bool> predicate)
     {
         if (string.IsNullOrEmpty(content))
@@ -41,9 +32,6 @@ public class FileProcessor
         return ReadLines(content).Where(predicate);
     }
 
-    /// <summary>
-    /// Finds lines containing a specific search term.
-    /// </summary>
     public IEnumerable<LineMatch> SearchLines(string content, string searchTerm, bool caseSensitive = false)
     {
         if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(searchTerm))
@@ -96,9 +84,6 @@ public class FileProcessor
     }
 }
 
-/// <summary>
-/// Statistics about a file.
-/// </summary>
 public class FileStatistics
 {
     public int LineCount { get; init; }
@@ -108,9 +93,6 @@ public class FileStatistics
     public double AverageWordsPerLine { get; init; }
 }
 
-/// <summary>
-/// Represents a line that matches a search term.
-/// </summary>
 public class LineMatch
 {
     public int LineNumber { get; init; }

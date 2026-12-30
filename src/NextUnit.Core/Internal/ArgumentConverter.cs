@@ -1,22 +1,7 @@
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Converts runtime data-source values using only the implicit numeric conversions
-/// that a statically compiled test invocation would permit.
-/// </summary>
 public static class ArgumentConverter
 {
-    /// <summary>
-    /// Converts a runtime data-source value to a test method parameter type.
-    /// </summary>
-    /// <typeparam name="T">The compile-time parameter type.</typeparam>
-    /// <param name="value">The value supplied by the runtime data source.</param>
-    /// <param name="parameterName">The test method parameter name.</param>
-    /// <param name="methodName">The test method name.</param>
-    /// <returns>The value converted to <typeparamref name="T"/>.</returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown when the value cannot be passed to the parameter using an implicit conversion.
-    /// </exception>
     public static T Convert<T>(object? value, string parameterName, string methodName)
     {
         if (value is T typed)

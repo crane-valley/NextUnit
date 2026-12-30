@@ -30,7 +30,6 @@ internal static class DataSourceAttributeReader
                     signature = IsKeyedSignature(methodSymbol.Parameters) ? KeyedDataSignature.Valid : KeyedDataSignature.Invalid;
                 }
 
-                // Null in the model denotes a positional row. Preserve an invalid null key for diagnostics.
                 var key = attribute.ConstructorArguments.Length == 1
                     && attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string value }
                     ? value
@@ -334,28 +333,8 @@ internal static class DataSourceAttributeReader
         }
     }
 
-    /// <summary>
-    /// Splits an explicit <c>MemberType</c> into the name the generated registry may emit and the
-    /// name it may only mention in a message.
-    /// </summary>
-    /// <remarks>
-    /// Every emitted use of this name is a <c>typeof()</c> -- the descriptor's own type reference,
-    /// and the <c>DynamicDependency</c> that keeps the type from being trimmed -- and <c>typeof</c>
-    /// on an unreachable type fails the consumer's build with <c>CS0122</c>. That is the failure
-    /// <c>NU0020</c> exists to replace, so withholding the provider is not enough: the name has to
-    /// go too.
-    /// <para>
-    /// It is returned separately rather than simply dropped, because the runtime reads a source that
-    /// names no type as one declared on the test class. A source whose named type was withheld is
-    /// not that: letting it fall through would read a same-named member of the test class and
-    /// silently supply the wrong rows. The emitters give it a provider that throws instead, which
-    /// carries the name as a string literal rather than as a type reference.
-    /// </para>
-    /// <para>
-    /// Trimming loses nothing: the dropped <c>DynamicDependency</c> would have preserved reflection
-    /// over a private type, which never worked under Native AOT to begin with.
-    /// </para>
-    /// </remarks>
+    // The withheld name is returned separately: a source that names no type is read from the test class,
+    // which could silently supply the wrong rows.
     private static (string? Emittable, string? Unreachable) GetEmittableTypeName(
         INamedTypeSymbol? memberTypeArg,
         KnownDataSourceTypes knownDataSourceTypes,
@@ -373,17 +352,6 @@ internal static class DataSourceAttributeReader
             : (null, name);
     }
 
-    /// <summary>
-    /// Resolves how a data source member is accessed, ignoring the shape of what it returns.
-    /// </summary>
-    /// <remarks>
-    /// Used by the parameter-level sources ([ValuesFromMember] and [ValuesFrom&lt;T&gt;]), which only
-    /// expand synchronous collections. A member the generated registry cannot name is reported as
-    /// unknown so that no direct access is emitted for it; the runtime reflection fallback, which
-    /// reads non-public members, still reaches it, and the analyzers report it as NU0020. A source
-    /// whose declaring type is the unreachable part is handled in
-    /// <see cref="GetEmittableTypeName"/> instead, and does not reach the fallback at all.
-    /// </remarks>
     private static (DataSourceMemberKind Kind, string? DeclaringTypeName) GetDataSourceMemberKind(
         INamedTypeSymbol? typeSymbol,
         string memberName,
@@ -401,8 +369,7 @@ internal static class DataSourceAttributeReader
                 continue;
             }
 
-            // Arity is part of the test for the same reason it is in DataSourceMemberResolver: the
-            // emitted call names no type argument, so a generic overload cannot be emitted.
+            // The emitted call has no type argument, so a generic overload cannot be bound.
             var kind = member switch
             {
                 IMethodSymbol { Parameters.Length: 0, Arity: 0 } => DataSourceMemberKind.Method,
@@ -424,13 +391,6 @@ internal static class DataSourceAttributeReader
         return (DataSourceMemberKind.Unknown, null);
     }
 
-    /// <summary>
-    /// Resolves how a <c>[TestData]</c> member is accessed together with the shape of its rows.
-    /// </summary>
-    /// <remarks>
-    /// Member selection itself lives in <see cref="DataSourceMemberResolver"/> so the analyzers
-    /// validate exactly the member this emits. Unknown members cannot use direct member access.
-    /// </remarks>
     private static (DataSourceMemberKind Kind, string? DeclaringTypeName, DataSourceShape Shape, string? RowTypeName, bool AcceptsCancellationToken) ResolveTestDataMember(
         ResolvedDataSourceMember resolved,
         KnownDataSourceTypes knownDataSourceTypes,
@@ -451,8 +411,6 @@ internal static class DataSourceAttributeReader
             return (DataSourceMemberKind.Unknown, null, DataSourceShape.Sync, null, false);
         }
 
-        // Classified once and read twice: the walk covers every interface the member's type
-        // implements, and the row type has to be the one this shape was decided from.
         var classification = knownDataSourceTypes.Classify(resolved.MemberType);
 
         var rowTypeName = GetRowTypeName(classification, knownDataSourceTypes, ref unreachableType);
@@ -471,7 +429,6 @@ internal static class DataSourceAttributeReader
         ref string? unreachableType)
     {
         // A reference source's non-generic enumerator can read values instead of the index.
-        // Async streams already infer TRow unless the source offers more than one arm.
         var stream = classification.Shape == DataSourceShape.AsyncEnumerable;
         var reference = KnownDataSourceTypes.IsTestDataReference(classification.RowType);
         if (classification.RowType is not { } rowType ||
@@ -487,9 +444,7 @@ internal static class DataSourceAttributeReader
             return typeExpression;
         }
 
-        // The obsolete check is separate from binding on purpose: a speculative model returns no
-        // diagnostics for the expression that reports CS0619 once bound in a real tree, and CS0619
-        // is an error the file's blanket pragma cannot suppress.
+        // A speculative model returns no diagnostic for CS0619, so an obsolete type needs its own check.
         if (GeneratedRegistryAccess.CanReachType(rowType, knownDataSourceTypes.CompilingAssembly) &&
             GeneratedRegistryAccess.NameBindsToType(typeExpression, rowType, knownDataSourceTypes.SemanticModel) &&
             !GeneratedRegistryAccess.NameSpellsAnErrorObsoleteType(rowType))
@@ -497,8 +452,7 @@ internal static class DataSourceAttributeReader
             return typeExpression;
         }
 
-        // Preserve the original binding for legacy rows. Reference indexes require the typed
-        // reader, so report NEXTUNIT016 instead of allowing a fallback to whole-value reads.
+        // A reference index needs the typed reader, so NEXTUNIT016 is reported instead of a fallback.
         if (reference)
         {
             unreachableType ??= typeExpression;
@@ -506,30 +460,6 @@ internal static class DataSourceAttributeReader
         return null;
     }
 
-    /// <summary>
-    /// Names the type that declares a resolved data source member, for the emitted access to be
-    /// qualified with, or <c>null</c> to leave the caller on the qualifier it already had.
-    /// </summary>
-    /// <remarks>
-    /// A type expression format rather than the one <c>MemberType</c> is read with: a member access
-    /// qualifier is parsed as C#, where a nullable reference annotation would not compile. The
-    /// containing type of a declaration carries none, so the two agree on every real symbol; the
-    /// format is chosen for what the text has to be rather than for what it happens to produce.
-    /// <para>
-    /// A name that would not bind to the declaring type from the generated file is given up on
-    /// instead -- an <c>extern alias</c> hiding the assembly is the case that shows up first, and
-    /// the binder is asked rather than the cases enumerated. The caller then keeps the type the
-    /// attribute points at, a qualifier already known to bind because the user's own source names
-    /// it. That leaves the inherited-source capture this qualification closes open for such a base,
-    /// which is where it was before: a name that does not compile closes nothing.
-    /// </para>
-    /// <para>
-    /// A name that binds is given up on for one further reason: it spells the declaring type's own
-    /// type arguments, which the user's source may never spell, and an <c>[Obsolete(error: true)]</c>
-    /// one among them is a <c>CS0619</c> no pragma can suppress. The same fallback covers it, for the
-    /// same reason.
-    /// </para>
-    /// </remarks>
     private static string? GetDeclaringTypeName(ISymbol? member, KnownDataSourceTypes knownDataSourceTypes)
     {
         if (member?.ContainingType is not { } declaringType)

@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for the numeric range assertions InRange and NotInRange.
-/// </summary>
 public class AssertRangeTests
 {
     [Test]

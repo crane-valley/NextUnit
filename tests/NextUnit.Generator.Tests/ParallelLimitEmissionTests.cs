@@ -1,22 +1,14 @@
 using Microsoft.CodeAnalysis;
+using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[ParallelLimit]</c> reaches the generated registry, including the
-/// method-over-class-over-assembly precedence.
-/// </summary>
-/// <remarks>
-/// Asserted line by line rather than with a full snapshot baseline, matching
-/// <see cref="CultureEmissionTests"/>: the emission is a single descriptor field, and the existing
-/// snapshots already pin the surrounding descriptor.
-/// </remarks>
 public class ParallelLimitEmissionTests
 {
     [Fact]
     public async Task AssemblyParallelLimit_AppliesWhenNothingNearerDeclaresOneAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -37,14 +29,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        var occurrences = registry.Split(["ParallelLimit = 4"], StringSplitOptions.None).Length - 1;
-        Assert.Equal(2, occurrences);
+        Assert.Equal(new int?[] { 4, 4 }, cases.Select(static test => test.Parallel.ParallelLimit).ToArray());
     }
 
     [Fact]
     public async Task ClassParallelLimit_OverridesTheAssemblyLimitAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -61,16 +52,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 2", registry);
-        Assert.False(
-            registry.Contains("ParallelLimit = 4", StringComparison.Ordinal),
-            "The class-level limit must replace the assembly-level one.");
+        Assert.Equal(2, cases.Single().Parallel.ParallelLimit);
     }
 
     [Fact]
     public async Task MethodParallelLimit_OverridesTheClassAndAssemblyLimitsAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -88,23 +76,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 1", registry);
-        Assert.False(
-            registry.Contains("ParallelLimit = 2", StringComparison.Ordinal),
-            "The method-level limit must replace the class-level one.");
-        Assert.False(
-            registry.Contains("ParallelLimit = 4", StringComparison.Ordinal),
-            "The method-level limit must replace the assembly-level one.");
+        Assert.Equal(1, cases.Single().Parallel.ParallelLimit);
     }
 
-    /// <summary>
-    /// A class-level limit still reaches every test in the class, and a suite that declares nothing
-    /// still emits no limit, so the scheduler keeps falling back to the processor count.
-    /// </summary>
     [Fact]
     public async Task WithoutAnAssemblyLimit_ClassAndAbsentDeclarationsAreUnchangedAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -127,24 +105,18 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("TestProject.PlainTests.Unbounded", registry);
-        Assert.Contains("ParallelLimit = 2", registry);
-        Assert.Equal(1, registry.Split(["ParallelLimit = "], StringSplitOptions.None).Length - 1);
+        Assert.Equal(
+            new[] { "TestProject.PlainTests.Unbounded|", "TestProject.ThrottledTests.Throttled|2" },
+            cases.Select(static test => $"{test.Id.Value}|{test.Parallel.ParallelLimit}").ToArray());
     }
 
-    /// <summary>
-    /// NU0019 rejects a non-positive limit at build time, so a suppressed error is the only way one
-    /// reaches the generator. It must not be carried into the descriptor: 0 and anything below -1
-    /// throw from <c>ParallelOptions.MaxDegreeOfParallelism</c> and abort the whole run, and -1
-    /// silently means the processor count.
-    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(-2)]
     public async Task NonPositiveAssemblyLimit_EmitsNoLimitAsync(int limit)
     {
-        var registry = await GenerateRegistryAsync($$"""
+        var cases = await GenerateCasesAsync($$"""
             using NextUnit;
 
             [assembly: ParallelLimit({{limit}})]
@@ -160,18 +132,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("TestProject.ThrottledTests.Unbounded", registry);
-        Xunit.Assert.DoesNotContain("ParallelLimit = ", registry);
+        Assert.Null(cases.Single().Parallel.ParallelLimit);
     }
 
-    /// <summary>
-    /// An unusable value reads as "this level declared nothing", so the enclosing declaration still
-    /// applies - the same reading <c>GetCultureNameFromSymbol</c> takes for a suppressed null name.
-    /// </summary>
     [Fact]
     public async Task NonPositiveClassLimit_FallsBackToTheAssemblyLimitAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -188,10 +155,10 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 4", registry);
+        Assert.Equal(4, cases.Single().Parallel.ParallelLimit);
     }
 
-    private static async Task<string> GenerateRegistryAsync(string source)
+    private static async Task<TestCaseDescriptor[]> GenerateCasesAsync(string source)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
@@ -201,9 +168,9 @@ public class ParallelLimitEmissionTests
         var driver = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
             .RunGenerators(compilation, cancellationToken);
 
-        return driver.GetRunResult().Results.Single().GeneratedSources
+        return GeneratorDriverHarness.ReadPlan(driver.GetRunResult().Results.Single().GeneratedSources
             .Single(static generated => generated.HintName == "GeneratedTestRegistry.g.cs")
             .SourceText
-            .ToString();
+            .ToString());
     }
 }

@@ -4,15 +4,6 @@ using Microsoft.Testing.Platform.Services;
 
 namespace NextUnit.Platform;
 
-/// <summary>
-/// Builds a <see cref="TestFilterConfiguration"/> from command-line options and environment
-/// variables.
-/// </summary>
-/// <remarks>
-/// Command-line options win over environment variables for every filter: the environment is the
-/// ambient default a CI job sets once, and an explicit argument is the caller overriding it for a
-/// single run.
-/// </remarks>
 internal static class TestFilterConfigurationLoader
 {
     public static TestFilterConfiguration Load(IServiceProvider services)
@@ -56,7 +47,6 @@ internal static class TestFilterConfigurationLoader
             config.ExcludeTags = excludeTags;
         }
 
-        // Load test name patterns (wildcard support)
         var testNamePatterns = GetFilterValues(
             commandLineOptions,
             NextUnitCommandLineOptionsProvider.TestNameOption,
@@ -95,8 +85,7 @@ internal static class TestFilterConfigurationLoader
             }
             catch (ArgumentException ex)
             {
-                // Surface invalid patterns explicitly: silently dropping the only include filter
-                // leaves RequiresDynamicExpansion false, so every test would run unfiltered.
+                // Dropping the only include filter would run every test unfiltered.
                 throw new ArgumentException(
                     $"Invalid --test-name-regex / NEXTUNIT_TEST_NAME_REGEX pattern '{pattern}': {ex.Message}",
                     ex);
@@ -123,7 +112,6 @@ internal static class TestFilterConfigurationLoader
         string optionName,
         string environmentVariableName)
     {
-        // Try CLI arguments first (higher priority)
         if (commandLineOptions is not null
             && commandLineOptions.IsOptionSet(optionName)
             && commandLineOptions.TryGetOptionArgumentList(optionName, out var arguments)
@@ -132,7 +120,6 @@ internal static class TestFilterConfigurationLoader
             return arguments.ToList();
         }
 
-        // Fall back to environment variable
         var envValue = Environment.GetEnvironmentVariable(environmentVariableName);
         if (!string.IsNullOrWhiteSpace(envValue))
         {
@@ -144,8 +131,7 @@ internal static class TestFilterConfigurationLoader
         return Array.Empty<string>();
     }
 
-    // Commas separate environment entries only at the top level of a pattern.
-    // Leave escapes intact for the regex engine, including a literal comma written as \,.
+    // Escapes stay intact for the regex engine, including a literal comma written as \,.
     private static List<string> SplitRegexPatterns(string value)
     {
         var patterns = new List<string>();
@@ -180,7 +166,6 @@ internal static class TestFilterConfigurationLoader
                         var end = ReadOptions(value, i + 2, ref ignoreWhitespace);
                         if (end < value.Length && value[end] == ')')
                         {
-                            // A standalone (?x) changes the rest of the enclosing group.
                             groups.Pop();
                             i = end;
                         }
@@ -205,7 +190,6 @@ internal static class TestFilterConfigurationLoader
         void AddPattern(int end)
         {
             var raw = value.AsSpan(start, end - start);
-            // A trailing escaped space belongs to the pattern. The backslash in \c\ is itself data.
             var length = Math.Max(raw.TrimEnd().Length, lastEscapeEnd - start);
             var pattern = raw[..length].TrimStart().ToString();
             if (pattern.Length != 0)
@@ -215,7 +199,6 @@ internal static class TestFilterConfigurationLoader
         }
     }
 
-    // The third character in \cX may be a bracket or a backslash. Leave validation to Regex.
     private static int SkipEscape(string value, int start) =>
         start + 2 < value.Length && value[start + 1] == 'c'
             ? start + 2

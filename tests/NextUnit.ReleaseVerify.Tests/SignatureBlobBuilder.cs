@@ -5,20 +5,8 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace NextUnit.ReleaseVerify.Tests;
 
-/// <summary>
-/// Describes the signed attributes one synthesized signer carries.
-/// </summary>
 internal sealed record SignerSpec(IReadOnlyList<string> CommitmentTypeIds, IReadOnlyList<string> ServiceIndexUrls);
 
-/// <summary>
-/// Builds CMS SignedData blobs shaped like a NuGet package signature.
-/// </summary>
-/// <remarks>
-/// The published fixture shows one real shape only: a repository-signed package with a single
-/// service index value. Every other shape the verifier has a rule for -- author signature plus
-/// repository countersignature, a missing or repeated attribute, a contradictory commitment type --
-/// has to be synthesized, because nuget.org will not produce it on request.
-/// </remarks>
 internal static class SignatureBlobBuilder
 {
     internal const string CommitmentTypeIndicationOid = "1.2.840.113549.1.9.16.2.16";
@@ -38,16 +26,11 @@ internal static class SignatureBlobBuilder
         return new SignerSpec([ProofOfOriginOid], serviceIndexUrls);
     }
 
-    /// <summary>
-    /// Builds a signature whose primary signer is <paramref name="primary"/>, countersigned by
-    /// <paramref name="counterSigners"/> in order.
-    /// </summary>
     internal static byte[] Build(SignerSpec primary, params SignerSpec[] counterSigners)
     {
         using X509Certificate2 certificate = CreateSigningCertificate();
 
-        // The content is never read: the verifier decodes structure and never checks a digest, and
-        // dotnet nuget verify -- which does -- runs against the real package, not against this.
+        // The verifier never checks a digest, so the content does not matter.
         SignedCms signedCms = new(new ContentInfo([0x4e, 0x65, 0x78, 0x74]));
         signedCms.ComputeSignature(CreateSigner(certificate, primary));
 
@@ -91,8 +74,7 @@ internal static class SignatureBlobBuilder
                 EncodeCommitmentTypeIndication(commitmentTypeId)));
         }
 
-        // Adding this OID twice yields one attribute carrying two values, which is the only way the
-        // "exactly one value" rule can be violated through CryptographicAttributeObjectCollection.
+        // Adding the OID twice yields one attribute with two values, the only way to break the rule.
         foreach (string serviceIndexUrl in spec.ServiceIndexUrls)
         {
             signer.SignedAttributes.Add(new AsnEncodedData(
@@ -116,9 +98,8 @@ internal static class SignatureBlobBuilder
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddHours(1));
 
-        // CMS signing needs the private key reachable through a key container, which the handle
-        // CreateSelfSigned returns does not have on Windows; a PKCS#12 round trip is what associates
-        // one. Without PersistKeySet that container is removed again when the handle is disposed.
+        // On Windows the key from CreateSelfSigned is in no key container, and CMS signing needs one. Without
+        // PersistKeySet the container is removed again with the handle.
         byte[] pkcs12 = ephemeral.Export(X509ContentType.Pkcs12, ExportPassword);
         return X509CertificateLoader.LoadPkcs12(pkcs12, ExportPassword);
     }

@@ -2,20 +2,10 @@ using System.Collections.Concurrent;
 
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Runs the inherited lifecycle and attribute rules end to end, through the generator and the
-/// execution engine, rather than against the emitted text.
-/// </summary>
 public abstract class InheritedLifecycleBase
 {
-    /// <summary>
-    /// _recorded on the test instance, so two tests running in parallel cannot see each other.
-    /// </summary>
     protected List<string> Steps { get; } = new();
 
-    /// <summary>
-    /// Records whether the non-virtual base setup ran for this instance.
-    /// </summary>
     protected bool BaseSetupRan { get; private set; }
 
     protected int SetupCount { get; private set; }
@@ -58,9 +48,6 @@ public class InheritedLifecycleTests : InheritedLifecycleBase
     }
 }
 
-/// <summary>
-/// Opts out of one inherited hook by overriding it with a body that does nothing.
-/// </summary>
 public class InheritedLifecycleOptOutTests : InheritedLifecycleBase
 {
     public override void CountableSetup()
@@ -73,15 +60,10 @@ public class InheritedLifecycleOptOutTests : InheritedLifecycleBase
     {
         Assert.Equal(0, SetupCount);
 
-        // Only the overridden hook is opted out of; the rest of the base setup still runs.
         Assert.True(BaseSetupRan);
     }
 }
 
-/// <summary>
-/// Records hook order across tests, which no single test body can observe: a test cannot see its own
-/// <c>[After]</c> hooks run.
-/// </summary>
 public static class InheritedLifecycleOrderRecorder
 {
     private static readonly ConcurrentQueue<string> _recorded = new();
@@ -148,8 +130,6 @@ public class InheritedAttributeTests : InheritedAttributeBase
     {
         _attempts++;
 
-        // The first attempt fails and the inherited budget grants the second, which passes. Without
-        // inheritance this test would fail on its only attempt.
         Assert.True(_attempts > 1, "the inherited retry budget did not grant a second attempt");
     }
 }

@@ -5,16 +5,7 @@ using NextUnit.CodeAnalysis.Shared;
 
 namespace NextUnit.Analyzers.Analyzers;
 
-/// <summary>
-/// Analyzer that detects a retry count below 1 on <c>[Retry]</c> or <c>[Retry&lt;TPolicy&gt;]</c>.
-/// </summary>
-/// <remarks>
-/// Both attributes reject the value in their constructor, but that guard never runs: the generator
-/// reads the attribute arguments from the symbol and emits the count into the descriptor without ever
-/// constructing the attribute. A count of 0 then leaves the engine's retry loop with nothing to
-/// execute and aborts the run with an internal error, so the value is rejected at build time, exactly
-/// as <c>NU0006</c> rejects a non-positive timeout.
-/// </remarks>
+// The generator reads the arguments from the symbol, so the check in the constructor never runs.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RetryCountAnalyzer : DiagnosticAnalyzer
 {

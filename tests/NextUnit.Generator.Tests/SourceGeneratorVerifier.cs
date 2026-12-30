@@ -6,9 +6,6 @@ using Microsoft.Testing.Platform.Builder;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Test helper for NextUnit source generator tests.
-/// </summary>
 public static class CSharpSourceGeneratorVerifier<TSourceGenerator>
     where TSourceGenerator : IIncrementalGenerator, new()
 {
@@ -18,7 +15,6 @@ public static class CSharpSourceGeneratorVerifier<TSourceGenerator>
         {
             ReferenceAssemblies = TestReferenceAssemblies.Net10;
 
-            // Add required assembly references
             TestState.AdditionalReferences.Add(typeof(TestAttribute).Assembly);
             TestState.AdditionalReferences.Add(typeof(TestApplication).Assembly);
             TestState.AdditionalReferences.Add(typeof(NextUnit.Platform.NextUnitApplicationBuilderExtensions).Assembly);

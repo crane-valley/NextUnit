@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating parallel execution control.
-/// </summary>
 public class ParallelTests
 {
     private static int _concurrentCount;
@@ -42,9 +39,6 @@ public class ParallelTests
     }
 }
 
-/// <summary>
-/// Tests that must run serially.
-/// </summary>
 [NotInParallel]
 public class SerialTests
 {
@@ -71,9 +65,6 @@ public class SerialTests
     }
 }
 
-/// <summary>
-/// Tests with parallel limit.
-/// </summary>
 [ParallelLimit(2)]
 public class LimitedParallelTests
 {

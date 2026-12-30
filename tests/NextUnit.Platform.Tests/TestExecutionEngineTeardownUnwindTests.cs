@@ -2,16 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins which <c>[After]</c> hooks run when a test, a <c>[Before]</c> hook, or a class setup fails,
-/// and what the engine reports when a teardown hook itself fails.
-/// </summary>
-/// <remarks>
-/// A "level" is one class in the test class's base chain. The hook lists are flat, so a level is a
-/// run of entries in them, and <see cref="LifecycleLevel"/> says how long each run is: before-hooks
-/// base to derived, after-hooks derived to base. These tests build those lists by hand rather than
-/// through the generator, because what is under test is the engine's unwind, not the emission.
-/// </remarks>
 public sealed class TestExecutionEngineTeardownUnwindTests
 {
     [Test]
@@ -30,8 +20,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Base and Mid were entered, so both unwind, derived first. Derived was never reached, so its
-        // [After] hook has nothing to tear down and must not run.
         Assert.Equal(
             ["Base.Before", "Mid.Before", "Mid.After", "Base.After"],
             calls.Names);
@@ -97,7 +85,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
             ["Base.Before", "Mid.Before", "Derived.Before", "Derived.After", "Mid.After", "Base.After"],
             calls.Names);
 
-        // The body's failure stays first so the teardown failure cannot mask what actually broke.
         var error = Assert.Single(sink.Errors);
         var aggregate = AsAggregate(error.Exception);
         Assert.Contains("body boom", aggregate.InnerExceptions[0].Message);
@@ -157,8 +144,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Terminal like a failing disposer: retrying a test whose teardown threw would re-run a body
-        // that never failed, and a later passing attempt would discard the failure already reported.
         Assert.Equal(1, bodyInvocations);
         Assert.Empty(sink.Passed);
         var error = Assert.Single(sink.Errors);
@@ -181,8 +166,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A skipped test whose teardown failed is not merely skipped: the skip report carries only a
-        // reason, so the teardown failure would have nowhere to go.
         Assert.Empty(sink.Skipped);
         var error = Assert.Single(sink.Errors);
         var aggregate = AsAggregate(error.Exception);
@@ -219,9 +202,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The hook is passed the run token, so a timeout does not make teardown a no-op. The context
-        // still describes the attempt, whose linked token the timeout did cancel; the two disagreeing
-        // is the deliberate consequence of bounding the body but not the cleanup of it.
         Assert.True(afterRan);
         Assert.False(hookTokenCancelled);
         Assert.True(contextTokenCancelled);
@@ -255,8 +235,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // The run is being abandoned, so nothing about this test was established: publishing it as
-        // passed would leave a result behind that the cancelled teardown never finished backing up.
         Assert.Empty(sink.Passed);
         Assert.Empty(sink.Errors);
     }
@@ -314,7 +292,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // Reported before the cancellation is rethrown, so neither is lost.
         var error = Assert.Single(sink.Errors);
         Assert.Contains("teardown boom", error.Exception.Message);
     }
@@ -342,8 +319,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // The cancellation is carried back rather than thrown out of the body, so the teardown failure
-        // it left behind is reported before the run ends instead of vanishing with the attempt.
         var error = Assert.Single(sink.Errors);
         Assert.Contains("teardown boom", error.Exception.Message);
     }
@@ -364,9 +339,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // No levels means one level holding everything, which is what a descriptor written against the
-        // pre-3.0.0 shape means and what a test class with no annotated base class is. Entering that
-        // level unwinds all of it -- the two-hooks-in-one-class case the fix exists for.
         Assert.Equal(
             ["First.Before", "Second.Before", "First.After", "Second.After"],
             calls.Names);
@@ -393,8 +365,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A level is entered when the walk reaches it, so a base class that declares only [After]
-        // hooks is entered too -- it has no first [Before] to start.
         Assert.Equal(["Derived.Before", "Derived.After", "Base.After"], calls.Names);
     }
 
@@ -419,10 +389,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Counts that are negative, or that do not add up to the hook lists, are not a partition of
-        // anything, so the descriptor falls back to one level holding everything. Of the two ways to
-        // survive a nonsensical partition -- run a hook twice or skip one -- only the first cannot
-        // leave a resource unreleased, which is the failure this whole rule exists to prevent.
         Assert.Equal(["Base.Before", "Derived.After", "Base.After"], calls.Names);
         Assert.Single(sink.Errors);
     }
@@ -460,9 +426,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Cleanup unwinds only what the setup entered rather than running a derived AfterClass against
-        // a fixture whose derived setup never ran, and the failure now lands on the class's own test
-        // instead of ending the run.
         Assert.Equal(
             ["Base.BeforeClass", "Mid.BeforeClass", "Mid.AfterClass", "Base.AfterClass"],
             calls.Names);
@@ -488,8 +451,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The entered level unwinds, and the shared instance is disposed whatever the setup did - the
-        // failing disposer is how that disposal proves it ran.
         Assert.Equal(["Base.BeforeClass", "Base.AfterClass"], calls.Names);
 
         var errorIds = sink.Errors.Select(static e => e.Test.Id.Value).ToList();
@@ -521,9 +482,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
         Assert.Single(sink.Passed);
     }
 
-    /// <summary>
-    /// A three-level test-scoped lifecycle, one before-hook and one after-hook per level.
-    /// </summary>
     private static LifecycleInfo ThreeLevelLifecycle(
         HookRecorder calls,
         string? failingBefore = null,
@@ -559,9 +517,6 @@ public sealed class TestExecutionEngineTeardownUnwindTests
                 $"Expected an AggregateException but got {exception.GetType().Name}: {exception.Message}");
     }
 
-    /// <summary>
-    /// Records the hooks that ran, in order, and fails on demand.
-    /// </summary>
     private sealed class HookRecorder
     {
         private readonly object _lock = new();

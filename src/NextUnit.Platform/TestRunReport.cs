@@ -54,7 +54,6 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
                 }
             }
 
-            // An MTP timeout can exit without closing or disposing the framework.
             if (token.IsCancellationRequested)
             {
                 SavePartialReport();
@@ -131,7 +130,7 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
     {
         if (_others is { Count: < MaxOtherResults })
         {
-            // Never present a truncated UID that could accidentally select a different test.
+            // A truncated UID could select a different test.
             var id = result.Identity.Uid is { Length: <= MaxOtherUidLength } value ? value : null;
             _others.Add(new OtherResult(id, skipped, result.WasExecuted ? result.Duration.TotalMilliseconds : null));
         }

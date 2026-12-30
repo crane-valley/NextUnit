@@ -1,8 +1,5 @@
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Binds public row metadata to the argument count of the generated invoker.
-/// </summary>
 internal sealed class TestDataRequest(ITestDataReference reference, int? expectedCount)
 {
     internal const string SuffixStart = "[ref-";
@@ -38,7 +35,7 @@ internal sealed class TestDataRequest(ITestDataReference reference, int? expecte
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // An uncooperative loader can still fault after the run has stopped waiting for it.
+            // The loader can still fault after the run has stopped waiting for it.
             DiscoveryCancellation.Track(task, token);
             AbandonedWork.Observe(task);
             throw;

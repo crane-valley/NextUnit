@@ -2,9 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace NextUnit.ReleaseVerify;
 
-/// <summary>
-/// Entry point for the release-time structural check of a published package's repository signature.
-/// </summary>
 internal static class Program
 {
     private const string VerifyCommand = "verify-repository-signature";
@@ -14,8 +11,7 @@ internal static class Program
     private const string Usage =
         $"usage: NextUnit.ReleaseVerify {VerifyCommand} {PackageOption} <path.nupkg> {ServiceIndexOption} <url>";
 
-    // Exit 1 means the package failed the check; exit 2 means the tool was invoked wrong. Keeping the
-    // two apart stops a broken workflow edit from reading, in the release log, as a bad package.
+    // Separate codes, so a broken workflow edit does not read as a failed package in the release log.
     private const int VerificationFailedExitCode = 1;
     private const int UsageErrorExitCode = 2;
 
@@ -66,9 +62,7 @@ internal static class Program
                 return false;
             }
 
-            // A repeated option is a usage error rather than last-one-wins. Silently taking the last
-            // value would let a mangled workflow edit hand this tool a different file than the one
-            // dotnet nuget verify judged, and the pair would still report a green package.
+            // Taking the last value would let a mangled workflow edit verify a different file.
             switch (args[index])
             {
                 case PackageOption:
@@ -112,14 +106,6 @@ internal static class Program
         return true;
     }
 
-    /// <summary>
-    /// Escapes text for a GitHub Actions workflow command, the way GitHub documents.
-    /// </summary>
-    /// <remarks>
-    /// A failure message quotes bytes decoded out of a downloaded package. An unescaped newline in
-    /// there would end the annotation and let the remainder of the value start a workflow command of
-    /// its own, so the value is escaped rather than trusted to be one line of text.
-    /// </remarks>
     private static string EscapeAnnotationData(string value)
     {
         return value

@@ -1,8 +1,5 @@
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for ordinal string assertions.
-/// </summary>
 public class AssertStringTests
 {
     [Test]
@@ -157,7 +154,6 @@ public class AssertStringTests
             Assert.Throws<AssertionFailedException>(fail);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
-        // Allow room for the exception and its stack, but less than a second copy of each message.
         Assert.True(allocated < 2L * runs * error.Message.Length * sizeof(char), $"Allocated {allocated} bytes.");
     }
 
@@ -267,7 +263,6 @@ public class AssertStringTests
     [Test]
     public void Contains_CaseSensitive_Throws()
     {
-        // The string Contains overload uses ordinal comparison, so case differences fail.
         Assert.Throws<AssertionFailedException>(() => Assert.Contains("HELLO", "hello world"));
     }
 

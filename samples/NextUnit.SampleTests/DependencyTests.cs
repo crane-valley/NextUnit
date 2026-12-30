@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating dependency ordering.
-/// </summary>
 public class DependencyTests
 {
     private static bool _testACompleted;

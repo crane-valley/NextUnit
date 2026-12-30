@@ -2,10 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Runtime behavior tests for <see cref="TestExecutionEngine"/> and the platform filter loading,
-/// covering the cancellation, timeout, and teardown reporting guarantees.
-/// </summary>
 public sealed class TestExecutionEngineTests
 {
     [Test]
@@ -229,8 +225,7 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task Timeout_IsPerAttempt_NotWholeRetryBudgetAsync()
     {
-        // Each attempt stays under the timeout, but their cumulative duration exceeds it.
-        // A per-test shared timeout source would report TimedOut; a per-attempt source lets the test pass.
+        // Each attempt stays under the timeout, but their sum exceeds it.
         var attempts = 0;
         var test = TestCaseDescriptorBuilder
             .ForReflectionActivation("timeout.per.attempt", typeof(TestExecutionEngineTests))
@@ -276,7 +271,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // The run token firing must propagate as cancellation, not be swallowed into an error.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -295,7 +289,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The passing test is not retroactively failed; the teardown error surfaces on a class-scope node.
         Assert.Single(sink.Passed);
         var error = Assert.Single(sink.Errors);
         Assert.Contains("teardown boom", error.Exception.Message);
@@ -313,7 +306,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Teardown and disposal failures must land on distinct node identities so they do not collide.
         var errorIds = sink.Errors.Select(static e => e.Test.Id.Value).ToList();
         Assert.Contains(errorIds, static id => id.EndsWith("[ClassTeardown]", StringComparison.Ordinal));
         Assert.Contains(errorIds, static id => id.EndsWith("[ClassDispose]", StringComparison.Ordinal));
@@ -325,8 +317,7 @@ public sealed class TestExecutionEngineTests
         using var cts = new CancellationTokenSource();
         var test = TestCaseDescriptorBuilder
             .For<SampleTestClass>("teardown.cancelled")
-            // Serial execution keeps the parallel loop from observing the token, so the AfterClass
-            // teardown is the only place cancellation is first seen (the case that was being lost).
+            // A parallel loop would observe the token before teardown does.
             .Serial()
             .WithMethod((_, _) =>
             {
@@ -335,7 +326,6 @@ public sealed class TestExecutionEngineTests
             })
             .WithAfterClass(static (_, ct) =>
             {
-                // Teardown observes the cancelled run token; this is not a teardown failure.
                 ct.ThrowIfCancellationRequested();
                 return Task.CompletedTask;
             })
@@ -343,7 +333,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // Cancellation first seen in teardown must still propagate, not be silently swallowed.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -381,7 +370,6 @@ public sealed class TestExecutionEngineTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // A hook observing cancellation must not skip the remaining AfterClass hooks.
         Assert.True(secondHookRan);
         Assert.Empty(sink.Errors);
     }
@@ -423,7 +411,6 @@ public sealed class TestExecutionEngineTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => engine.RunAsync([test], sink, cts.Token));
 
-        // A hook observing cancellation must not skip the remaining assembly teardown hooks.
         Assert.True(secondHookRan);
     }
 
@@ -440,7 +427,6 @@ public sealed class TestExecutionEngineTests
             .WithMethod((_, _) =>
             {
                 Interlocked.Increment(ref executions);
-                // Ignore the token and return normally; the batch loop must still stop.
                 cts.Cancel();
                 return Task.CompletedTask;
             })
@@ -452,7 +438,6 @@ public sealed class TestExecutionEngineTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync(tests, sink, cts.Token));
 
-        // Exactly one test runs; the second must not start after the run is cancelled.
         Assert.Equal(1, executions);
     }
 
@@ -465,7 +450,6 @@ public sealed class TestExecutionEngineTests
             .Serial()
             .WithMethod((_, _) =>
             {
-                // The only test ignores the token and completes normally.
                 cts.Cancel();
                 return Task.CompletedTask;
             })
@@ -473,7 +457,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // With no further loop iteration to observe the token, the run must still surface cancellation.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -527,8 +510,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // Run cancellation and a normal teardown failure coexist; neither may be discarded. Cancellation
-        // still propagates, while the assembly teardown failure now surfaces as a result node.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => engine.RunAsync([test], sink, cts.Token));
 
@@ -551,8 +532,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // An assembly teardown failure is a result, not an exception the caller must catch: the run
-        // completes and the failure reaches every adapter through the sink.
         await engine.RunAsync([test], sink, CancellationToken.None);
 
         Assert.Single(sink.Passed);
@@ -580,7 +559,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await engine.RunAsync([test], sink, CancellationToken.None);
 
-        // Two failures must not collide on the same node identity.
         var error = Assert.Single(sink.Errors);
         Assert.True(error.Test.Id.Value.EndsWith("[AssemblyTeardown]", StringComparison.Ordinal));
         Assert.Equal(2, AsAggregate(error.Exception).InnerExceptions.Count);
@@ -600,7 +578,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new ThrowingReportSink();
 
-        // A teardown failure whose report also fails must not be lost: the run fails with both errors.
         var error = await Assert.ThrowsAsync<AggregateException>(
             () => engine.RunAsync([test], sink, CancellationToken.None));
 
@@ -618,7 +595,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // A throwing Dispose must not escape RunAsync; it fails the test that owns the instance.
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
         Assert.Empty(sink.Passed);
@@ -645,8 +621,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The disposal failure is terminal, so the test is not retried, and the original test failure
-        // stays first so the disposal failure cannot mask it.
         Assert.Equal(1, attempts);
         var error = Assert.Single(sink.Errors);
         Assert.Equal("dispose.after.failure", error.Test.Id.Value);
@@ -665,8 +639,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new ThrowingReportSink();
 
-        // A disposal failure whose report also fails must not be lost: a sink that is temporarily down
-        // must not erase the actual cleanup error.
         var error = await Assert.ThrowsAsync<AggregateException>(
             () => new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None));
 
@@ -685,7 +657,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // IAsyncDisposable-only instances take the async disposal path; it must be guarded too.
         Assert.Empty(sink.Passed);
         var error = Assert.Single(sink.Errors);
         Assert.Equal("async.dispose.after.pass", error.Test.Id.Value);
@@ -707,8 +678,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // The run token is never cancelled, so a setup hook's own OCE must surface as a failure, not be
-        // misread as run cancellation (which downstream adapters silently swallow, running zero tests).
         await engine.RunAsync([test], sink, CancellationToken.None);
 
         var error = Assert.Single(sink.Errors).Exception;
@@ -725,7 +694,6 @@ public sealed class TestExecutionEngineTests
             .Serial()
             .WithAfterClass((_, _) =>
             {
-                // Cancellation first fires during cleanup, and the hook returns normally.
                 cts.Cancel();
                 return Task.CompletedTask;
             })
@@ -733,7 +701,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // A run cancelled only during cleanup must still surface, not complete successfully.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -747,12 +714,10 @@ public sealed class TestExecutionEngineTests
         var test = TestCaseDescriptorBuilder
             .For<SampleTestClass>("timeout.plus.cancel")
             .Serial()
-            // Large timeout so the timeout CTS does not fire; the outer run token is what cancels.
             .WithTimeout(60_000)
             .WithMethod(async (_, ct) =>
             {
-                // ct is the linked (timeout + run) token; cancelling the run makes the delay throw an
-                // OCE that carries the linked token, not the run token.
+                // The delay throws with the linked token, not with the run token.
                 cts.Cancel();
                 await Task.Delay(Timeout.Infinite, ct);
             })
@@ -760,7 +725,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // Genuine run cancellation must surface as OperationCanceledException, not be wrapped as a failure.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -779,7 +743,6 @@ public sealed class TestExecutionEngineTests
             .WithMethod((_, _) =>
             {
                 Interlocked.Increment(ref attempts);
-                // Cancel the run, then fail with a normal (non-OCE) exception.
                 cts.Cancel();
                 throw new InvalidOperationException("boom after cancel");
             })
@@ -790,7 +753,6 @@ public sealed class TestExecutionEngineTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // The cancelled run must not retry the test or report a spurious error.
         Assert.Equal(1, attempts);
         Assert.Empty(sink.Errors);
     }
@@ -807,18 +769,14 @@ public sealed class TestExecutionEngineTests
                 cts.Cancel();
                 return Task.CompletedTask;
             })
-            // An OCE carrying a token that is NOT the run token is the hook's own cancellation.
             .WithAfterClass(static (_, _) => throw new OperationCanceledException(new CancellationToken(canceled: true)))
             .Build();
 
         var sink = new RecordingSink();
 
-        // Genuine run cancellation still surfaces from the run body.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // The hook's foreign-token OCE must be reported as a teardown failure, not silently classified
-        // as run cancellation.
         var error = Assert.Single(sink.Errors);
         Assert.True(error.Test.Id.Value.EndsWith("[ClassTeardown]", StringComparison.Ordinal));
         Assert.True(error.Exception is OperationCanceledException);
@@ -839,23 +797,17 @@ public sealed class TestExecutionEngineTests
 
         var sink = new ThrowingReportSink();
 
-        // A sink that throws on report must not abort the remaining cleanup reports, and the failures
-        // must be surfaced (not silently logged) so a teardown failure whose report also failed is
-        // never lost.
         var error = await Assert.ThrowsAsync<AggregateException>(
             () => new TestExecutionEngine().RunAsync([firstClass, secondClass], sink, CancellationToken.None));
 
         Assert.Equal(2, sink.ErrorReportAttempts);
 
-        // Both the original teardown error and the sink's own failure must be preserved.
         var flat = error.Flatten();
         Assert.Contains(flat.InnerExceptions, static e => e.Message.Contains("teardown boom"));
         Assert.Contains(flat.InnerExceptions, static e => e.Message.Contains("sink is down"));
     }
 
-    // Serialized against the other tests that construct a NextUnitFramework: the constructor reads
-    // filter environment variables, so the invalid value this test installs would otherwise leak into
-    // a concurrently constructed framework.
+    // The constructor reads environment variables, so the invalid value would leak into parallel tests.
     [Test]
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public void InvalidTestNameRegex_SurfacesErrorInsteadOfRunningEverything()
@@ -869,9 +821,6 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task ClassSetupFailure_FailsOnlyThatClassAsync()
     {
-        // A failing class setup fails the tests of its own class and nothing else, where it used to
-        // escape RunAsync and cost every other class in the assembly its run. Class setup still runs
-        // in the pre-execution skip check, outside the retry loop, so [Retry] does not re-run it.
         var setupInvocations = 0;
         var testInvocations = 0;
         var failingClass = TestCaseDescriptorBuilder
@@ -896,8 +845,6 @@ public sealed class TestExecutionEngineTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([failingClass, healthyClass], sink, CancellationToken.None);
 
-        // The test of the broken class is failed on its own node, carrying the setup exception exactly
-        // as it was thrown - not wrapped, which would cost the VSTest adapter its message and stack.
         var error = Assert.Single(sink.Errors);
         Assert.Equal("class.setup.failure", error.Test.Id.Value);
         Assert.True(error.Exception is InvalidOperationException);
@@ -938,9 +885,6 @@ public sealed class TestExecutionEngineTests
             sink,
             CancellationToken.None);
 
-        // Every test of the class is failed, once each: none may be reported skipped or vanish, which
-        // would let a broken fixture pass as a green run. The tests run in one parallel batch, so the
-        // two that wait on the setup lock read the failure the third published.
         Assert.Equal(1, setupInvocations);
         Assert.Equal(
             ["class.setup.failure.1", "class.setup.failure.2", "class.setup.failure.3"],
@@ -953,8 +897,6 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task ClassSetupForeignCancellation_FailsTheClassNotTheRunAsync()
     {
-        // An OCE carrying a token that is NOT the run token is the hook's own cancellation, so it is a
-        // class setup failure like any other rather than the run being cancelled.
         var test = TestCaseDescriptorBuilder
             .For<SampleTestClass>("class.setup.foreign.oce")
             .WithBeforeClass(static (_, _) => throw new OperationCanceledException(new CancellationToken(canceled: true)))
@@ -985,8 +927,6 @@ public sealed class TestExecutionEngineTests
 
         var sink = new RecordingSink();
 
-        // Isolating a failed class must not swallow run cancellation: the run token firing still ends
-        // the run rather than being reported as this class's setup failure.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
@@ -997,9 +937,6 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task ClassSetupSkip_SkipsEveryTestInClassAndRunsSetupOnceAsync()
     {
-        // Characterization: TestSkippedException is the one class-setup exception that is caught;
-        // it marks the class context so every test in the class is reported skipped with that reason,
-        // and the setup is not attempted again for the second test.
         var setupInvocations = 0;
         var lifecycle = new LifecycleInfo
         {
@@ -1035,9 +972,6 @@ public sealed class TestExecutionEngineTests
     [Test]
     public async Task ClassAndAssemblyTeardownFailures_ReportOnSeparateScopeNodesAsync()
     {
-        // Characterization: both cleanup scopes report through the sink on synthetic nodes - a class
-        // teardown failure on a [ClassTeardown] node and an assembly teardown failure on an
-        // [AssemblyTeardown] node. Neither swallows the other, and neither fails the passing test.
         var engine = new TestExecutionEngine();
         engine.SetGlobalAssemblyLifecycle(
             beforeMethods: null,
@@ -1061,9 +995,6 @@ public sealed class TestExecutionEngineTests
             && error.Exception.Message.Contains("assembly teardown boom"));
     }
 
-    /// <summary>
-    /// Narrows an exception to <see cref="AggregateException"/> without a null-forgiving dereference.
-    /// </summary>
     private static AggregateException AsAggregate(Exception exception)
     {
         return exception as AggregateException

@@ -6,34 +6,21 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Emitters;
 
-/// <summary>
-/// Emits the descriptor initializers that make up the generated registry.
-/// </summary>
-/// <remarks>
-/// The four descriptor kinds differ only in their leading identity and data-source properties;
-/// everything from <c>Parallel</c> onwards is identical, so those blocks are emitted once here.
-/// The emitted text is pinned byte-for-byte by the generator snapshot tests.
-/// </remarks>
 internal static class TestCaseEmitter
 {
     public static void EmitStaticCases(
         CodeWriter writer,
-        TestIndexBuilder? index,
         StaticCaseLayout layout,
-        TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods,
-        string baseId,
-        string baseDisplayName,
-        EquatableArray<ConstantValue>? arguments)
+        StaticCase testCase)
     {
-        index?.Add('S', test, baseId);
+        var test = testCase.Test;
+        var lifecycleMethods = testCase.LifecycleMethods;
+        var baseId = testCase.Id;
+        var baseDisplayName = testCase.DisplayName;
+        var arguments = testCase.Arguments;
 
         // [Arguments()] has a real, empty row. Only a plain test has null arguments.
-        var invocation = arguments.HasValue
-            ? CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
-                test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)
-            : CodeBuilder.BuildTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
-                test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken);
+        var invocation = CodeBuilder.BuildStaticTestDelegate(test, arguments);
         var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : null;
 
         var count = test.RepeatCount ?? 1;
@@ -101,9 +88,6 @@ internal static class TestCaseEmitter
         }
     }
 
-    /// <summary>
-    /// Emits a test data descriptor for tests using [TestData].
-    /// </summary>
     public static void EmitTestDataDescriptor(
         CodeWriter writer,
         TestMethodDescriptor test,
@@ -112,13 +96,8 @@ internal static class TestCaseEmitter
     {
         var dataSourceType = dataSource.MemberTypeName ?? test.FullyQualifiedTypeName;
 
-        // The type the attribute points at names the descriptor, and the type that declares the
-        // resolved member qualifies the call. They are the same except for an inherited source, and
-        // keeping them apart is deliberate: DataSourceType builds the row id prefix, so binding the
-        // call correctly must not move a single test case id. The fallback covers an unbound member,
-        // which emits no access at all, and the two cases the call gives up on qualifying: a
-        // declaring type whose name the generated file cannot bind, and one whose name spells a type
-        // retired as an error, which is a CS0619 the file's blanket pragma cannot suppress.
+        // Only the declaring type binds an inherited source. The type named by the attribute stays in
+        // DataSourceType, because row IDs start with it.
         var accessType = dataSource.DeclaringTypeName ?? dataSourceType;
 
         BeginDescriptor(writer, "TestDataDescriptor");
@@ -135,9 +114,6 @@ internal static class TestCaseEmitter
                 dataSource.RowTypeName);
         writer.WriteLine($"DataSourceProvider = {dataSourceProvider},");
 
-        // Emitted only for an asynchronous source. The descriptor property already defaults to
-        // null, so writing it for every synchronous source would be pure noise in the generated
-        // file and would churn every existing snapshot baseline.
         var asyncDataSourceProvider = CodeBuilder.BuildAsyncTestDataSourceProvider(
             accessType,
             dataSource.MemberName,
@@ -150,9 +126,6 @@ internal static class TestCaseEmitter
             writer.WriteLine($"AsyncDataSourceProvider = {asyncDataSourceProvider},");
         }
 
-        // Emitted only when opted in, for the same reason as the asynchronous provider above: the
-        // descriptor property already defaults to false, and writing it unconditionally would churn
-        // every existing snapshot baseline for no gain.
         if (dataSource.DeferredEnumeration)
         {
             writer.WriteLine("DeferredEnumeration = true,");
@@ -169,9 +142,6 @@ internal static class TestCaseEmitter
         EndDescriptor(writer);
     }
 
-    /// <summary>
-    /// Emits a class data source descriptor for tests using [ClassDataSource&lt;T&gt;].
-    /// </summary>
     public static void EmitClassDataSourceDescriptor(
         CodeWriter writer,
         TestMethodDescriptor test,
@@ -183,7 +153,6 @@ internal static class TestCaseEmitter
         var factoriesList = string.Join(", ", classDataSources.Select(s => CodeBuilder.BuildDataSourceFactory(s.TypeName)));
         var dataSourceFactoriesLiteral = $"new global::NextUnit.Internal.DataSourceProviderDelegate[] {{ {factoriesList} }}";
 
-        // Use the first data source's shared type and key (all should be the same from one attribute)
         var firstSource = classDataSources[0];
 
         BeginDescriptor(writer, "ClassDataSourceDescriptor");
@@ -191,11 +160,6 @@ internal static class TestCaseEmitter
         writer.WriteLine($"DataSourceTypes = {dataSourceTypesLiteral},");
         writer.WriteLine($"DataSourceFactories = {dataSourceFactoriesLiteral},");
 
-        // Emitted only when some source in this attribute offers more than one row type, for the
-        // same reason the asynchronous provider is emitted only for an asynchronous source: the
-        // descriptor property already defaults to empty, and writing it unconditionally would churn
-        // every existing snapshot baseline for no gain. The array stays aligned with
-        // DataSourceTypes when it is written, so a source with nothing to choose carries null.
         var rowReaders = classDataSources.Select(s => CodeBuilder.BuildClassDataSourceRowReader(s.RowTypeName)).ToArray();
         if (Array.Exists(rowReaders, reader => reader is not null))
         {
@@ -217,9 +181,6 @@ internal static class TestCaseEmitter
         EndDescriptor(writer);
     }
 
-    /// <summary>
-    /// Emits a combined data source descriptor for tests using parameter-level data source attributes.
-    /// </summary>
     public static void EmitCombinedDataSourceDescriptor(
         CodeWriter writer,
         TestMethodDescriptor test,
@@ -240,23 +201,6 @@ internal static class TestCaseEmitter
         EndDescriptor(writer);
     }
 
-    /// <summary>
-    /// Emits the <c>[Repeat]</c> count a runtime-expanded descriptor carries, and nothing when the
-    /// test method declares none.
-    /// </summary>
-    /// <remarks>
-    /// The two compile-time buckets expand <c>[Repeat]</c> here, by emitting one test case per
-    /// iteration. The three runtime-expanded descriptors cannot: a combined method's parameter
-    /// sources, a <c>[TestData]</c> member, and a <c>[ClassDataSource]</c> type all have a length
-    /// that is knowable only once the host runs them, so the count rides on the descriptor and its
-    /// expander multiplies by it at discovery.
-    /// <para>
-    /// Written only when the attribute is present, for the same reason as
-    /// <c>AsyncDataSourceProvider</c> and <c>DeferredEnumeration</c>: the descriptor property already
-    /// defaults to null, so emitting it unconditionally would churn every existing snapshot baseline
-    /// for no gain.
-    /// </para>
-    /// </remarks>
     private static void EmitRuntimeRepeatCount(CodeWriter writer, TestMethodDescriptor test)
     {
         if (test.RepeatCount is { } repeatCount)
@@ -278,9 +222,6 @@ internal static class TestCaseEmitter
         writer.WriteLine(assignment ? "};" : "},");
     }
 
-    /// <summary>
-    /// Emits the identity and invocation properties shared by the three runtime-expanded descriptors.
-    /// </summary>
     private static void EmitRuntimeDescriptorHeader(
         CodeWriter writer,
         TestMethodDescriptor test,
@@ -302,7 +243,7 @@ internal static class TestCaseEmitter
         writer.WriteLine($"MethodName = {AttributeHelper.ToLiteral(test.MethodName)},");
         if (test.MetadataIndex is { } index)
         {
-            writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Method{index},");
+            writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Methods[{index}],");
         }
         var factory = BuildTestClassFactory(test, lifecycleMethods);
         writer.WriteLine($"TestClassFactory = {layout?.Factory(factory) ?? factory},");
@@ -314,8 +255,6 @@ internal static class TestCaseEmitter
         TestLifecycleMethods lifecycleMethods,
         StaticCaseLayout? layout = null)
     {
-        // The core descriptors already carry the empty defaults. Repeating the initializers
-        // in every row increases both Roslyn's input and the JIT work to start a test app.
         LifecycleEmitter.EmitLifecycleInfo(writer, test, lifecycleMethods, layout);
 
         if (!test.NotInParallel && test.ConstraintKeys.IsDefaultOrEmpty
@@ -402,10 +341,6 @@ internal static class TestCaseEmitter
         writer.WriteLine($"Count = {LiteralFormatter.NullableInt(test.RetryCount)},");
         writer.WriteLine($"DelayMs = {LiteralFormatter.Int(test.RetryDelayMs)},");
 
-        // Emitted only when [Retry<TPolicy>] supplies a policy, for the same reason as the
-        // asynchronous data source provider: the descriptor property already defaults to null, and
-        // writing it for every test would churn every existing snapshot baseline for no gain. The
-        // constructor call is direct, so nothing on this path reflects over the policy type.
         if (!string.IsNullOrEmpty(test.RetryPolicyTypeName))
         {
             writer.WriteLine($"PolicyFactory = static () => new {test.RetryPolicyTypeName}(),");
@@ -417,14 +352,6 @@ internal static class TestCaseEmitter
         writer.WriteLine("},");
     }
 
-    /// <summary>
-    /// Emits the declared cultures, and nothing at all when none are declared.
-    /// </summary>
-    /// <remarks>
-    /// Conditional for the same reason as <c>PolicyFactory</c> above: the descriptor property
-    /// already defaults to the shared empty instance, so emitting it for every test would churn
-    /// every existing snapshot baseline without changing behavior.
-    /// </remarks>
     private static void EmitCultureBlock(CodeWriter writer, TestMethodDescriptor test)
     {
         if (test.CultureName is null && test.UICultureName is null)
@@ -496,19 +423,18 @@ internal static class TestCaseEmitter
 
     private static string BuildTestClassFactory(
         TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods)
-    {
-        var requiresInstance = !test.IsStatic ||
-            lifecycleMethods.BaseToDerived.Any(static lifecycle =>
-                !lifecycle.IsStatic &&
-                (lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Test) ||
-                 lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test)));
-
-        return CodeBuilder.BuildTestClassFactory(
+        TestLifecycleMethods lifecycleMethods) =>
+        CodeBuilder.BuildTestClassFactory(
             test.FullyQualifiedTypeName,
             test.ConstructorKind,
-            requiresInstance);
-    }
+            RequiresInstance(test, lifecycleMethods));
+
+    public static bool RequiresInstance(TestMethodDescriptor test, TestLifecycleMethods lifecycleMethods) =>
+        !test.IsStatic ||
+        lifecycleMethods.BaseToDerived.Any(static lifecycle =>
+            !lifecycle.IsStatic &&
+            (lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Test) ||
+             lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test)));
 
     private static string BuildParameterSourceLiteral(ParameterDataSourceDescriptor source, string testClassName)
     {
@@ -537,9 +463,6 @@ internal static class TestCaseEmitter
                 var memberType = source.MemberTypeName ?? testClassName;
                 sb.Append($"MemberType = typeof({memberType}), ");
 
-                // Split for the same reason as the [TestData] access above: MemberType is what the
-                // runtime reflection fallback searches from, and the declaring type is what makes
-                // the emitted call bind the member this generator resolved.
                 var memberProvider = source.UnreachableMemberTypeName is { } unreachableMemberType
                     ? CodeBuilder.BuildUnreachableDataSourceProvider(unreachableMemberType, source.MemberName!)
                     : CodeBuilder.BuildDataSourceProvider(source.DeclaringTypeName ?? memberType, source.MemberName!, source.MemberKind);

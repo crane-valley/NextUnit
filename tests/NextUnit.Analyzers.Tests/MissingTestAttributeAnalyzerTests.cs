@@ -214,8 +214,7 @@ public class Tests
     [Fact]
     public async Task ConstructorWithMatrixParameter_NoDiagnosticAsync()
     {
-        // Constructors can never carry [Test]; a [Matrix] parameter on one (e.g. a
-        // primary-constructor-style parameter) must not be flagged as a false positive.
+        // A [Matrix] parameter on a constructor must not be flagged.
         var source = @"
 using NextUnit;
 

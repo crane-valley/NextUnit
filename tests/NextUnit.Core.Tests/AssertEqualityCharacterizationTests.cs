@@ -2,27 +2,6 @@ using System.Globalization;
 
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Characterization tests for the Assert equality family. These pin the exact
-/// per-overload semantics (NaN, infinities, signed zero, tolerance boundary) and the
-/// exact failure message texts so that restructuring the six tolerance bodies behind a
-/// shared comparison core cannot change observable behavior.
-/// </summary>
-/// <remarks>
-/// The precision overloads compare non-finite values exactly and report a plain
-/// "Expected/Actual" message, while the absolute-tolerance overloads always report the
-/// tolerance and the difference. Both families treat NaN as equal to NaN and each
-/// infinity as equal to itself.
-/// <para>
-/// Every number inside an expected message is interpolated from the same value the
-/// assertion under test receives, never written out as a literal. The product formats
-/// messages with the current culture, so a hardcoded "0.5" or "NaN" would pin the message
-/// to one culture and fail under, say, de-DE. Interpolating derives the expectation through
-/// the same formatting the product uses, which leaves only the literal skeleton of each
-/// message pinned. <see cref="Messages_AreFormattedWithTheCurrentCulture"/> guards that
-/// derivation.
-/// </para>
-/// </remarks>
 public class AssertEqualityCharacterizationTests
 {
     private const long PositiveNaNBits = 0x7FF8000000000000L;
@@ -31,19 +10,12 @@ public class AssertEqualityCharacterizationTests
 
     private readonly record struct Cell(int Value);
 
-    /// <summary>
-    /// Implements <see cref="IEquatable{T}"/> without overriding <c>object.Equals</c>, which is
-    /// the only shape where <c>EqualityComparer&lt;T&gt;.Default</c> and the static
-    /// <c>object.Equals</c> disagree.
-    /// </summary>
     private sealed class EquatableOnly(int value) : IEquatable<EquatableOnly>
     {
         public int Value { get; } = value;
 
         public bool Equals(EquatableOnly? other) => other is not null && other.Value == Value;
     }
-
-    // Assert.Equal(double, double, int precision)
 
     [Test]
     public void EqualDoublePrecision_NaNVersusNaN_Passes()
@@ -89,7 +61,6 @@ public class AssertEqualityCharacterizationTests
     [Test]
     public void EqualDoublePrecision_DifferenceEqualsTolerance_Passes()
     {
-        // Precision 0 => tolerance exactly 1.0, so the boundary is exactly representable.
         Assert.Equal(1.0, 2.0, 0);
     }
 
@@ -132,8 +103,6 @@ public class AssertEqualityCharacterizationTests
             () => Assert.Equal(double.NaN, 1.0, 3, "custom"));
         Assert.Equal("custom", ex.Message);
     }
-
-    // Assert.Equal(double, double, double tolerance)
 
     [Test]
     public void EqualDoubleTolerance_NaNVersusNaN_Passes()
@@ -212,15 +181,13 @@ public class AssertEqualityCharacterizationTests
     [Test]
     public void EqualDoubleTolerance_PositiveNaNTolerance_ReportsToleranceMustBeANumber()
     {
-        // double.NaN has its sign bit set, so ThrowIfNegative rejects it first; only a
-        // NaN with a clear sign bit reaches the explicit IsNaN guard.
+        // double.NaN has its sign bit set, so ThrowIfNegative rejects it first. Only a NaN with a clear sign bit
+        // reaches the IsNaN guard.
         var ex = Assert.Throws<ArgumentOutOfRangeException>(
             () => Assert.Equal(1.0, 1.0, PositiveNaN));
         Assert.Equal("tolerance", ex.ParamName);
         Assert.Contains("Tolerance must be a number.", ex.Message);
     }
-
-    // Assert.Equal(decimal, decimal, int precision)
 
     [Test]
     public void EqualDecimalPrecision_DifferenceEqualsTolerance_Passes()
@@ -267,8 +234,6 @@ public class AssertEqualityCharacterizationTests
             () => Assert.Equal(1.0m, 1.5m, 2, "custom"));
         Assert.Equal("custom", ex.Message);
     }
-
-    // Assert.NotEqual(double, double, int precision)
 
     [Test]
     public void NotEqualDoublePrecision_NaNVersusNaN_ThrowsWithPlainMessage()
@@ -343,8 +308,6 @@ public class AssertEqualityCharacterizationTests
             () => Assert.NotEqual(double.NaN, double.NaN, 3, "custom"));
         Assert.Equal("custom", ex.Message);
     }
-
-    // Assert.NotEqual(double, double, double tolerance)
 
     [Test]
     public void NotEqualDoubleTolerance_NaNVersusNaN_ThrowsWithToleranceMessage()
@@ -431,8 +394,6 @@ public class AssertEqualityCharacterizationTests
         Assert.Equal("custom", ex.Message);
     }
 
-    // Assert.NotEqual(decimal, decimal, int precision)
-
     [Test]
     public void NotEqualDecimalPrecision_DifferenceEqualsTolerance_ThrowsWithToleranceMessage()
     {
@@ -480,8 +441,6 @@ public class AssertEqualityCharacterizationTests
             () => Assert.NotEqual(1.00m, 1.01m, 2, "custom"));
         Assert.Equal("custom", ex.Message);
     }
-
-    // Assert.Equal<T> / Assert.NotEqual<T> exact equality (no tolerance)
 
     [Test]
     public void EqualGeneric_NaNVersusNaN_Passes()
@@ -587,10 +546,6 @@ public class AssertEqualityCharacterizationTests
         Assert.NotEqual(new Cell(1), new Cell(2));
     }
 
-    // The generic overloads compare through EqualityComparer<T>.Default, which prefers
-    // IEquatable<T>.Equals over object.Equals. .NET requires both to agree, so this is only
-    // observable for types that break that contract, as EquatableOnly deliberately does.
-
     [Test]
     public void EqualGeneric_EquatableOnlyType_UsesIEquatable()
     {
@@ -604,9 +559,6 @@ public class AssertEqualityCharacterizationTests
             () => Assert.NotEqual(new EquatableOnly(1), new EquatableOnly(1)));
         Assert.NotEqual(new EquatableOnly(1), new EquatableOnly(2));
     }
-
-    // Extreme tolerance and precision paths: infinite and negative-zero tolerance, differences
-    // that overflow to infinity, and precisions large enough for the tolerance to reach zero.
 
     [Test]
     public void EqualDoubleTolerance_InfiniteTolerance_AcceptsOppositeInfinities()
@@ -734,8 +686,7 @@ public class AssertEqualityCharacterizationTests
             var decimalFailure = Assert.Throws<AssertionFailedException>(
                 () => Assert.NotEqual(1.00m, 1.01m, 2));
 
-            // Proves the culture switch reached the product formatting, so the derived
-            // expectations below are not vacuously true.
+            // Without this, the assertions below could pass without the culture switch.
             Assert.Contains("0,5", doubleFailure.Message);
             Assert.Contains("0,01", decimalFailure.Message);
 

@@ -8,9 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace NextUnit.Analyzers.CodeFixes;
 
-/// <summary>
-/// Code fix provider that changes non-public test methods to public.
-/// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(TestMethodVisibilityCodeFixProvider))]
 [Shared]
 public sealed class TestMethodVisibilityCodeFixProvider : CodeFixProvider
@@ -62,7 +59,6 @@ public sealed class TestMethodVisibilityCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        // Remove existing access modifiers (private, protected, internal)
         var accessModifierKinds = new[]
         {
             SyntaxKind.PrivateKeyword,
@@ -74,30 +70,24 @@ public sealed class TestMethodVisibilityCodeFixProvider : CodeFixProvider
             .Where(m => !accessModifierKinds.Contains(m.Kind()))
             .ToList();
 
-        // Determine leading trivia for the public keyword
         var leadingTrivia = methodDeclaration.Modifiers.Count > 0
             ? methodDeclaration.Modifiers[0].LeadingTrivia
             : methodDeclaration.ReturnType.GetLeadingTrivia();
 
-        // Create the public modifier with appropriate trivia
         var publicModifier = SyntaxFactory.Token(SyntaxKind.PublicKeyword)
             .WithLeadingTrivia(leadingTrivia)
             .WithTrailingTrivia(SyntaxFactory.Space);
 
-        // Insert public at the beginning
         newModifiers.Insert(0, publicModifier);
 
-        // If we removed leading trivia from existing modifiers, we need to fix them
         if (newModifiers.Count > 1)
         {
-            // Remove leading trivia from the second modifier since public now has it
             newModifiers[1] = newModifiers[1].WithLeadingTrivia(SyntaxTriviaList.Empty);
         }
 
         var newMethodDeclaration = methodDeclaration
             .WithModifiers(SyntaxFactory.TokenList(newModifiers));
 
-        // If we took trivia from return type, remove it there too
         if (methodDeclaration.Modifiers.Count == 0)
         {
             newMethodDeclaration = newMethodDeclaration

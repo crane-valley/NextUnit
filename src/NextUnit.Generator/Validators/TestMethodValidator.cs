@@ -7,9 +7,6 @@ using NextUnit.Shared;
 
 namespace NextUnit.Generator.Validators;
 
-/// <summary>
-/// Validates test method descriptors and reports diagnostics for common issues.
-/// </summary>
 internal static class TestMethodValidator
 {
     public static bool ValidateDataSources(SourceProductionContext context, TestMethodDescriptor test)
@@ -45,8 +42,6 @@ internal static class TestMethodValidator
         return true;
     }
 
-    // The pipeline models are value objects carrying no syntax references, so no symbol location
-    // is available here; every generator diagnostic is reported at Location.None.
     private static void Report(
         SourceProductionContext context,
         DiagnosticDescriptor descriptor,
@@ -62,7 +57,6 @@ internal static class TestMethodValidator
             return;
         }
 
-        // Each declaration contributes its edges to the same name-based prerequisite.
         var remaining = new Dictionary<string, int>(StringComparer.Ordinal);
         var dependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var test in tests)
@@ -89,8 +83,7 @@ internal static class TestMethodValidator
             }
         }
 
-        // Removing ready methods once leaves cycles and their blocked consumers, the same
-        // methods the previous per-root search diagnosed, without enumerating every path.
+        // Removing ready methods once leaves the cycles and the methods they block, without walking every path.
         var ready = new Queue<string>(remaining.Where(pair => pair.Value == 0).Select(pair => pair.Key));
         while (ready.Count > 0)
         {
@@ -118,8 +111,7 @@ internal static class TestMethodValidator
 
     public static void ValidateCaseIds(SourceProductionContext context, ImmutableArray<EmittableTestMethod> tests)
     {
-        // Positional rows collide at index zero. Keyed rows can overlap anywhere in the
-        // declaration, even on a single method, so check every key within the method ID.
+        // Positional rows collide at index zero. Keyed rows can overlap anywhere in the declaration.
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < tests.Length; i++)
         {
@@ -170,7 +162,6 @@ internal static class TestMethodValidator
                     duplicate = !seen.Add(":ClassData:" + string.Join("+", test.ClassDataSources.Select(s => s.MetadataName)) + suffix);
                     break;
                 case TestExpansionKind.CombinedDataSource:
-                    // One empty inline input makes the entire product empty, even with runtime sources.
                     if (!test.CombinedParameterSources.Any(static source =>
                         source.Kind == ParameterDataSourceKind.Inline && source.InlineValues.IsDefaultOrEmpty))
                     {
@@ -188,19 +179,16 @@ internal static class TestMethodValidator
 
     private static void ValidateDataSourceConflicts(SourceProductionContext context, TestMethodDescriptor test)
     {
-        // [Arguments] and [TestData] conflict
         if (!test.ArgumentSets.IsDefaultOrEmpty && !test.TestDataSources.IsDefaultOrEmpty)
         {
             Report(context, GeneratorDiagnosticDescriptors.ArgumentsWithTestData, test.Id);
         }
 
-        // [Matrix] and [Arguments] conflict
         if (!test.MatrixParameters.IsDefaultOrEmpty && !test.ArgumentSets.IsDefaultOrEmpty)
         {
             Report(context, GeneratorDiagnosticDescriptors.MatrixWithArguments, test.Id);
         }
 
-        // [Matrix] and [TestData] conflict
         if (!test.MatrixParameters.IsDefaultOrEmpty && !test.TestDataSources.IsDefaultOrEmpty)
         {
             Report(context, GeneratorDiagnosticDescriptors.MatrixWithTestData, test.Id);
@@ -225,7 +213,6 @@ internal static class TestMethodValidator
                 test.MatrixParameters.Length);
         }
 
-        // [MatrixExclusion] parameter count validation
         if (!test.MatrixExclusions.IsDefaultOrEmpty)
         {
             foreach (var exclusion in test.MatrixExclusions.Where(e => e.Values.Length != test.MatrixParameters.Length))
@@ -247,18 +234,12 @@ internal static class TestMethodValidator
             return;
         }
 
-        // Conflict with other data source attributes
         if (!test.ArgumentSets.IsDefaultOrEmpty || !test.TestDataSources.IsDefaultOrEmpty || !test.MatrixParameters.IsDefaultOrEmpty)
         {
             Report(context, GeneratorDiagnosticDescriptors.ClassDataSourceWithOtherSources, test.Id);
         }
 
-        // Keyed sharing requires Key. Not gated on the partition the way NU0022 now is: that rule
-        // judges emitted code -- it fires only when the registry names the type, and a shadowed
-        // source is named nowhere -- while this one judges the declaration, and SharedType.Keyed
-        // without a Key is meaningless however the partition buckets the test. Gating it would also
-        // move the error to the moment the user deletes the parameter-level source, which is when
-        // they are trying to make the class source work, not when they wrote the mistake.
+        // Not limited to emitted sources: this judges the declaration, which is wrong however the test is bucketed.
         foreach (var _ in test.ClassDataSources.Where(s => s.SharedType == SharedTypeConstants.Keyed && string.IsNullOrEmpty(s.Key)))
         {
             Report(context, GeneratorDiagnosticDescriptors.MissingKeyForKeyedClassDataSource, test.Id);
@@ -272,7 +253,6 @@ internal static class TestMethodValidator
             return;
         }
 
-        // Conflict with other data source attributes
         if (!test.ArgumentSets.IsDefaultOrEmpty || !test.TestDataSources.IsDefaultOrEmpty ||
             !test.MatrixParameters.IsDefaultOrEmpty || !test.ClassDataSources.IsDefaultOrEmpty)
         {
@@ -289,7 +269,6 @@ internal static class TestMethodValidator
                 test.CombinedParameterSources.Length);
         }
 
-        // Keyed sharing requires Key
         foreach (var source in test.CombinedParameterSources.Where(s =>
             s.Kind == ParameterDataSourceKind.Class &&
             s.SharedType == SharedTypeConstants.Keyed &&

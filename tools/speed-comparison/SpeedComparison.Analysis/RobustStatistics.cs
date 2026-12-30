@@ -1,15 +1,9 @@
 namespace SpeedComparison.Analysis;
 
-/// <summary>
-/// Statistics chosen to survive benchmark noise: order statistics rather than the mean, and a
-/// distribution-free rank test rather than one that assumes normally distributed timings.
-/// </summary>
 public static class RobustStatistics
 {
-    /// <summary>Scales a median absolute deviation to a standard deviation for a normal distribution.</summary>
     private const double NormalConsistencyConstant = 1.4826;
 
-    /// <summary>Returns the median of <paramref name="values"/>. The input is not modified.</summary>
     public static double Median(IReadOnlyList<double> values)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -25,7 +19,6 @@ public static class RobustStatistics
             : sorted[sorted.Length / 2];
     }
 
-    /// <summary>Returns the median of the absolute deviations from the median.</summary>
     public static double MedianAbsoluteDeviation(IReadOnlyList<double> values)
     {
         var median = Median(values);
@@ -38,17 +31,10 @@ public static class RobustStatistics
         return Median(deviations);
     }
 
-    /// <summary>
-    /// Returns a standard deviation estimated from the median absolute deviation, so a single extreme
-    /// sample cannot inflate the spread the gate measures a candidate against.
-    /// </summary>
     public static double RobustStandardDeviation(IReadOnlyList<double> values)
         => NormalConsistencyConstant * MedianAbsoluteDeviation(values);
 
-    /// <summary>
-    /// Returns the geometric mean, which is the correct average for the reference timings because the
-    /// metric built on top of it is a ratio; an arithmetic mean would let the slowest reference dominate.
-    /// </summary>
+    // The metric is a ratio, and an arithmetic mean would let the slowest reference dominate it.
     public static double GeometricMean(IReadOnlyList<double> values)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -71,11 +57,6 @@ public static class RobustStatistics
         return Math.Exp(logarithmSum / values.Count);
     }
 
-    /// <summary>
-    /// Returns the one-sided Mann-Whitney U probability that <paramref name="candidate"/> is drawn from a
-    /// distribution no larger than <paramref name="baseline"/>. A small value means the candidate is
-    /// larger than chance explains. Ties receive average ranks and the variance is tie-corrected.
-    /// </summary>
     public static double UpperTailProbability(IReadOnlyList<double> candidate, IReadOnlyList<double> baseline)
     {
         ArgumentNullException.ThrowIfNull(candidate);
@@ -109,7 +90,6 @@ public static class RobustStatistics
                 last++;
             }
 
-            // Ranks are one-based, so the average rank of the tied block spans position + 1 to last + 1.
             var averageRank = (position + last) / 2.0 + 1.0;
             for (var index = position; index <= last; index++)
             {
@@ -137,7 +117,6 @@ public static class RobustStatistics
             * (total + 1.0 - (tieCorrection / (total * (total - 1.0))));
         if (variance <= 0)
         {
-            // Every observation is identical, so no ordering evidence exists either way.
             return 1.0;
         }
 
@@ -146,19 +125,14 @@ public static class RobustStatistics
         return 1.0 - NormalCumulativeDistribution(z);
     }
 
-    /// <summary>Returns the standard normal cumulative distribution function at <paramref name="z"/>.</summary>
     public static double NormalCumulativeDistribution(double z)
         => 0.5 * ComplementaryError(-z / Math.Sqrt(2));
 
-    /// <summary>
-    /// Chebyshev approximation of erfc with a fractional error below 1.2e-7, which is far tighter than the
-    /// significance levels the gate compares against and avoids a numerics dependency in CI tooling.
-    /// </summary>
+    // Chebyshev approximation of erfc with a fractional error below 1.2e-7. It avoids a numerics dependency.
     private static double ComplementaryError(double x)
     {
         var t = 1.0 / (1.0 + (0.5 * Math.Abs(x)));
 
-        // Horner's method, written one step per line so the coefficient order stays checkable by eye.
         var polynomial = -0.82215223 + (t * 0.17087277);
         polynomial = 1.48851587 + (t * polynomial);
         polynomial = -1.13520398 + (t * polynomial);

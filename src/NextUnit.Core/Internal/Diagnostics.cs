@@ -1,17 +1,13 @@
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Best-effort diagnostic output for non-fatal warnings.
-/// </summary>
 internal static class Diagnostics
 {
-    // The platform reads these properties later, outside the publisher's exception boundary.
-    // Never attach a broken exception to the replacement: reporters also walk inner exceptions.
+    // The platform reads these properties later, outside the publisher's exception boundary, and reporters
+    // walk inner exceptions, so a broken exception must never be attached.
     internal static Exception ForReporting(Exception error)
     {
         if (DiagnosticPolicy.Shared)
         {
-            // Reporters can inspect exceptions after publication, including inner exceptions and Data.
             return new InvalidOperationException(DiagnosticPolicy.Omitted);
         }
 
@@ -90,20 +86,8 @@ internal static class Diagnostics
         }
     }
 
-    /// <summary>
-    /// Writes a diagnostic message to standard error, swallowing any failure of the writer itself.
-    /// </summary>
-    /// <remarks>
-    /// The error stream can be closed or redirected to a broken pipe (ObjectDisposedException / IOException).
-    /// Diagnostic output must never turn into a discovery/cleanup failure or mask the original exception,
-    /// so writer failures are ignored here.
-    /// </remarks>
     public static void SafeWriteError(string message) => WriteError(message, null);
 
-    /// <summary>
-    /// Writes a diagnostic prefix and an exception to standard error, stringifying the exception inside
-    /// the guard so that a custom exception whose <see cref="object.ToString"/> throws cannot escape.
-    /// </summary>
     public static void SafeWriteError(string prefix, Exception exception) => WriteError(prefix, exception);
 
     private static void WriteError(string message, Exception? exception)

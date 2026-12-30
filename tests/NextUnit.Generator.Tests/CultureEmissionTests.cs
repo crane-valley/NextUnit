@@ -1,22 +1,14 @@
 using Microsoft.CodeAnalysis;
+using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Pins how <c>[Culture]</c>, <c>[UICulture]</c>, and <c>[InvariantCulture]</c> reach the generated
-/// registry, including the per-axis method-over-class-over-assembly precedence.
-/// </summary>
-/// <remarks>
-/// Asserted line by line rather than with a full snapshot baseline because the emission is one
-/// conditional block. The existing snapshots already cover the rest of the descriptor, and their
-/// staying byte-identical is itself the proof that a test declaring no culture emits nothing new.
-/// </remarks>
 public class CultureEmissionTests
 {
     [Fact]
     public async Task MethodCulture_EmitsTheDeclaredNameAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -31,15 +23,15 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("Culture = new global::NextUnit.Internal.TestCultureInfo", registry);
-        Assert.Contains("CultureName = \"ja-JP\",", registry);
-        Assert.Contains("UICultureName = null", registry);
+        var culture = cases.Single().Culture;
+        Assert.Equal("ja-JP", culture.CultureName);
+        Assert.Null(culture.UICultureName);
     }
 
     [Fact]
     public async Task NoCulture_EmitsNothingAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -53,17 +45,13 @@ public class CultureEmissionTests
             }
             """);
 
-        // The descriptor already defaults to the shared empty instance, so the common case must not
-        // grow the generated file - which is also what keeps every existing snapshot byte-identical.
-        Assert.False(
-            registry.Contains("TestCultureInfo", StringComparison.Ordinal),
-            "A test declaring no culture must not emit a culture block.");
+        Xunit.Assert.Same(TestCultureInfo.None, cases.Single().Culture);
     }
 
     [Fact]
     public async Task InvariantCulture_EmitsTheEmptyNameOnBothAxesAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -78,18 +66,15 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("CultureName = \"\",", registry);
-        Assert.Contains("UICultureName = \"\"", registry);
+        var culture = cases.Single().Culture;
+        Assert.Equal("", culture.CultureName);
+        Assert.Equal("", culture.UICultureName);
     }
 
-    /// <summary>
-    /// The shorthand supplies only the axis left unspecified, so this means invariant formatting with
-    /// Japanese resources rather than a conflict.
-    /// </summary>
     [Fact]
     public async Task InvariantCultureWithExplicitUICulture_KeepsTheExplicitAxisAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -105,14 +90,15 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("CultureName = \"\",", registry);
-        Assert.Contains("UICultureName = \"ja-JP\"", registry);
+        var culture = cases.Single().Culture;
+        Assert.Equal("", culture.CultureName);
+        Assert.Equal("ja-JP", culture.UICultureName);
     }
 
     [Fact]
     public async Task ClassCulture_AppliesToEveryTestInTheClassAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -132,14 +118,13 @@ public class CultureEmissionTests
             }
             """);
 
-        var occurrences = registry.Split(["CultureName = \"de-DE\","], StringSplitOptions.None).Length - 1;
-        Assert.Equal(2, occurrences);
+        Assert.Equal(new[] { "de-DE", "de-DE" }, cases.Select(static test => test.Culture.CultureName).ToArray());
     }
 
     [Fact]
     public async Task MethodCulture_OverridesTheClassCultureAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -155,16 +140,13 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("CultureName = \"ja-JP\",", registry);
-        Assert.False(
-            registry.Contains("de-DE", StringComparison.Ordinal),
-            "The method-level culture must replace the class-level one.");
+        Assert.Equal("ja-JP", cases.Single().Culture.CultureName);
     }
 
     [Fact]
     public async Task AssemblyCulture_AppliesWhenNothingNearerDeclaresOneAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: Culture("de-DE")]
@@ -180,17 +162,13 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("CultureName = \"de-DE\",", registry);
+        Assert.Equal("de-DE", cases.Single().Culture.CultureName);
     }
 
-    /// <summary>
-    /// The two axes resolve independently, so overriding one at a nearer level leaves the other
-    /// inherited rather than cleared.
-    /// </summary>
     [Fact]
     public async Task AxesResolveIndependentlyAcrossLevelsAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: UICulture("fr-FR")]
@@ -208,11 +186,12 @@ public class CultureEmissionTests
             }
             """);
 
-        Assert.Contains("CultureName = \"ja-JP\",", registry);
-        Assert.Contains("UICultureName = \"fr-FR\"", registry);
+        var culture = cases.Single().Culture;
+        Assert.Equal("ja-JP", culture.CultureName);
+        Assert.Equal("fr-FR", culture.UICultureName);
     }
 
-    private static async Task<string> GenerateRegistryAsync(string source)
+    private static async Task<TestCaseDescriptor[]> GenerateCasesAsync(string source)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
@@ -222,9 +201,9 @@ public class CultureEmissionTests
         var driver = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
             .RunGenerators(compilation, cancellationToken);
 
-        return driver.GetRunResult().Results.Single().GeneratedSources
+        return GeneratorDriverHarness.ReadPlan(driver.GetRunResult().Results.Single().GeneratedSources
             .Single(static generated => generated.HintName == "GeneratedTestRegistry.g.cs")
             .SourceText
-            .ToString();
+            .ToString());
     }
 }

@@ -6,23 +6,15 @@ using NextUnit.Generator.Models;
 
 namespace NextUnit.Generator.Helpers;
 
-/// <summary>
-/// Helper methods for extracting attribute information from symbols.
-/// </summary>
 internal static class AttributeHelper
 {
-    // Constructor parameter types are matched against FullyQualifiedFormat display strings
-    // directly rather than through IsAttribute, so these two carry the global:: prefix.
     public const string ITestOutputTypeName =
         NextUnitAttributeNames.GlobalPrefix + NextUnitAttributeNames.ITestOutput;
 
     public const string ITestContextTypeName =
         NextUnitAttributeNames.GlobalPrefix + NextUnitAttributeNames.ITestContext;
 
-    /// <summary>
-    /// Format for a type name emitted where a variable or cast type is expected. Keyword identifiers
-    /// are escaped because the emitted text is parsed as C# rather than read by a human.
-    /// </summary>
+    // Keyword identifiers are escaped, because this text is parsed as C#.
     public static readonly SymbolDisplayFormat FullyQualifiedTypeFormat =
         new(globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Included,
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
@@ -31,12 +23,7 @@ internal static class AttributeHelper
                                    SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier |
                                    SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
-    /// <summary>
-    /// Format for a type name emitted inside <c>typeof(T)</c>, <c>new T()</c>, or a type argument
-    /// list. Nullable reference annotations are dropped because <c>typeof</c> and <c>new</c> reject
-    /// them outright, and a type argument carries no meaning from one. Keyword identifiers are
-    /// escaped for the same reason as <see cref="FullyQualifiedTypeFormat"/>.
-    /// </summary>
+    // typeof and new reject nullable reference annotations.
     public static readonly SymbolDisplayFormat TypeExpressionFormat =
         new(globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Included,
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
@@ -44,10 +31,7 @@ internal static class AttributeHelper
             miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes |
                                    SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
-    /// <summary>
-    /// Format for the type part of a test id. Keyword identifiers stay unescaped: an id is a string
-    /// literal read by humans and matched by filters, never parsed as C#.
-    /// </summary>
+    // Keyword identifiers stay unescaped, because filters match IDs as plain text.
     public static readonly SymbolDisplayFormat TestIdTypeFormat =
         new(globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
@@ -55,18 +39,9 @@ internal static class AttributeHelper
             miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes |
                                    SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    /// <summary>
-    /// Matches an attribute against a non-generic, fully qualified NextUnit attribute name.
-    /// </summary>
-    /// <param name="attribute">The attribute to test.</param>
-    /// <param name="fullName">
-    /// The fully qualified name without the <c>global::</c> prefix, as declared in
-    /// <see cref="NextUnitAttributeNames"/>.
-    /// </param>
     public static bool IsAttribute(AttributeData attribute, string fullName)
     {
-        // Most checks examine an unrelated attribute. Only format plausible matches, then
-        // verify the complete name so aliases and lookalikes keep their existing semantics.
+        // Most checks examine an unrelated attribute, so only plausible matches pay for a formatted name.
         return attribute.AttributeClass is { } type &&
             fullName.EndsWith(type.Name, StringComparison.Ordinal) &&
             type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == NextUnitAttributeNames.GlobalPrefix + fullName;
@@ -166,11 +141,6 @@ internal static class AttributeHelper
         return (false, null);
     }
 
-    /// <summary>
-    /// Gets explicit test information from the method or its containing type.
-    /// </summary>
-    /// <param name="sources">The declarations that apply to this test.</param>
-    /// <returns>A tuple indicating if the test is explicit and the optional reason.</returns>
     public static (bool isExplicit, string? explicitReason) GetExplicitInfo(TestAttributeSources sources)
     {
         foreach (var level in sources.Levels)
@@ -204,24 +174,9 @@ internal static class AttributeHelper
         return (true, null);
     }
 
-    /// <summary>
-    /// Collects every <c>[Category]</c> that applies to a test, nearest declaration first.
-    /// </summary>
-    /// <remarks>
-    /// Accumulated rather than resolved, because the attribute allows multiple and a label is
-    /// additive by nature: a base class saying "Integration" and a derived class saying "Slow" means
-    /// both. Duplicates are kept -- a method and its class have always been able to declare the same
-    /// category twice, and collapsing them is a separate change to what
-    /// <c>ITestContext.Categories</c> reports. Nothing removes an inherited category; move the
-    /// attribute down to the classes that want it.
-    /// </remarks>
     public static EquatableArray<string> GetCategories(TestAttributeSources sources) =>
         CollectStrings(sources, NextUnitAttributeNames.Category);
 
-    /// <summary>
-    /// Collects every <c>[Tag]</c> that applies to a test, on the same rule as
-    /// <see cref="GetCategories"/>.
-    /// </summary>
     public static EquatableArray<string> GetTags(TestAttributeSources sources) =>
         CollectStrings(sources, NextUnitAttributeNames.Tag);
 
@@ -252,17 +207,6 @@ internal static class AttributeHelper
         return builder.ToImmutable();
     }
 
-    /// <summary>
-    /// Resolves the parallel limit for a test from the method, its class, and its assembly.
-    /// </summary>
-    /// <remarks>
-    /// The assembly level is read because <c>ParallelLimitAttribute</c> declares
-    /// <see cref="AttributeTargets.Assembly"/>, so <c>[assembly: ParallelLimit(n)]</c> compiles and a
-    /// reader expects it to apply; reading only the method and its class dropped it silently. It is
-    /// the default a test inherits when neither nearer level declares one, not a ceiling over them:
-    /// a class or method declaration replaces it, upward as readily as downward. The precedence
-    /// matches <see cref="GetTimeout"/> and the culture attributes.
-    /// </remarks>
     public static int? GetParallelLimit(TestAttributeSources sources)
     {
         foreach (var level in sources.WithAssembly)
@@ -293,12 +237,7 @@ internal static class AttributeHelper
 
             var value = attribute.ConstructorArguments[0].Value;
 
-            // A non-positive limit is read as "this level declared nothing", so the enclosing level
-            // or the processor count still bounds the run. NU0019 reports it as a build error, so
-            // reaching here means it was suppressed, and the reading matches a suppressed NU0018
-            // culture name: inherit rather than abort. Carrying the value through would reach
-            // ParallelOptions.MaxDegreeOfParallelism, where 0 and anything below -1 throw and abort
-            // the whole run, and -1 means the processor count rather than the limit it looks like.
+            // Only a suppressed NU0019 gets here. A value of 0 or below -1 would abort the whole run.
             if (value is int limit && limit > 0)
             {
                 return limit;
@@ -331,8 +270,6 @@ internal static class AttributeHelper
                 continue;
             }
 
-            // NotInParallelAttribute can have no arguments (fully serial)
-            // or params string[] constraintKeys
             if (attribute.ConstructorArguments.Length == 0)
             {
                 return ImmutableArray<string>.Empty;
@@ -458,16 +395,6 @@ internal static class AttributeHelper
         return null;
     }
 
-    /// <summary>
-    /// Resolves the cultures a test runs under from the method, its class, and its assembly.
-    /// </summary>
-    /// <remarks>
-    /// Each axis resolves on its own, so a method that overrides only the current culture keeps the
-    /// UI culture its class or assembly declared. Within one level an explicit
-    /// <c>[Culture]</c>/<c>[UICulture]</c> wins over <c>[InvariantCulture]</c>, which fills in the
-    /// axes that level left unspecified; that is what lets <c>[InvariantCulture]</c> combine with
-    /// <c>[UICulture("ja-JP")]</c> to mean invariant formatting with Japanese resources.
-    /// </remarks>
     public static (string? CultureName, string? UICultureName) GetCultureNames(
         TestAttributeSources sources)
     {
@@ -506,15 +433,7 @@ internal static class AttributeHelper
                 continue;
             }
 
-            // The attribute's own ArgumentNullException never runs here, because nothing on this
-            // path constructs the attribute, so NU0018 reports a null name instead - and the C#
-            // nullable warning already flags it before that. Reaching this line therefore means both
-            // were suppressed, and the safe reading is that the level declared nothing, exactly as a
-            // suppressed NU0017 falls back to running the test once rather than aborting the run.
-            // Carrying "declared, but unusable" through to the descriptors as a distinct state was
-            // considered and rejected: it adds public surface to every descriptor to distinguish a
-            // case that needs two deliberate suppressions to reach, and whose only consequence is
-            // inheriting the enclosing declaration instead of overriding it.
+            // The generated path never constructs the attribute, so its ArgumentNullException never runs.
             if (attribute.ConstructorArguments[0].Value is string name)
             {
                 return name;
@@ -574,20 +493,7 @@ internal static class AttributeHelper
         return null;
     }
 
-    /// <summary>
-    /// Resolves the retry budget and the flaky marking that apply to a test.
-    /// </summary>
-    /// <remarks>
-    /// The whole retry declaration is taken from one level rather than merged property by property:
-    /// a method that restates the count must not silently inherit the enclosing policy, which is the
-    /// same rule the delay has always followed, and which now also keeps a base class policy from
-    /// attaching itself to a derived class budget.
-    /// <para>
-    /// <c>[Flaky]</c> resolves differently because it is a marking, not a setting: a test is flaky
-    /// when any level says so, and the reason is the nearest one that gives a reason. Nothing
-    /// un-marks an inherited <c>[Flaky]</c>.
-    /// </para>
-    /// </remarks>
+    // Taken whole from one level: a method that restates the count must not inherit another policy.
     public static (int? retryCount, int retryDelayMs, string? retryPolicyTypeName, bool isFlaky, string? flakyReason) GetRetryInfo(
         TestAttributeSources sources,
         SemanticModel? semanticModel)
@@ -613,11 +519,8 @@ internal static class AttributeHelper
             flakyReason ??= levelReason;
         }
 
-        // Dropped only where it is also reported. NEXTUNIT016 covers the inherited case and is not
-        // configurable, so dropping there trades a CS0122 in a file the user did not write for a
-        // report that names the type. A directly applied policy is left alone on purpose: NU0016
-        // reports that one and can be suppressed, and dropping a suppressed policy would silently
-        // switch the test to the default retry behavior instead of the policy it asked for.
+        // Dropped only where the non-configurable NEXTUNIT016 reports it. NU0016 can be suppressed, and dropping
+        // the policy then would silently switch the test to default retries.
         var policyTypeName = FormatPolicyType(retry.PolicyType);
         if (retryIsInherited &&
             retry.PolicyType is not null &&
@@ -629,18 +532,6 @@ internal static class AttributeHelper
         return (retry.Count, retry.DelayMs, policyTypeName, isFlaky, flakyReason);
     }
 
-    /// <summary>
-    /// Names a type the generated registry would emit but cannot reach, or <c>null</c> when every
-    /// emitted type is in reach.
-    /// </summary>
-    /// <remarks>
-    /// Two families reach here for different reasons. A display name formatter is checked wherever
-    /// it is declared, because no analyzer covers formatter accessibility at all and the emitted
-    /// <c>typeof</c> fails the same way for a directly applied one. A retry policy is checked only
-    /// when it is inherited, because <c>NU0016</c> already reports a directly applied one -- and only
-    /// an inherited declaration can name a type that was reachable in the assembly that wrote it and
-    /// is not reachable here.
-    /// </remarks>
     public static string? GetUnreachableEmittedTypeName(
         TestAttributeSources sources,
         SemanticModel? semanticModel)
@@ -662,15 +553,7 @@ internal static class AttributeHelper
         return null;
     }
 
-    /// <summary>
-    /// Whether the registry can both reach a type and write the name it would emit for it.
-    /// </summary>
-    /// <remarks>
-    /// Two questions, because a public type can still be unwritable: a reference brought in solely
-    /// under an <c>extern alias</c>, or a generic argument that is, is invisible to the
-    /// <c>global::</c>-rooted name the registry has to emit. Binding the name the emitter will
-    /// actually write answers aliases, type arguments, and duplicate qualified names at once.
-    /// </remarks>
+    // A public type can still be unwritable: an extern alias hides it from a global::-rooted name.
     private static bool CanEmitType(ITypeSymbol type, string? typeExpression, SemanticModel? semanticModel) =>
         GeneratedRegistryAccess.CanReachType(type, semanticModel?.Compilation.Assembly) &&
         (typeExpression is null || GeneratedRegistryAccess.NameBindsToType(typeExpression, type, semanticModel));
@@ -715,9 +598,6 @@ internal static class AttributeHelper
         return null;
     }
 
-    /// <summary>
-    /// Resolves the method parameters into value models so the pipeline never carries parameter symbols.
-    /// </summary>
     public static EquatableArray<ParameterDescriptor> GetParameters(IMethodSymbol methodSymbol)
     {
         if (methodSymbol.Parameters.Length == 0)
@@ -818,15 +698,7 @@ internal static class AttributeHelper
         return new TestClassConstructorMetadata(kind, requiresTestOutput, requiresTestContext);
     }
 
-    /// <summary>
-    /// Reads the retry declaration from one symbol, from either <c>[Retry]</c> or <c>[Retry&lt;TPolicy&gt;]</c>.
-    /// </summary>
-    /// <remarks>
-    /// The first policy-bearing form wins when a symbol carries more than one retry attribute -- a
-    /// policy alongside a plain budget, or two different policies. Both are reported as
-    /// <c>NU0015</c>, but the analyzer can be suppressed and the generator still has to produce one
-    /// deterministic answer; the more specific declaration, in declaration order, is the one to honor.
-    /// </remarks>
+    // NU0015 can be suppressed, so more than one retry attribute still needs a fixed answer.
     private static RetryDeclaration GetRetryFromSymbol(ISymbol symbol)
     {
         RetryDeclaration? plain = null;
@@ -856,22 +728,11 @@ internal static class AttributeHelper
         return plain ?? new RetryDeclaration(count: null, delayMs: 0, policyType: null);
     }
 
-    /// <summary>
-    /// Formats a retry policy for the constructor call the registry emits.
-    /// </summary>
-    /// <remarks>
-    /// Formatted for a constructor call, not for a type reference: <c>new global::Policy?()</c> is
-    /// not valid C#, and <c>[Retry&lt;Policy?&gt;(2)]</c> is only a nullability warning at the
-    /// attribute, so a consumer that does not promote warnings would otherwise get a hard error in
-    /// generated code.
-    /// </remarks>
+    // new global::Policy?() is not valid C#, and [Retry<Policy?>(2)] is only a nullability warning.
     private static string? FormatPolicyType(ITypeSymbol? policyType) =>
         policyType?.ToDisplayString(TypeExpressionFormat);
 
-    /// <summary>
-    /// One symbol's retry declaration. A plain struct rather than a record: the generator targets
-    /// netstandard2.0, which has no <c>IsExternalInit</c> for the synthesized init accessors.
-    /// </summary>
+    // netstandard2.0 has no IsExternalInit, so this cannot be a record.
     private readonly struct RetryDeclaration
     {
         public RetryDeclaration(int? count, int delayMs, ITypeSymbol? policyType)
@@ -924,14 +785,6 @@ internal static class AttributeHelper
         return null;
     }
 
-    /// <summary>
-    /// Resolves the display name formatter that applies to a test, nearest declaration first.
-    /// </summary>
-    /// <remarks>
-    /// A formatter the registry cannot name is dropped rather than emitted, for the reason
-    /// <see cref="GetRetryInfo"/> drops an unreachable policy: <c>NEXTUNIT016</c> already fails the
-    /// build, and the emitted <c>typeof</c> would bury it under a <c>CS0122</c>.
-    /// </remarks>
     public static string? GetDisplayNameFormatterType(
         TestAttributeSources sources,
         SemanticModel? semanticModel)
@@ -949,13 +802,8 @@ internal static class AttributeHelper
     private static ITypeSymbol? ResolveDisplayNameFormatterType(
         TestAttributeSources sources)
     {
-        // A method that names itself with [DisplayName] keeps that name: the attribute documents the
-        // method-level name as the override of an enclosing formatter, and only a formatter on the
-        // method itself -- the other override it names -- outranks it. Without this the two would
-        // resolve the wrong way round, because DisplayNameBuilder applies a formatter ahead of the
-        // template, so an inherited formatter would silently discard a name the method asked for.
-        // Reversing that priority in the builder instead was rejected: it would also change what a
-        // formatter on the test's own class does, which has nothing to do with inheritance.
+        // DisplayNameBuilder applies a formatter ahead of the template, so an inherited formatter would
+        // discard the name that the method asked for.
         var namesItself = GetCustomDisplayName(sources.Method) is not null;
 
         foreach (var level in sources.Levels)
@@ -990,13 +838,7 @@ internal static class AttributeHelper
             {
                 var constructedFrom = attrClass.ConstructedFrom;
 
-                // Matched by arity-bearing metadata name and namespace rather than through
-                // IsAttribute, because the constructed display string carries the type argument and
-                // so never equals a stored name. The containing type must be absent and the
-                // namespace must be NextUnit directly under the global one: a nested
-                // NextUnit.Something.DisplayNameFormatterAttribute<T> reports the same metadata name
-                // and the same enclosing namespace, so without both checks a user type that merely
-                // looks like the attribute would supply the formatter.
+                // The constructed display string carries the type argument, so it never equals a stored name.
                 if (constructedFrom is
                     {
                         MetadataName: "DisplayNameFormatterAttribute`1",

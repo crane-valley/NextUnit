@@ -59,9 +59,7 @@ public static partial class Assert
         {
             task = action();
 
-            // Awaiting inside the try keeps synchronously thrown expected exceptions matching,
-            // while the null task is reported after the try so the misuse is not reclassified
-            // as an assertion failure by the catch clauses below.
+            // The null task is reported after the try, so the catch clauses below cannot turn the misuse into an assertion failure.
             if (task is not null)
             {
                 await task.ConfigureAwait(false);
@@ -157,8 +155,6 @@ public static partial class Assert
         }
         catch (Exception ex) when (IsUnexpectedFailure(ex))
         {
-            // Filter (not catch-and-rethrow) so control-flow and critical exceptions keep
-            // their original stack and first-chance debugger behavior; see IsUnexpectedFailure.
             throw new AssertionFailedException(
                 message ?? $"Expected no exception but got {ex.GetType().Name}: {Internal.Diagnostics.Message(ex)}",
                 ex);
@@ -196,9 +192,7 @@ public static partial class Assert
         {
             task = action();
 
-            // Awaiting inside the try keeps synchronously thrown exceptions wrapped as before,
-            // while the null task is reported after the try so the misuse is not turned into an
-            // assertion failure by the catch clause below.
+            // The null task is reported after the try, so the catch clause below cannot turn the misuse into an assertion failure.
             if (task is not null)
             {
                 await task.ConfigureAwait(false);
@@ -206,8 +200,6 @@ public static partial class Assert
         }
         catch (Exception ex) when (IsUnexpectedFailure(ex))
         {
-            // Filter (not catch-and-rethrow) so control-flow and critical exceptions keep
-            // their original stack and first-chance debugger behavior; see IsUnexpectedFailure.
             throw new AssertionFailedException(
                 message ?? $"Expected no exception but got {ex.GetType().Name}: {Internal.Diagnostics.Message(ex)}",
                 ex);
@@ -219,19 +211,9 @@ public static partial class Assert
         }
     }
 
-    // Awaiting a null Task raises an opaque NullReferenceException that the assertion would
-    // otherwise report as the tested code failing, so the delegate misuse is named explicitly.
     private const string NullTaskMessage = "The action delegate returned a null Task.";
 
-    // Determines whether an exception raised inside a DoesNotThrow action is a genuine
-    // failure to wrap, versus one that must reach the test engine untouched. Excluded:
-    // TestSkippedException (runtime skip control flow); OperationCanceledException, incl. the
-    // derived TaskCanceledException (the engine classifies timeout-versus-failure from its own
-    // timeout-token state, not the exception, so wrapping could hide a genuine timeout);
-    // AssertionFailedException (an inner assert already carries a formatted message);
-    // and critical fail-fast exceptions (out-of-memory, stack overflow, thread abort, access
-    // violation) via the shared repo check. Used as an exception filter so the excluded
-    // exceptions propagate without stack unwinding.
+    // Skips, cancellation and critical exceptions steer the test engine, so they must pass through unwrapped.
     private static bool IsUnexpectedFailure(Exception ex) =>
         ex is not TestSkippedException
             and not OperationCanceledException

@@ -1,13 +1,7 @@
 namespace Console.Sample;
 
-/// <summary>
-/// Command-line argument parser.
-/// </summary>
 public class ArgumentParser
 {
-    /// <summary>
-    /// Parses command-line arguments into an options object.
-    /// </summary>
     public ParsedArguments Parse(string[] args)
     {
         var options = new ParsedArguments();
@@ -76,9 +70,6 @@ public class ArgumentParser
         index + 1 < args.Length && !string.IsNullOrWhiteSpace(args[index + 1]) && !args[index + 1].StartsWith('-');
 }
 
-/// <summary>
-/// Parsed command-line arguments.
-/// </summary>
 public class ParsedArguments
 {
     public bool ShowHelp { get; set; }

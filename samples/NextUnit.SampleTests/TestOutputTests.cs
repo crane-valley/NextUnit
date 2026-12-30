@@ -2,9 +2,6 @@ using NextUnit.Core;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating test output functionality.
-/// </summary>
 public class TestOutputTests
 {
     private readonly ITestOutput _output;
@@ -93,7 +90,6 @@ public class TestOutputTests
         _output.WriteLine("This output should be visible even when test fails");
         _output.WriteLine("Attempting operation that will fail...");
 
-        // This will fail and output should still be captured
         Assert.Equal(5, 10);
     }
 }

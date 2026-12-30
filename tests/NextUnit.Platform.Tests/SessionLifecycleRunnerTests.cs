@@ -3,11 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Pins the session-scope hook behavior that <see cref="NextUnitFramework"/> exposes through its
-/// session results: a hook exception is caught, classified, and reported rather than escaping the
-/// platform callback that invoked it.
-/// </summary>
 public sealed class SessionLifecycleRunnerTests
 {
     [Test]
@@ -32,7 +27,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunSetupOnceAsync(CancellationToken.None);
 
-        // A skip is a decision, not a failure: the session still starts, and every test reports skipped.
         Assert.Null(error);
         Assert.Equal("no database available", runner.SkipReason);
     }
@@ -53,7 +47,6 @@ public sealed class SessionLifecycleRunnerTests
         await runner.RunSetupOnceAsync(CancellationToken.None);
         await runner.RunSetupOnceAsync(CancellationToken.None);
 
-        // The skip reason is already recorded, so retrying would run the user's hooks a second time.
         Assert.Equal(1, calls);
     }
 
@@ -84,7 +77,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunSetupOnceAsync(CancellationToken.None);
 
-        // Setup is ordered: a hook whose precondition failed must not have later hooks run on top of it.
         Assert.NotNull(error);
         Assert.False(secondCalled);
     }
@@ -104,7 +96,6 @@ public sealed class SessionLifecycleRunnerTests
             }],
             null);
 
-        // The gate must stay open on failure: reporting the failure does not mean setup ran.
         Assert.NotNull(await runner.RunSetupOnceAsync(CancellationToken.None));
         Assert.Null(await runner.RunSetupOnceAsync(CancellationToken.None));
         Assert.Equal(2, calls);
@@ -216,8 +207,6 @@ public sealed class SessionLifecycleRunnerTests
         using var cts = new CancellationTokenSource();
         var error = await runner.RunSetupOnceAsync(cts.Token);
 
-        // The run token was never cancelled, so this OCE is the hook's own and must not pass for run
-        // cancellation, which adapters swallow.
         Assert.NotNull(error);
         Assert.Contains("does not represent run cancellation", error!);
     }
@@ -240,15 +229,6 @@ public sealed class SessionLifecycleRunnerTests
             () => runner.RunSetupOnceAsync(cts.Token));
     }
 
-    /// <summary>
-    /// Enters session setup the way <see cref="NextUnitFramework"/> does for a run that selected at
-    /// least one test, which is what teardown pairs its hooks against.
-    /// </summary>
-    /// <remarks>
-    /// Every teardown test that expects its <c>[After(Session)]</c> hooks to run has to open the
-    /// session first: without it the runner is in the empty-selection state, where the hooks are
-    /// skipped on purpose.
-    /// </remarks>
     private static Task OpenSessionAsync(SessionLifecycleRunner runner) =>
         runner.RunSetupOnceAsync(CancellationToken.None);
 
@@ -286,7 +266,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
-        // Reverse order runs the throwing hook first; the remaining hook must still release its resources.
         Assert.Equal("first", string.Join(",", calls));
         Assert.NotNull(error);
         Assert.Contains("teardown boom", error!);
@@ -345,9 +324,6 @@ public sealed class SessionLifecycleRunnerTests
             ]);
         await OpenSessionAsync(runner);
 
-        // Cancellation must not stop the remaining hooks from releasing their resources, but it must
-        // not be dropped either: a cancelled close reporting as a clean session is the bug the engine's
-        // assembly teardown already avoids by handing its cancellation back to the run.
         await Assert.ThrowsAsync<OperationCanceledException>(() => runner.RunTeardownAsync(cts.Token));
         Assert.True(laterHookRan);
     }
@@ -372,7 +348,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunTeardownAsync(cts.Token);
 
-        // Adapters swallow cancellation, so rethrowing it here would lose the failure it coexists with.
         Assert.NotNull(error);
         Assert.Contains("teardown boom", error!);
         Assert.Contains("The test run was cancelled", error!);
@@ -397,8 +372,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
-        // An [After(Session)] hook may still read what a session-shared data source is holding, so the
-        // instances outlive every hook and are released only once the last one has run.
         Assert.Null(error);
         Assert.Equal("second,first,dispose", string.Join(",", calls));
     }
@@ -429,8 +402,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
-        // Session close has no sink, so a data source that failed to release its resources is only
-        // ever visible through the session result.
         Assert.NotNull(error);
         Assert.Contains("dispose boom", error!);
     }
@@ -457,9 +428,7 @@ public sealed class SessionLifecycleRunnerTests
         var runner = new SessionLifecycleRunner(
             () => throw new AggregateException("cleanup failed", new OutOfMemoryException()));
 
-        // The store reports several disposal failures as one aggregate, so classifying only the outer
-        // exception would turn running out of memory into a teardown message the session reports and
-        // moves past.
+        // The store reports several disposal failures as one aggregate.
         var exception = await Assert.ThrowsAsync<AggregateException>(
             () => runner.RunTeardownAsync(CancellationToken.None));
 
@@ -487,11 +456,6 @@ public sealed class SessionLifecycleRunnerTests
             ]);
         await OpenSessionAsync(runner);
 
-        // Cancellation is classified before anything else, so an OCE carrying a critical exception
-        // would be held as run cancellation and the failure inside it never looked at. Reverse order
-        // runs the throwing hook first, so what separates escaping from being held is whether teardown
-        // carried on afterwards: cancellation is held and the rest still runs, a critical failure is
-        // not caught at all and nothing after it happens.
         var exception = await Assert.ThrowsAsync<OperationCanceledException>(
             () => runner.RunTeardownAsync(cts.Token));
 
@@ -508,9 +472,6 @@ public sealed class SessionLifecycleRunnerTests
             [(_, _) => throw new TestSkippedException("no database available", new OutOfMemoryException())],
             null);
 
-        // A skip is the most swallowing branch in setup, and TestSkippedException takes an inner
-        // exception, so a hook could hand one a critical failure and have the session report every
-        // test as skipped while the process is out of memory.
         var exception = await Assert.ThrowsAsync<TestSkippedException>(
             () => runner.RunSetupOnceAsync(CancellationToken.None));
 
@@ -563,16 +524,12 @@ public sealed class SessionLifecycleRunnerTests
         var teardownCalls = 0;
         runner.AddMethods(null, [(_, _) => { teardownCalls++; return Task.CompletedTask; }]);
 
-        // Deliberately not opened: this is the state CreateTestSessionAsync leaves behind when the
-        // filter matches nothing, and it used to run [After(Session)] against a session that no
-        // [Before(Session)] had ever set up.
+        // Not opened: this is the state that a filter without matches leaves behind.
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
         Assert.Null(error);
         Assert.Equal(0, teardownCalls);
 
-        // The pairing covers the hooks, not the shared instances: expansion runs before the row-level
-        // filter, so a run that ends up selecting nothing can still have constructed one.
         Assert.True(disposed);
     }
 
@@ -589,9 +546,7 @@ public sealed class SessionLifecycleRunnerTests
             [(_, _) => { setupCalls++; return Task.CompletedTask; }],
             [(_, _) => { teardownCalls++; return Task.CompletedTask; }]);
 
-        // The gate's WaitAsync throws on an already-cancelled token, so RunSetupOnceAsync is called
-        // but no hook of it ever starts. Marking the session entered on the way in rather than inside
-        // the gated operation would run [After(Session)] against a session holding nothing.
+        // The gate throws on an already cancelled token, so no hook ever starts.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => runner.RunSetupOnceAsync(cts.Token));
         var error = await runner.RunTeardownAsync(CancellationToken.None);
@@ -611,9 +566,6 @@ public sealed class SessionLifecycleRunnerTests
 
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
-        // Entering the session is reaching the setup phase, not running a hook in it: a session that
-        // declares only [After(Session)] hooks has no first [Before(Session)] to start, and its
-        // teardown still has to run.
         Assert.Null(error);
         Assert.Equal(1, teardownCalls);
     }
@@ -639,10 +591,6 @@ public sealed class SessionLifecycleRunnerTests
         Assert.NotNull(await runner.RunSetupOnceAsync(CancellationToken.None));
         var error = await runner.RunTeardownAsync(CancellationToken.None);
 
-        // Setup stopped at the second hook, and the whole session is still one level, so every
-        // [After(Session)] hook unwinds in reverse declaration order. Cutting the after-list to a
-        // shorter prefix would need a pairing the registry does not emit, and would risk skipping an
-        // [After(Session)] whose [Before(Session)] did run.
         Assert.Equal("first", string.Join(",", setupCalls));
         Assert.Null(error);
         Assert.Equal("third,second,first", string.Join(",", teardownCalls));
@@ -670,9 +618,6 @@ public sealed class SessionLifecycleRunnerTests
             Console.SetError(original);
         }
 
-        // Silence is the outcome this must not have: a suite whose [After(Session)] hooks stopped
-        // running would otherwise look exactly like one whose hooks succeeded. Exactly one line, so a
-        // session that declares no [After(Session)] hook contributes nothing to say.
         var lines = captured.ToString()
             .Split('\n')
             .Where(static line => line.Contains("[After(LifecycleScope.Session)]"))
@@ -682,18 +627,14 @@ public sealed class SessionLifecycleRunnerTests
         Assert.Contains("Skipped 2", lines[0]);
     }
 
-    // Constructing the framework reads filter environment variables; see FilterEnvironmentConstraint.
     [Test]
     [NotInParallel(FilterEnvironmentConstraint.Key)]
     public async Task CreateTestSession_RefusesASecondSessionThatMatchesNoTestAsync()
     {
-        // A filter matching nothing is what makes the placement of the check observable: with no test
-        // case left, the session is created without ever reaching session setup, so a check that lived
-        // only in setup would let this second session open and fail at its close instead.
+        // Without a test case the session never reaches setup, which shows where the check has to be.
         using var framework = FilterEnvironmentConstraint.CreateFramework(namePattern: "nextunit.no.such.test");
 
-        // Asserted rather than assumed: if this filter ever stopped emptying the list, the test would
-        // still pass while covering the ordinary path instead of the one under test.
+        // If the filter ever stopped emptying the list, the test would silently cover another path.
         var messageBus = new RecordingMessageBus();
         await framework.DiscoverAsync(new SessionUid("session-reuse"), messageBus, CancellationToken.None);
         Assert.Equal(0, messageBus.TestNodeUpdates.Count);
@@ -713,8 +654,6 @@ public sealed class SessionLifecycleRunnerTests
         runner.ThrowIfSessionClosed();
         await runner.RunTeardownAsync(CancellationToken.None);
 
-        // A session whose filter matches no test never reaches session setup, so this is the only
-        // check the second such session would pass through.
         Assert.Throws<InvalidOperationException>(() => runner.ThrowIfSessionClosed());
     }
 
@@ -728,8 +667,6 @@ public sealed class SessionLifecycleRunnerTests
         await runner.RunSetupOnceAsync(CancellationToken.None);
         await runner.RunTeardownAsync(CancellationToken.None);
 
-        // The setup gate closed in the first session and is never reopened, so a second session would
-        // otherwise report a successful setup that never ran.
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => runner.RunSetupOnceAsync(CancellationToken.None));
         Assert.Equal(1, setupCalls);
@@ -744,8 +681,6 @@ public sealed class SessionLifecycleRunnerTests
         await runner.RunSetupOnceAsync(CancellationToken.None);
         await runner.RunTeardownAsync(CancellationToken.None);
 
-        // A skip reason outlives the session that recorded it, so a second session served by this
-        // instance would report every one of its tests skipped for the first session's reason.
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => runner.RunSetupOnceAsync(CancellationToken.None));
     }
@@ -778,11 +713,9 @@ public sealed class SessionLifecycleRunnerTests
         runner.AddMethods(null, [(_, _) => throw new InvalidOperationException("teardown boom")]);
         await OpenSessionAsync(runner);
 
-        // A hook that failed still ran, so the session is over either way and the claim is not released.
         Assert.NotNull(await runner.RunTeardownAsync(CancellationToken.None));
 
-        // The hook throws the same exception type, so the message is what separates the refusal from a
-        // second run of the hook.
+        // The hook throws the same exception type, so only the message tells the two apart.
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => runner.RunTeardownAsync(CancellationToken.None));
         Assert.Contains("already run", exception.Message);
@@ -834,9 +767,6 @@ public sealed class SessionLifecycleRunnerTests
         using var cts = new CancellationTokenSource();
         var sink = new CancellingSink(cts);
 
-        // The final report cancels the token and then returns normally, so no loop iteration is left to
-        // see it. Returning true here would send the caller home without ever reaching the engine, which
-        // is the only other place a run would notice.
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => runner.TryReportSessionSkipAsync(
                 [TestCaseDescriptorBuilder.For<SampleTestClass>("session.skip.cancelled").Build()],
@@ -844,10 +774,6 @@ public sealed class SessionLifecycleRunnerTests
                 cts.Token));
     }
 
-    /// <summary>
-    /// Cancels the run while reporting, then returns normally, standing in for a sink whose consumer
-    /// stops the run mid-report.
-    /// </summary>
     private sealed class CancellingSink : ITestExecutionSink
     {
         private readonly CancellationTokenSource _cts;

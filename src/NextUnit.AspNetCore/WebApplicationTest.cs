@@ -73,8 +73,7 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
                 }
             }
 
-            // An override can synchronously dispose this fixture on a different scheduler.
-            // Leave the resource lock free until we can publish or discard what it created.
+            // An override can dispose this fixture on another scheduler, so the resource lock stays free here.
             var created = create();
             lock (_resourceLock)
             {
@@ -256,8 +255,8 @@ public abstract class WebApplicationTest<TEntryPoint> : IDisposable, IAsyncDispo
     {
         TestWebApplicationFactory<TEntryPoint>? factory;
         HttpClient? client;
-        // A concurrent creator may still be using the factory. Only disposal requested
-        // by that creator itself can bypass the wait, including when Dispose offloads it.
+        // A concurrent creator may still be using the factory. Only disposal requested by that creator itself
+        // can bypass the wait, including when Dispose offloads it.
         if (_disposingFromCreation)
         {
             (factory, client) = DetachResources();

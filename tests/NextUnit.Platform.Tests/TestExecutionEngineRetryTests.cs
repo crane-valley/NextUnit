@@ -3,10 +3,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Behavior tests for selective retry: the <see cref="IRetryPolicy"/> decision point, the attempt
-/// number exposed on <see cref="ITestContext"/>, and what carries across attempts.
-/// </summary>
 public sealed class TestExecutionEngineRetryTests
 {
     [Test]
@@ -54,8 +50,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The compatibility default: without a policy every retriable failure is retried, so the
-        // budget is spent in full.
         Assert.Equal(3, attempts);
         Assert.Single(sink.Errors);
     }
@@ -81,7 +75,6 @@ public sealed class TestExecutionEngineRetryTests
         Assert.Equal(1, attempts);
         var error = Assert.Single(sink.Errors);
 
-        // The test's own exception is reported unchanged; declining a retry is not a failure of its own.
         Assert.Contains("not worth retrying", error.Exception.Message);
     }
 
@@ -97,7 +90,6 @@ public sealed class TestExecutionEngineRetryTests
             {
                 var attempt = Interlocked.Increment(ref attempts);
 
-                // Retriable twice, then a failure the policy refuses to retry.
                 throw attempt < 3
                     ? new TimeoutException("transient")
                     : new InvalidOperationException("permanent");
@@ -107,7 +99,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Two retries granted, then the third failure ends it with one attempt of budget unused.
         Assert.Equal(3, attempts);
         var error = Assert.Single(sink.Errors);
         Assert.Contains("permanent", error.Exception.Message);
@@ -127,8 +118,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Consulted after each failure that has a further attempt available, and never after the last:
-        // three attempts produce two decisions.
         Assert.Equal(2, policy.Decisions.Count);
 
         Assert.Equal(1, policy.Decisions[0].Attempt);
@@ -137,7 +126,6 @@ public sealed class TestExecutionEngineRetryTests
         Assert.Equal("boom", policy.Decisions[0].ExceptionMessage);
         Assert.Equal("retry.policy.context", policy.Decisions[0].FullyQualifiedName);
 
-        // The context handed to the policy belongs to the attempt that just failed.
         Assert.Equal(1, policy.Decisions[0].ContextRetryAttempt);
         Assert.Equal(2, policy.Decisions[1].ContextRetryAttempt);
     }
@@ -159,7 +147,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Two decisions, one instance: a stateful policy sees one test's attempts as one sequence.
         Assert.Equal(1, created);
     }
 
@@ -179,7 +166,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A passing test must not pay for a policy it never needs.
         Assert.Single(sink.Passed);
         Assert.Equal(0, created);
     }
@@ -201,12 +187,10 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A policy that cannot decide must not be read as either answer, so no further attempt runs.
         Assert.Equal(1, attempts);
         var error = Assert.Single(sink.Errors);
         var aggregate = AsAggregate(error.Exception);
 
-        // The test's own failure stays first so the policy failure cannot mask it.
         Assert.Equal(2, aggregate.InnerExceptions.Count);
         Assert.Contains("test boom", aggregate.InnerExceptions[0].Message);
         Assert.Contains("policy boom", aggregate.InnerExceptions[1].Message);
@@ -226,8 +210,6 @@ public sealed class TestExecutionEngineRetryTests
 
         var sink = new RecordingSink();
 
-        // The run token never fires, so the policy's own cancellation is a failure. Classifying it as
-        // run cancellation would make the adapters swallow it and report nothing.
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
         var error = Assert.Single(sink.Errors);
@@ -246,7 +228,6 @@ public sealed class TestExecutionEngineRetryTests
                 3,
                 () => new DelegatingRetryPolicy(context =>
                 {
-                    // The policy is the first place the cancelled run is observed.
                     cts.Cancel();
                     context.CancellationToken.ThrowIfCancellationRequested();
                     return true;
@@ -259,14 +240,9 @@ public sealed class TestExecutionEngineRetryTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => new TestExecutionEngine().RunAsync([test], sink, cts.Token));
 
-        // The run ending is not the policy failing, so nothing is reported against the test.
         Assert.Empty(sink.Errors);
     }
 
-    /// <summary>
-    /// A descriptor built by hand bypasses NU0017, and a suppressed diagnostic reaches the engine too,
-    /// so a non-positive budget must not abort the run with an internal error.
-    /// </summary>
     [Test]
     public async Task NonPositiveRetryCount_StillRunsTheTestOnceAsync()
     {
@@ -284,7 +260,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A node discovery advertised must still report, and it must report its real outcome.
         Assert.Equal(1, attempts);
         Assert.Single(sink.Passed);
         Assert.Empty(sink.Errors);
@@ -326,7 +301,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Every test runs an attempt, so the number is meaningful with or without [Retry].
         Assert.Equal(1, observed);
     }
 
@@ -359,7 +333,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Attempts run, not attempts budgeted: the difference is the whole point of a policy.
         var report = Assert.Single(sink.Reports);
         Assert.Contains("[NextUnit] Test failed after 2 of 5 attempts.", report.Output!);
     }
@@ -387,8 +360,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A timeout ends the sequence, so it is the last attempt the test runs and carries the count
-        // just as an exhausted budget does.
         Assert.Single(sink.Errors);
         var report = Assert.Single(sink.Reports);
         Assert.Contains("[NextUnit] Test failed after 2 of 3 attempts.", report.Output!);
@@ -406,8 +377,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The disposal failure is terminal, so attempt 1 is the last one; the output has to say so
-        // rather than leave the reader assuming the budget was spent.
         Assert.Single(sink.Errors);
         var report = Assert.Single(sink.Reports);
         Assert.Contains("[NextUnit] Test failed after 1 of 3 attempts.", report.Output!);
@@ -450,7 +419,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // The summary reports a failure, so a test that recovered must not carry one.
         Assert.Single(sink.Passed);
         var report = Assert.Single(sink.Reports);
         Assert.False(
@@ -470,8 +438,6 @@ public sealed class TestExecutionEngineRetryTests
                 3,
                 () => new DelegatingRetryPolicy(_ =>
                 {
-                    // The policy answers "retry" but the run ends while it is deciding. Its own answer
-                    // must not outrank the cancellation and start another attempt on a dead token.
                     cts.Cancel();
                     return true;
                 }))
@@ -502,7 +468,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // "after 1 of 1 attempts" on every ordinary failure would be noise.
         var report = Assert.Single(sink.Reports);
         Assert.False(
             (report.Output ?? "").Contains("[NextUnit] Test failed after", StringComparison.Ordinal),
@@ -529,8 +494,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Each attempt gets a fresh output capture, so a retried test does not accumulate the noise of
-        // the attempts that were discarded.
         var report = Assert.Single(sink.Reports);
         Assert.Contains("attempt 3", report.Output!);
         Assert.False(
@@ -557,8 +520,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // A retry is a fresh attempt with a fresh context, so the StateBag starts empty every time.
-        // State that must survive a retry belongs in the test class or in class-scope state.
         Assert.Equal(3, observed.Count);
         Assert.All(observed, static seen => Assert.False(seen, "The StateBag carried a value into the next attempt."));
     }
@@ -588,8 +549,6 @@ public sealed class TestExecutionEngineRetryTests
             var sink = new RecordingSink();
             await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-            // Artifacts live on the per-attempt context, so a discarded attempt's artifacts are
-            // discarded with it rather than piling up on the reported result.
             var report = Assert.Single(sink.Reports);
             var artifact = Assert.Single(report.Artifacts!);
             Assert.Equal(Path.GetFullPath(lastAttemptFile), artifact.FilePath);
@@ -636,8 +595,6 @@ public sealed class TestExecutionEngineRetryTests
         var sink = new RecordingSink();
         await new TestExecutionEngine().RunAsync([test], sink, CancellationToken.None);
 
-        // Every attempt is a full test execution: a new instance, its own setup, its own teardown, and
-        // its own disposal. The [After] hooks run per attempt even though every attempt failed.
         Assert.Equal(3, AttemptScopedInstance.Created);
         Assert.Equal(3, AttemptScopedInstance.Disposed);
         Assert.Equal(3, beforeCalls);
@@ -652,10 +609,6 @@ public sealed class TestExecutionEngineRetryTests
     }
 }
 
-/// <summary>
-/// Answers from a caller-supplied predicate and records what it was asked, flattened to values so an
-/// assertion cannot accidentally read a context after the attempt that owns it has ended.
-/// </summary>
 internal sealed class RecordingRetryPolicy : IRetryPolicy
 {
     private readonly Func<RetryContext, bool> _decide;
@@ -684,9 +637,6 @@ internal sealed class RecordingRetryPolicy : IRetryPolicy
         int ContextRetryAttempt);
 }
 
-/// <summary>
-/// Runs a caller-supplied decision, including one that throws.
-/// </summary>
 internal sealed class DelegatingRetryPolicy : IRetryPolicy
 {
     private readonly Func<RetryContext, bool> _decide;
@@ -696,18 +646,12 @@ internal sealed class DelegatingRetryPolicy : IRetryPolicy
     public ValueTask<bool> ShouldRetryAsync(RetryContext context) => ValueTask.FromResult(_decide(context));
 }
 
-/// <summary>
-/// Fails the decision, standing in for a policy whose own dependency is broken.
-/// </summary>
 internal sealed class ThrowingRetryPolicy : IRetryPolicy
 {
     public ValueTask<bool> ShouldRetryAsync(RetryContext context) =>
         throw new InvalidOperationException("policy boom");
 }
 
-/// <summary>
-/// Counts its own creation and disposal so a test can prove both happen once per attempt.
-/// </summary>
 internal sealed class AttemptScopedInstance : IDisposable
 {
     private static int _created;

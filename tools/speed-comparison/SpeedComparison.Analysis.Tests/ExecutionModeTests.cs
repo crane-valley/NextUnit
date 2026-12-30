@@ -2,7 +2,6 @@ using NextUnit;
 
 namespace SpeedComparison.Analysis.Tests;
 
-/// <summary>Separates execution-mode movement from participant-specific regressions.</summary>
 public class ExecutionModeTests
 {
     [Test]

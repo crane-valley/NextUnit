@@ -13,16 +13,9 @@ using NextUnit.Shared;
 
 namespace NextUnit.Generator;
 
-/// <summary>
-/// Source generator that discovers test methods and generates test registration code for the NextUnit framework.
-/// </summary>
 [Generator]
 public sealed class NextUnitGenerator : IIncrementalGenerator
 {
-    /// <summary>
-    /// Initializes the incremental source generator.
-    /// </summary>
-    /// <param name="context">The initialization context for the generator.</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var declarations = context.SyntaxProvider
@@ -33,8 +26,6 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             .Where(static test => test.HasValue)
             .Select(static (test, _) => test!.Value);
 
-        // A line move should regenerate only the small declaration table. The registry and its
-        // delegates depend on the method descriptors, never on a source position.
         var projectDirectory = context.AnalyzerConfigOptionsProvider.Select(static (provider, _) =>
             provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out var path)
                 ? path
@@ -43,21 +34,27 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             compilation.GetTypeByMetadataName("NextUnit.Internal.TestMethodMetadata") is not null)
             .Combine(projectDirectory)
             .Select(static (options, _) => options.Left && !string.IsNullOrEmpty(options.Right));
+
+        // The generator package does not depend on NextUnit.Core, so an older Core may lack the reader.
+        var planSupported = context.CompilationProvider.Select(static (compilation, _) =>
+            compilation.GetTypeByMetadataName("NextUnit.Internal.GeneratedTestPlan") is not null);
         var testMethods = declarations.Select(static (test, _) => test.Method).Collect()
-            .Combine(metadataEnabled);
+            .Combine(metadataEnabled)
+            .Combine(planSupported);
 
         var metadata = declarations.Select(static (test, _) => (test.Method.Id, test.Metadata)).Collect()
             .Combine(projectDirectory)
             .Combine(metadataEnabled)
-            .Select(static (input, _) => input.Right ? input.Left : default);
+            .Select(static (input, _) => input.Right ? input.Left : default)
+            .Combine(planSupported);
         context.RegisterSourceOutput(metadata, static (spc, input) =>
         {
-            var (methods, directory) = input;
+            var ((methods, directory), usePlan) = input;
             if (!methods.IsDefaultOrEmpty)
             {
                 // The ordinal must follow the same stable order as EmitRegistry, including overloads.
                 var ordered = methods.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => m.Metadata);
-                var source = MethodMetadataEmitter.Emit(ordered.ToImmutableArray(), directory);
+                var source = MethodMetadataEmitter.Emit(ordered.ToImmutableArray(), directory, usePlan);
                 spc.AddSource("GeneratedTestMetadata.g.cs", SourceText.From(source, Encoding.UTF8));
             }
         });
@@ -78,16 +75,11 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             .Where(static method => method is not null)
             .Select(static (method, _) => method!);
 
-        // Projected to a value model before it enters the pipeline: the options provider itself is a
-        // new instance on every compilation, so combining it directly would invalidate the source
-        // output on every keystroke, while the resolved value compares equal and keeps it cached.
         var registryOptions = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) => (
                 GeneratorOptions.ReadMaxTestCasesPerMethod(provider.GlobalOptions),
                 GeneratorOptions.ReadRegistryFlags(provider.GlobalOptions)));
 
-        // Collect() compares the batched arrays element-wise, and the descriptors are value models,
-        // so an edit that leaves the discovered tests unchanged leaves this input cached.
         var combined = testMethods
             .Combine(beforeMethods.Collect())
             .Combine(afterMethods.Collect())
@@ -95,8 +87,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(combined, static (spc, source) =>
         {
-            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), (maxTestCases, flags)) = source;
-            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, flags);
+            var (((((tests, emitMetadata), usePlan), beforeLifecycle), afterLifecycle), (maxTestCases, flags)) = source;
+            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, flags, usePlan);
         });
 
         var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
@@ -244,14 +236,6 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             unreachableType);
     }
 
-    /// <summary>
-    /// Builds the descriptor for one lifecycle attribute kind.
-    /// </summary>
-    /// <remarks>
-    /// [Before] and [After] arrive from separate providers, so a method carrying both yields two
-    /// descriptors. Every consumer selects methods by scope, and a scope is only ever filled from
-    /// one of the two providers, so the emitted arrays keep their declaration order.
-    /// </remarks>
     private static LifecycleMethodDescriptor? TransformLifecycleMethod(
         GeneratorAttributeSyntaxContext context,
         bool isBefore)
@@ -273,9 +257,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         IMethodSymbol methodSymbol,
         KnownReturnTypes knownTypes)
     {
-        // The shared classifier reports async void as Void because the analyzers report it
-        // through AsyncVoidTestAnalyzer instead. The generator cannot emit an awaitable delegate
-        // for it, so it rejects the case here before classifying.
+        // The shared classifier reports async void as Void because AsyncVoidTestAnalyzer covers it, but
+        // no awaitable delegate can be emitted for it.
         if (methodSymbol.IsAsync && methodSymbol.ReturnsVoid)
         {
             return MethodReturnKind.Unsupported;
@@ -295,13 +278,12 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         (int Cap, string? UnusableValue) maxTestCasesPerMethod,
         bool emitMetadata,
-        (bool GenerateIndex, bool CompactRepeats) flags)
+        (bool GenerateIndex, bool CompactRepeats) flags,
+        bool usePlan)
     {
         if (maxTestCasesPerMethod.UnusableValue is { } unusableValue)
         {
-            // Reported, and then the default cap is applied and the registry emitted anyway. The
-            // error already fails the build; emitting nothing on top of it would bury NEXTUNIT014
-            // under a CS0246 for every symbol the missing registry was supposed to declare.
+            // Emitting nothing would bury NEXTUNIT014 under a CS0246 for every missing symbol.
             context.ReportDiagnostic(Diagnostic.Create(
                 GeneratorDiagnosticDescriptors.TestCaseExpansionLimitOverrideUnusable,
                 Location.None,
@@ -309,15 +291,12 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
                 TestCaseExpansionPolicy.DefaultMaxTestCasesPerMethod));
         }
 
-        // Ordinal ordering by test id keeps the emitted registry stable across compilations,
-        // which is what lets the snapshot tests compare generated text byte for byte.
         var allTests = tests
             .OrderBy(descriptor => descriptor.Id, StringComparer.Ordinal)
             .Select((method, index) => emitMetadata ? method.WithMetadataIndex(index) : method)
             .ToImmutableArray();
 
-        // Runs against every discovered test, before the expansion filter drops any of them, so a
-        // method that is dropped for being oversized still counts as a resolved [DependsOn] target.
+        // Before the expansion filter, so an oversized method still counts as a [DependsOn] target.
         TestMethodValidator.ValidateDependencies(context, allTests);
         LifecycleMethodValidator.ValidateAll(context, allTests, beforeLifecycle, afterLifecycle);
 
@@ -326,10 +305,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         TestMethodValidator.ValidateCaseIds(context, emittableTests);
 
-        // The cap the registry carries is the one this compilation actually enforced, so a build that
-        // reported NEXTUNIT014 emits the default it fell back to rather than the value it refused.
         var source = RegistryEmitter.Emit(
-            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, flags);
+            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, flags, usePlan);
         context.AddSource("GeneratedTestRegistry.g.cs", SourceText.From(source, Encoding.UTF8));
     }
 
@@ -353,10 +330,7 @@ internal static class Program
     }
 }";
 
-        // The verbatim literal carries whatever newlines this file had when the generator was
-        // compiled, which depends on the checkout's line-ending normalization. Normalizing to LF
-        // keeps Program.g.cs byte-identical everywhere and matches the registry emitter, so both
-        // generated files share one newline convention.
+        // The literal has the line endings of the checkout that built the generator.
         context.AddSource("Program.g.cs", SourceText.From(NormalizeNewlines(source), Encoding.UTF8));
     }
 

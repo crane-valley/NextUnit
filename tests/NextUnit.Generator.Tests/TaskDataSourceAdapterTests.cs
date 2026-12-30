@@ -3,16 +3,8 @@ using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
-/// <summary>
-/// Covers the runtime half of a task-wrapped <c>[TestData]</c> source that offers more than one row
-/// type: the descriptors here are built by hand exactly as the generator emits them, so the adapter
-/// and the expander are exercised without going through a full generator run.
-/// </summary>
 public sealed class TaskDataSourceAdapterTests
 {
-    /// <summary>
-    /// The arm the converter names is the arm the run reads, which is the point of the converter.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SourceWithTwoArms_ReadsTheNamedArmAsync()
     {
@@ -30,12 +22,6 @@ public sealed class TaskDataSourceAdapterTests
         Assert.Equal(new object?[] { TypedArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// The same source read the way the two-argument call reads it, pinning what the converter
-    /// changes: the awaited collection is enumerated through the non-generic <c>IEnumerable</c>,
-    /// which dispatches to whatever the source type mapped that interface to -- here the arm nothing
-    /// validated.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_SourceWithTwoArms_ReadUntyped_ReadsTheNonGenericArmAsync()
     {
@@ -50,10 +36,6 @@ public sealed class TaskDataSourceAdapterTests
         Assert.Equal(new object?[] { UntypedArmValue }, testCase.Arguments);
     }
 
-    /// <summary>
-    /// A converter that finds no collection to read reports what a member completing with a null
-    /// collection reports, rather than a <c>NullReferenceException</c> from inside the enumeration.
-    /// </summary>
     [Fact]
     public async Task ExpandAsync_ConverterReturningNull_ReportsTheNullCollectionAsync()
     {
@@ -71,11 +53,6 @@ public sealed class TaskDataSourceAdapterTests
         Xunit.Assert.Contains("null collection", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A null converter is refused where a null source already is, and at the same moment: both
-    /// overloads hand the enumerable back before anything is read, so the check runs on the first
-    /// move rather than at the call.
-    /// </summary>
     [Fact]
     public async Task FromTaskAsync_NullConverter_ThrowsOnTheFirstMoveAsync()
     {
@@ -114,10 +91,6 @@ public sealed class TaskDataSourceAdapterTests
         }
     }
 
-    /// <summary>
-    /// Implements the element interface twice, with a third, non-generic implementation that agrees
-    /// with the untyped arm -- the arm a runtime that reads through <c>IEnumerable</c> gets.
-    /// </summary>
     private sealed class DualRows : IEnumerable<object[]>, IEnumerable<TestDataRow<int>>
     {
         IEnumerator<object[]> IEnumerable<object[]>.GetEnumerator() => Untyped().GetEnumerator();

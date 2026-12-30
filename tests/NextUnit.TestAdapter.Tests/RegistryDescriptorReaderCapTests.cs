@@ -4,16 +4,6 @@ using Xunit;
 
 namespace NextUnit.TestAdapter.Tests;
 
-/// <summary>
-/// Pins the reflection half of the expansion cap contract: VSTest hands the adapter one source
-/// assembly at a time and can hold several in one process, so the cap has to come from the same
-/// registry type the descriptors did.
-/// </summary>
-/// <remarks>
-/// Reading it from <c>GeneratedTestRegistryStore.Current</c> instead would take whichever module
-/// initializer ran last, and one assembly's tests would be bounded by another assembly's
-/// <c>&lt;NextUnitMaxTestCasesPerMethod&gt;</c>.
-/// </remarks>
 public sealed class RegistryDescriptorReaderCapTests
 {
     [Fact]
@@ -28,10 +18,6 @@ public sealed class RegistryDescriptorReaderCapTests
         Assert.Throws<InvalidOperationException>(() => strict([descriptor]).ToList());
     }
 
-    /// <summary>
-    /// A registry generated before the property existed reports nothing, and the built-in default
-    /// applies rather than the read failing.
-    /// </summary>
     [Fact]
     public void CreateCombinedExpander_RegistryWithoutTheProperty_UsesTheBuiltInDefault()
     {
@@ -65,8 +51,7 @@ public sealed class RegistryDescriptorReaderCapTests
         public void Run(int only) => _ = only;
     }
 
-    // Shaped like the generated registry's static surface, because that is what the adapter reads:
-    // a renamed property here fails these tests the way a renamed one in the emitter would.
+    // The adapter finds these properties by name.
     private static class GenerousRegistry
     {
         public static int MaxTestCasesPerMethod { get; } = 40;

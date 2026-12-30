@@ -1,8 +1,5 @@
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Demonstrates real-world testing scenarios combining multiple NextUnit features.
-/// </summary>
 public class RealWorldScenarioTests
 {
     private static HttpClient? _httpClient;
@@ -68,9 +65,6 @@ public class RealWorldScenarioTests
     }
 }
 
-/// <summary>
-/// Demonstrates test ordering with dependencies.
-/// </summary>
 public class OrderedIntegrationTests
 {
     private static bool _initialized;
@@ -112,16 +106,13 @@ public class OrderedIntegrationTests
     }
 }
 
-/// <summary>
-/// Demonstrates parallel control for resource-intensive tests.
-/// </summary>
 [ParallelLimit(2)]
 public class ResourceIntensiveTests
 {
     [Test]
     public async Task HeavyComputation1Async()
     {
-        await Task.Delay(100); // Simulate heavy work
+        await Task.Delay(100);
         var result = PerformComputation();
         Assert.True(result > 0);
     }
@@ -129,7 +120,7 @@ public class ResourceIntensiveTests
     [Test]
     public async Task HeavyComputation2Async()
     {
-        await Task.Delay(100); // Simulate heavy work
+        await Task.Delay(100);
         var result = PerformComputation();
         Assert.True(result > 0);
     }
@@ -137,7 +128,7 @@ public class ResourceIntensiveTests
     [Test]
     public async Task HeavyComputation3Async()
     {
-        await Task.Delay(100); // Simulate heavy work
+        await Task.Delay(100);
         var result = PerformComputation();
         Assert.True(result > 0);
     }
@@ -148,9 +139,6 @@ public class ResourceIntensiveTests
     }
 }
 
-/// <summary>
-/// Demonstrates exception testing.
-/// </summary>
 public class ExceptionHandlingTests
 {
     [Test]

@@ -2,10 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace NextUnit.Core.Tests;
 
-/// <summary>
-/// Behavioral tests for the runtime skip assertions. Platform-specific skips are
-/// verified against the actual current OS so the suite behaves correctly on any host.
-/// </summary>
 public class AssertSkipTests
 {
     [Test]

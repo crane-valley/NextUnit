@@ -8,70 +8,29 @@ using NextUnit.Core;
 
 namespace NextUnit.Internal;
 
-/// <summary>
-/// Defines a sink for reporting test execution results.
-/// </summary>
 internal interface ITestExecutionSink
 {
-    /// <summary>
-    /// Reports that a test has passed successfully.
-    /// </summary>
-    /// <param name="test">The test case that passed.</param>
-    /// <param name="details">Output, attachments and timing for an executed test.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
     public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default);
 
-    /// <summary>
-    /// Reports that a test has failed due to an assertion failure.
-    /// </summary>
-    /// <param name="test">The test case that failed.</param>
-    /// <param name="ex">The assertion exception that caused the failure.</param>
-    /// <param name="details">Output, attachments and timing for an executed test.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
     public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default);
 
-    /// <summary>
-    /// Reports that a test encountered an unexpected error.
-    /// </summary>
-    /// <param name="test">The test case that encountered an error.</param>
-    /// <param name="ex">The exception that was thrown.</param>
-    /// <param name="details">Output, attachments and timing for an executed test.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
     public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default);
 
-    /// <summary>
-    /// Reports that a test was skipped.
-    /// </summary>
-    /// <param name="test">The test case that was skipped.</param>
-    /// <param name="details">Output, attachments and timing for an executed test.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
     public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default);
 }
 
-/// <summary>
-/// Orchestrates the execution of test cases with support for dependencies, parallelism, and lifecycle hooks.
-/// </summary>
 internal sealed class TestExecutionEngine
 {
     private static readonly ConditionalWeakTable<Assembly, string> _assemblyNames = new();
     private readonly ConcurrentDictionary<Type, ClassExecutionContext> _classContexts = new();
 
-    // RunAsync owns setup through cleanup. Only the workers within a run share the class fixtures.
     private int _runInProgress;
-    // A run owns the engine until cleanup completes. All attempts use the same snapshot.
     private int _outputLimit;
     private Dictionary<ITestDataReference, object?[]>? _loadedArguments;
     private string? _assemblySkipReason;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
 
-    /// <summary>
-    /// Sets global lifecycle methods for Assembly scope.
-    /// These methods are collected globally across all test classes and should be called
-    /// before RunAsync to ensure proper Assembly lifecycle execution.
-    /// </summary>
-    /// <param name="beforeMethods">Methods to run before any test in the assembly.</param>
-    /// <param name="afterMethods">Methods to run after all tests in the assembly.</param>
     public void SetGlobalAssemblyLifecycle(
         IReadOnlyList<LifecycleMethodDelegate>? beforeMethods,
         IReadOnlyList<LifecycleMethodDelegate>? afterMethods)
@@ -87,27 +46,12 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Runs a collection of test cases asynchronously.
-    /// </summary>
-    /// <param name="testCases">The test cases to execute.</param>
-    /// <param name="sink">The sink for reporting test results.</param>
-    /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
-    /// <returns>A task that represents the asynchronous execution operation.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when another run is already in progress on this engine instance.
-    /// </exception>
-    /// <remarks>
-    /// The engine owns class and assembly state through cleanup. Await the previous run on this
-    /// instance before starting another, or use a separate engine. Tests within a run can overlap.
-    /// </remarks>
     public async Task RunAsync(
         IEnumerable<TestCaseDescriptor> testCases,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
-        // Claimed before anything else, in particular before enumerating testCases: a claim made after
-        // an argument that throws would never reach a release and would strand the engine forever.
+        // Claimed before testCases is enumerated. If that threw first, nothing would release a later claim.
         if (Interlocked.CompareExchange(ref _runInProgress, 1, 0) != 0)
         {
             throw new InvalidOperationException(
@@ -123,8 +67,6 @@ internal sealed class TestExecutionEngine
         finally
         {
             _loadedArguments = null;
-            // Released here rather than in the run body's own finally, so that everything the claim
-            // covers - argument enumeration, graph building, the run, and cleanup - is inside it.
             Interlocked.Exchange(ref _runInProgress, 0);
         }
     }
@@ -137,25 +79,15 @@ internal sealed class TestExecutionEngine
         _outputLimit = TestOutputCapture.ResolveLimit();
         var testCasesList = testCases.ToList();
 
-        // As early in the run as it can be: before the try/finally below and before assembly setup,
-        // so a deferred source sees as little of the lifecycle as possible. It cannot see none of
-        // it -- under Microsoft.Testing.Platform session setup has already run by the time a run
-        // request reaches the engine, whereas an eager source is read while the test list is built,
-        // before that -- which is why the ordering is documented as differing between the two modes
-        // rather than claimed to match. Being outside the try is safe precisely because nothing has
-        // been set up yet: there is no cleanup for an escaping exception to skip.
+        // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
         HashSet<TestCaseId>? unsuccessfulMethods = null;
         if (testCasesList.Exists(RequiresDeferredExpansion))
         {
             (testCasesList, unsuccessfulMethods) = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
         }
 
-        // Note: Assembly lifecycle methods should be set via SetGlobalAssemblyLifecycle before calling RunAsync.
-        // This ensures global lifecycle methods from all test classes are properly collected.
-
         var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
-        // Request filtering and graph validation must finish before any load. A stale batch must
-        // fail before any of its tests can run, including those whose inputs were read first.
+        // A stale batch must fail before any of its tests runs, so validation comes before the first load.
         if (testCasesList.Exists(static test => test.DataRequest is not null && !test.IsSkipped) &&
             !await PrepareTestDataAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false))
         {
@@ -163,9 +95,7 @@ internal sealed class TestExecutionEngine
         }
         var trackingSink = plan.Tracker is null ? sink : new OutcomeTrackingSink(sink, plan.Tracker);
 
-        // Capture the run-body exception rather than letting it propagate directly, so cleanup failures
-        // can be surfaced alongside it. Throwing from the finally would overwrite an in-flight exception
-        // (including critical ones); merging happens after the finally instead.
+        // Captured, because throwing from a finally would overwrite the exception in flight.
         ExceptionDispatchInfo? bodyFailure = null;
         ExceptionDispatchInfo? cleanupCritical = null;
         OperationCanceledException? cleanupCancellation = null;
@@ -188,8 +118,6 @@ internal sealed class TestExecutionEngine
 
             if (setupFailure is not null)
             {
-                // Only expanded cases remain here. Failed or empty deferred sources already
-                // received their terminal result before assembly setup.
                 var reported = false;
                 foreach (var test in testCasesList)
                 {
@@ -219,8 +147,7 @@ internal sealed class TestExecutionEngine
                 }
             }
 
-            // The last (or only) test may ignore the token and complete normally, leaving no further
-            // loop iteration to observe cancellation; surface it here so a cancelled run does not pass.
+            // The last test may ignore the token, and no further iteration would notice the cancellation.
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception ex)
@@ -229,8 +156,6 @@ internal sealed class TestExecutionEngine
         }
         finally
         {
-            // Run each cleanup phase under its own guard: a critical exception escaping one phase must
-            // not skip the next, nor mask a critical run-body exception (resolved after the finally).
             try
             {
                 if (!_classContexts.IsEmpty)
@@ -261,18 +186,15 @@ internal sealed class TestExecutionEngine
             _assemblySkipReason = null;
         }
 
-        // A critical run-body exception (OOM, stack overflow, ...) must propagate alone and unmasked.
+        // A critical exception must propagate alone and unmasked.
         if (bodyFailure is not null && ExceptionHelper.IsCriticalFailure(bodyFailure.SourceException))
         {
             bodyFailure.Throw();
         }
 
-        // The body was non-critical (or absent), so a critical exception escaping cleanup surfaces next.
         cleanupCritical?.Throw();
 
-        // Cancellation may first fire during cleanup itself (e.g. the final teardown hook cancels the
-        // token and returns normally). No hook threw, so nothing was recorded and the pre-cleanup check
-        // ran too early; synthesize the cancellation so the cancelled run does not complete successfully.
+        // The final teardown hook can cancel the token and return normally, so nothing has recorded it.
         var bodyIsRunCancellation = bodyFailure?.SourceException is OperationCanceledException bodyOce
             && IsRunCancellation(bodyOce, cancellationToken);
         if (cancellationToken.IsCancellationRequested && cleanupCancellation is null && !bodyIsRunCancellation)
@@ -292,8 +214,7 @@ internal sealed class TestExecutionEngine
     private async ValueTask<bool> PrepareTestDataAsync(
         List<TestCaseDescriptor> cases, ITestExecutionSink sink, CancellationToken token)
     {
-        // Never attach loaded values to a cached discovery descriptor. Repeats and retries within
-        // this run share one read, while a later request must verify the current revision again.
+        // Never keep loaded values on the cached descriptor: a later request must verify the revision again.
         var loaded = new Dictionary<ITestDataReference, object?[]>(ReferenceEqualityComparer.Instance);
         foreach (var test in cases)
         {
@@ -308,7 +229,6 @@ internal sealed class TestExecutionEngine
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // A loader can finish with a storage error after cancellation has won the run.
                 token.ThrowIfCancellationRequested();
                 await ReportFinalExceptionAsync(test, sink, ex, token, forceError: true).ConfigureAwait(false);
                 foreach (var other in cases)
@@ -328,31 +248,6 @@ internal sealed class TestExecutionEngine
         return true;
     }
 
-    /// <summary>
-    /// Replaces every deferred data source placeholder with the rows it stands for.
-    /// </summary>
-    /// <remarks>
-    /// Deferred enumeration is the one runtime expansion that does not happen at discovery, so this
-    /// is where it lands. Scheduling, retry and reporting can then work with ordinary test cases
-    /// regardless of whether a dependency graph is needed.
-    /// <para>
-    /// A source that fails is reported as an error on its own placeholder rather than aborting the
-    /// run. There are no rows to attribute the failure to, and one unreachable data source must not
-    /// cost the user every other test in the assembly; the eager path can afford to fail discovery
-    /// outright because nothing has started running yet, which is no longer true here.
-    /// </para>
-    /// <para>
-    /// A placeholder whose test is already skipped is left as it is. Its rows would all be reported
-    /// skipped, so enumerating them would pay the full cost of the source to produce nothing but a
-    /// longer list of skips.
-    /// </para>
-    /// <para>
-    /// Every placeholder therefore leaves this method either replaced by rows or reported to the
-    /// sink. That is the invariant the deferred path owes the adapters: a node that discovery
-    /// advertised must not vanish during the run, because a run missing it would still report
-    /// success.
-    /// </para>
-    /// </remarks>
     private static async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
         List<TestCaseDescriptor> testCases,
         ITestExecutionSink sink,
@@ -371,19 +266,13 @@ internal sealed class TestExecutionEngine
 
             IReadOnlyList<TestCaseDescriptor> rows;
 
-            // The try covers the expansion and nothing else. Reporting from inside it would let a
-            // sink failure be caught by the handler below, which would then re-report the same test
-            // as a data source error: the sink's own failure would be hidden behind an invented
-            // expansion failure that never happened.
+            // Only the expansion is inside the try, or a sink failure would be reported as a data source error.
             try
             {
                 rows = await TestDataExpander
                     .ExpandDeferredAsync(testCase.DeferredDataSource!, cancellationToken)
                     .ConfigureAwait(false);
             }
-            // Run cancellation is excluded by the filter rather than caught and rethrown: it is the
-            // run ending, not this source failing, and a filter leaves it to propagate without the
-            // handler ever running -- which keeps the first-chance debugger behavior intact.
             catch (Exception ex) when (
                 !ExceptionHelper.IsCriticalFailure(ex) &&
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
@@ -395,10 +284,7 @@ internal sealed class TestExecutionEngine
 
             if (rows.Count == 0)
             {
-                // Discovery already advertised this placeholder, so dropping it silently would leave
-                // a test the user can see and select but that never reports anything, and a run
-                // missing it entirely would still pass. Reported as skipped rather than failed to
-                // match the eager path, where a source with no rows produces no tests, not an error.
+                // Discovery already showed this placeholder, so it must report something. Skipped matches a source without rows.
                 await sink.ReportSkippedAsync(
                     testCase.WithSkipReason(
                         $"The deferred data source '{testCase.DeferredDataSource!.DataSourceName}' produced no rows."))
@@ -407,13 +293,7 @@ internal sealed class TestExecutionEngine
                 continue;
             }
 
-            // The rows are copied into the run's single list rather than the expander writing
-            // straight into it. That leaves the returned list alive for the length of one copy, and
-            // the alternative was considered and rejected: appending in place means a group whose
-            // source fails halfway has already contributed rows that would have to be truncated
-            // back out, trading a short-lived array of references -- eight bytes per row, against
-            // rows that are referenced once and shared -- for a new failure mode on the path where
-            // failures are expected. DependencyGraph.Build needs one list either way.
+            // Appending in place would leave partial rows behind when a source fails halfway.
             expanded.AddRange(rows);
         }
 
@@ -423,19 +303,13 @@ internal sealed class TestExecutionEngine
     private static bool RequiresDeferredExpansion(TestCaseDescriptor testCase) =>
         testCase.DeferredDataSource is not null && !testCase.IsSkipped;
 
-    /// <summary>
-    /// Surfaces the run-body exception together with any cleanup failures so that neither run
-    /// cancellation nor a coexisting teardown/report failure is silently lost.
-    /// </summary>
     private static void ThrowCombinedFailure(
         Exception? bodyException,
         OperationCanceledException? cleanupCancellation,
         List<Exception> cleanupFailures,
         CancellationToken cancellationToken)
     {
-        // A body OCE counts as run cancellation only when it is genuine run cancellation; an OCE carrying
-        // a foreign token (e.g. a setup hook or sink throwing its own) is a normal failure. Represent
-        // cancellation once, whether observed by the run body or during cleanup.
+        // An OperationCanceledException with a foreign token is a normal failure, not run cancellation.
         OperationCanceledException? bodyCancellation =
             bodyException is OperationCanceledException oce && IsRunCancellation(oce, cancellationToken)
                 ? oce
@@ -445,7 +319,6 @@ internal sealed class TestExecutionEngine
         var failures = new List<Exception>();
         if (bodyException is not null && !ReferenceEquals(bodyException, bodyCancellation))
         {
-            // Wrap a non-run OCE so it is not mistaken for run cancellation (which adapters swallow).
             failures.Add(RunCancellationClassifier.ToFailure(
                 bodyException,
                 "A run operation threw OperationCanceledException that does not represent run cancellation."));
@@ -455,7 +328,6 @@ internal sealed class TestExecutionEngine
 
         if (failures.Count == 0)
         {
-            // Pure cancellation, or a completely clean run.
             if (cancellation is not null)
             {
                 ExceptionDispatchInfo.Capture(cancellation).Throw();
@@ -485,13 +357,6 @@ internal sealed class TestExecutionEngine
             all);
     }
 
-    /// <summary>
-    /// Executes a batch of tests in parallel with the specified degree of parallelism.
-    /// </summary>
-    /// <param name="batch">The batch of tests to execute.</param>
-    /// <param name="sink">The sink for reporting test results.</param>
-    /// <param name="cancellationToken">A cancellation token to observe.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
     private async Task ExecuteBatchAsync(
         TestBatch batch,
         ITestExecutionSink sink,
@@ -508,9 +373,6 @@ internal sealed class TestExecutionEngine
             return;
         }
 
-        // Handle skip batches - tests skipped due to failed dependencies.
-        // These tests have already been marked with skip reasons via WithSkipReason("Dependency failed")
-        // in ParallelScheduler.GetExecutionBatchesAsync before being yielded as a skip batch.
         if (batch.IsSkipBatch)
         {
             foreach (var test in batch.Tests)
@@ -523,26 +385,21 @@ internal sealed class TestExecutionEngine
 
         if (batch.IsSerial || batch.MaxDegreeOfParallelism == 1)
         {
-            // Execute serially
             foreach (var test in batch.Tests)
             {
-                // Stop starting new tests once the run is cancelled, even if the previous test
-                // ignored the token and returned normally.
                 cancellationToken.ThrowIfCancellationRequested();
                 await ExecuteSingleAsync(test, sink, cancellationToken).ConfigureAwait(false);
             }
         }
         else
         {
-            // Execute in parallel with limit
             var options = new ParallelOptions
             {
                 MaxDegreeOfParallelism = batch.MaxDegreeOfParallelism,
                 CancellationToken = cancellationToken
             };
 
-            // Parallel.ForEachAsync can surface just one worker error, or only cancellation.
-            // Keep the original faults until every worker has unwound.
+            // Parallel.ForEachAsync can surface just one worker error, or only the cancellation.
             ConcurrentQueue<Exception>? faults = null;
             try
             {
@@ -575,15 +432,10 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Executes assembly-level setup methods.
-    /// </summary>
     private async Task<Exception?> ExecuteAssemblySetupAsync(CancellationToken cancellationToken)
     {
         try
         {
-            // Assembly lifecycle methods are always static (enforced by generator),
-            // so the instance parameter is unused. We pass null for efficiency.
             foreach (var beforeMethod in _assemblyBeforeMethods)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -605,23 +457,12 @@ internal sealed class TestExecutionEngine
         return null;
     }
 
-    /// <summary>
-    /// Executes assembly-level teardown methods.
-    /// </summary>
-    /// <returns>
-    /// The run cancellation observed during teardown (if any) and every sink-reporting failure, so the
-    /// caller can surface a teardown failure even when it could not be delivered to the sink.
-    /// </returns>
     private async Task<(OperationCanceledException? Cancellation, List<Exception> Failures)> ExecuteAssemblyTeardownAsync(
         List<TestCaseDescriptor> testCases, ITestExecutionSink sink, CancellationToken cancellationToken)
     {
         OperationCanceledException? cancellation = null;
         var failures = new List<Exception>();
 
-        // Assembly lifecycle methods are always static (enforced by generator),
-        // so the instance parameter is unused. We pass null for efficiency.
-        // Catch per hook so a hook observing cancellation (or failing) still runs every remaining hook;
-        // the first such failure is returned so the run does not silently complete as successful.
         foreach (var afterMethod in _assemblyAfterMethods)
         {
             try
@@ -630,14 +471,10 @@ internal sealed class TestExecutionEngine
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
             {
-                // Genuine run cancellation (the OCE carries the run token).
                 cancellation ??= ex;
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // An OCE carrying a different token (or none) is the hook's own unrelated cancellation.
-                // Wrap it in a non-OCE so it is surfaced as a teardown failure rather than being
-                // mistaken for run cancellation (which downstream adapters swallow).
                 failures.Add(RunCancellationClassifier.ToFailure(
                     ex,
                     "An assembly teardown method threw OperationCanceledException that does not represent run cancellation."));
@@ -653,8 +490,6 @@ internal sealed class TestExecutionEngine
             return (cancellation, failures);
         }
 
-        // Aggregate all hook failures into a single node so multiple failures do not collide on the
-        // same "[AssemblyTeardown]" identity.
         var teardownNode = CreateAssemblyScopeTest(testCases[0], "AssemblyTeardown");
         var error = failures.Count == 1
             ? failures[0]
@@ -669,8 +504,6 @@ internal sealed class TestExecutionEngine
         {
             Diagnostics.SafeWriteError($"[NextUnit] Failed to report assembly teardown error for '{teardownNode.Id.Value}'", ex);
 
-            // Preserve BOTH the original teardown error and the sink failure; reporting the sink failure
-            // alone would silently lose the teardown exception it was carrying.
             return (cancellation, new List<Exception>
             {
                 new AggregateException(
@@ -679,14 +512,6 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Builds a synthetic node describing an assembly-scope failure.
-    /// </summary>
-    /// <remarks>
-    /// Reporting through the sink makes the failure visible as a test result in every adapter, instead
-    /// of only surfacing as an exception thrown out of <see cref="RunAsync"/> that adapters cannot
-    /// attribute to anything.
-    /// </remarks>
     private static TestCaseDescriptor CreateAssemblyScopeTest(
         TestCaseDescriptor representativeTest,
         string scope)
@@ -704,19 +529,11 @@ internal sealed class TestExecutionEngine
         };
     }
 
-    /// <summary>
-    /// Executes a single test case with its lifecycle hooks.
-    /// </summary>
-    /// <param name="testCase">The test case to execute.</param>
-    /// <param name="sink">The sink for reporting the test result.</param>
-    /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
-    /// <returns>A task that represents the asynchronous execution operation.</returns>
     private async Task ExecuteSingleAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
-        // Handle pre-execution skip conditions
         var skipResult = await CheckSkipConditionsAsync(testCase, sink, cancellationToken).ConfigureAwait(false);
         if (skipResult.ShouldReturn)
         {
@@ -726,23 +543,17 @@ internal sealed class TestExecutionEngine
         await ExecuteWithRetryAsync(testCase, sink, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Checks pre-execution skip conditions for a test case.
-    /// </summary>
-    /// <returns>A result indicating whether the test should be skipped and execution should return.</returns>
     private async Task<SkipCheckResult> CheckSkipConditionsAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
-        // Check if test is skipped (compile-time)
         if (testCase.IsSkipped)
         {
             await sink.ReportSkippedAsync(testCase).ConfigureAwait(false);
             return SkipCheckResult.Skip;
         }
 
-        // Check if assembly setup requested skip
         if (_assemblySkipReason is not null)
         {
             await sink.ReportSkippedAsync(testCase.WithSkipReason(_assemblySkipReason)).ConfigureAwait(false);
@@ -767,22 +578,10 @@ internal sealed class TestExecutionEngine
         {
             if (classContext.SetupFailure is { } setupFailure)
             {
-                // Reported on this test's own node, once per test, rather than on a synthetic class
-                // node like [ClassTeardown]: that node exists because a cleanup failure happens after
-                // the tests and cannot be attributed to one without retroactively failing a test that
-                // already passed, whereas the tests of a class whose setup failed provably did not run
-                // and are all nodes the adapter already discovered. Reported failed rather than
-                // skipped, so a broken fixture cannot pass as a green run.
-                //
-                // The setup exception is passed on as it was thrown. A wrapper naming the class was
-                // rejected: the VSTest adapter records only the outer Message and StackTrace, so it
-                // would replace what broke with prose and the hook's stack trace with the null one an
-                // exception that was never thrown carries.
                 await ReportFinalExceptionAsync(testCase, sink, setupFailure, cancellationToken, forceError: true).ConfigureAwait(false);
                 return SkipCheckResult.Skip;
             }
 
-            // Check if class setup requested skip
             if (classContext.SkipReason is not null)
             {
                 await sink.ReportSkippedAsync(testCase.WithSkipReason(classContext.SkipReason)).ConfigureAwait(false);
@@ -793,9 +592,6 @@ internal sealed class TestExecutionEngine
         return SkipCheckResult.Continue;
     }
 
-    /// <summary>
-    /// Creates a new test context for the specified test case.
-    /// </summary>
     private TestContextCapture CreateTestContext(
         TestCaseDescriptor testCase,
         CancellationToken effectiveToken,
@@ -820,25 +616,15 @@ internal sealed class TestExecutionEngine
             output: testOutput);
     }
 
-    /// <summary>
-    /// Executes a test case with retry logic.
-    /// </summary>
     private async Task ExecuteWithRetryAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
-        // A non-positive count would leave the loop below with nothing to execute and fall through to
-        // its invariant throw, reporting an internal error for what is really a bad attempt budget.
-        // NU0017 rejects the value at the attribute, but a descriptor built by hand reaches the engine
-        // without passing an analyzer, and a suppressed diagnostic does too. Running the test once is
-        // the safe reading: a node discovery advertised must not vanish from the run, and the throw at
-        // the end of the loop keeps meaning "the engine broke" rather than "the user typed 0".
+        // A hand-built descriptor or a suppressed NU0017 can carry a count that would skip the loop.
         var maxAttempts = Math.Max(1, testCase.Retry.Count ?? 1);
         var retryDelayMs = testCase.Retry.DelayMs;
 
-        // Resolved once, before any attempt: whether a culture exists does not change between
-        // attempts, and a machine missing it should be reported once rather than retried.
         CultureInfo? declaredCulture;
         CultureInfo? declaredUICulture;
         try
@@ -855,22 +641,15 @@ internal sealed class TestExecutionEngine
             return;
         }
 
-        // Created on the first decision and reused for the rest of this test, so a policy sees the
-        // attempts of one test case as one sequence. Never shared with another test case: the field
-        // would then have to be synchronized, and a policy's state would leak across tests.
         IRetryPolicy? policy = null;
         var timer = new TestExecutionTimer();
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            // Entered per attempt rather than around the loop so every attempt starts from the
-            // declared culture: an attempt that changed it must not decide what the next one sees.
-            // Disposal covers every way an attempt ends - pass, failure, timeout, cancellation, and
-            // the early returns below - because the loop body is the using scope.
+            // Entered per attempt, so a culture changed by one attempt cannot affect the next.
             using var cultureScope = CultureScope.Enter(declaredCulture, declaredUICulture);
 
-            // A fresh timeout source per attempt makes [Timeout] a per-attempt budget; a single
-            // source shared across retries would leave later attempts starting already-cancelled.
+            // One source shared by all retries would start later attempts already cancelled.
             var budget = new AttemptBudget(attempt, maxAttempts, testCase.TimeoutMs);
             using var timeoutCts = testCase.TimeoutMs.HasValue
                 ? new CancellationTokenSource(testCase.TimeoutMs.Value)
@@ -892,18 +671,13 @@ internal sealed class TestExecutionEngine
                 return;
             }
 
-            // If the run was cancelled during this attempt, abort instead of retrying or reporting a
-            // spurious error: a normal exception from a cancelled attempt is superseded by cancellation,
-            // and later attempts would otherwise start on the already-cancelled token.
+            // Run cancellation supersedes the failure of the attempt it interrupted.
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Exception is guaranteed non-null because AttemptResult.Retriable(Exception) requires non-null parameter
             var failure = attemptResult.Exception
                 ?? throw new InvalidOperationException("Retriable attempt result must have a non-null exception.");
 
-            // Non-terminal failure - check if we should retry. The policy is asked only when a further
-            // attempt actually exists: after the last one the answer cannot change anything, and asking
-            // anyway would let a throwing policy turn an ordinary failure into an aggregate.
+            // After the last attempt, a throwing policy could only turn an ordinary failure into an aggregate.
             if (attempt < maxAttempts)
             {
                 var decision = await EvaluateRetryDecisionAsync(
@@ -916,16 +690,11 @@ internal sealed class TestExecutionEngine
                     cancellationToken).ConfigureAwait(false);
                 policy = decision.Policy;
 
-                // The decision may be asynchronous, so the run can be cancelled while it is awaited.
-                // Checked again here for the same reason as after the attempt itself: without it a
-                // "yes" would start the next attempt on an already-cancelled token, and a "no" or a
-                // policy failure would report a test failure that cancellation has superseded.
+                // The run can be cancelled while the policy decides.
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (decision.PolicyFailure is not null)
                 {
-                    // A policy that failed decided nothing, so retrying would be guessing. Report both,
-                    // the test's own failure first so the policy failure cannot mask it.
                     AppendAttemptSummary(testOutput, budget);
                     await ReportFinalExceptionAsync(
                         testCase,
@@ -941,7 +710,6 @@ internal sealed class TestExecutionEngine
 
                 if (decision.ShouldRetry)
                 {
-                    // Wait before retry if delay is specified
                     if (retryDelayMs > 0)
                     {
                         await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
@@ -951,26 +719,15 @@ internal sealed class TestExecutionEngine
                 }
             }
 
-            // Attempts are spent, or the policy declined a further one: report the failure.
             AppendAttemptSummary(testOutput, budget);
             await ReportFinalExceptionAsync(
                 testCase, sink, failure, cancellationToken, timer.Capture(testOutput, testContext)).ConfigureAwait(false);
             return;
         }
 
-        // Reaching this point indicates a violation of the retry logic invariants and should be impossible.
-        // Throwing here makes such logic errors immediately visible during development.
         throw new InvalidOperationException("Unreachable code path in ExecuteWithRetryAsync: no terminal attempt result was produced.");
     }
 
-    /// <summary>
-    /// Asks the configured <see cref="IRetryPolicy"/> whether the failed attempt should run again.
-    /// </summary>
-    /// <remarks>
-    /// With no policy configured the answer is an unconditional yes, which is what
-    /// <see cref="RetryAttribute"/> has always meant: every retriable failure is retried until the
-    /// attempt budget is spent.
-    /// </remarks>
     private static async Task<RetryDecision> EvaluateRetryDecisionAsync(
         RetryPolicyFactoryDelegate? policyFactory,
         IRetryPolicy? policy,
@@ -998,28 +755,14 @@ internal sealed class TestExecutionEngine
         }
         catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
         {
-            // The run ending is not the policy failing; let it propagate as cancellation so the
-            // adapters treat it the same way they treat a cancelled attempt.
             throw;
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
-            // An OCE carrying a foreign token lands here on purpose: it is the policy's own
-            // cancellation, and reporting it as run cancellation would make adapters swallow it.
             return new RetryDecision { PolicyFailure = ex, Policy = policy };
         }
     }
 
-    /// <summary>
-    /// Records how many attempts a retried test consumed, in the output reported with the failure.
-    /// </summary>
-    /// <remarks>
-    /// The test output is the reporting channel because it already reaches both adapters and the
-    /// user's console; a dedicated result field would be an adapter-visible change, and a separate
-    /// statistics store is exactly what the retry design rules out. Written only when retry is
-    /// configured, since "after 1 of 1 attempts" on every ordinary failure is noise, and only for
-    /// failures: a pass or a runtime skip did not fail after anything.
-    /// </remarks>
     private static void AppendAttemptSummary(TestOutputCapture testOutput, AttemptBudget budget)
     {
         if (budget.MaxAttempts <= 1)
@@ -1031,14 +774,6 @@ internal sealed class TestExecutionEngine
             $"[NextUnit] Test failed after {budget.Attempt} of {budget.MaxAttempts} attempts.");
     }
 
-    /// <summary>
-    /// Where one attempt sits in the test's attempt budget.
-    /// </summary>
-    /// <remarks>
-    /// Carried into the attempt so that every path that ends a retried test in failure - exhausted
-    /// attempts, a policy stop, a policy failure, a timeout, a disposal failure - reports the same
-    /// attempt count, rather than only the one path the retry loop itself owns.
-    /// </remarks>
     private readonly struct AttemptBudget
     {
         private readonly long _started;
@@ -1052,7 +787,6 @@ internal sealed class TestExecutionEngine
             _started = timeoutMs.HasValue ? Stopwatch.GetTimestamp() : 0;
         }
 
-        // A blocking test can occupy the last worker and delay the timer callback beyond the deadline.
         public bool Expired(CancellationTokenSource? timer) =>
             _timeoutMs is int ms && ms != Timeout.Infinite && (timer?.IsCancellationRequested == true ||
                 Stopwatch.GetElapsedTime(_started) >= TimeSpan.FromMilliseconds(ms));
@@ -1070,26 +804,17 @@ internal sealed class TestExecutionEngine
         public int MaxAttempts { get; }
     }
 
-    /// <summary>
-    /// The outcome of asking the retry policy about one failed attempt.
-    /// </summary>
     private readonly struct RetryDecision
     {
-        /// <summary>Whether another attempt should run.</summary>
         public bool ShouldRetry { get; init; }
 
-        /// <summary>The exception the policy threw, or null when it answered.</summary>
         public Exception? PolicyFailure { get; init; }
 
-        /// <summary>
-        /// The policy instance, so the caller can reuse it for the remaining decisions of this test.
-        /// </summary>
         public IRetryPolicy? Policy { get; init; }
     }
 
-    // A callback completing a test synchronously can resume the attempt on the cancelling
-    // thread. Waiting for that registration alone would then return inside the callback.
-    // CancelAsync gives us a separate completion task, including any callback failures.
+    // A callback can finish the test on the cancelling thread, and waiting for its registration there
+    // returns at once. CancelAsync gives a separate completion task.
     private sealed class AttemptNotification(CancellationTokenSource source)
     {
         private int _started;
@@ -1107,9 +832,6 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Executes a single test attempt (one iteration of the retry loop).
-    /// </summary>
     private async Task<AttemptResult> ExecuteSingleAttemptAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
@@ -1137,7 +859,7 @@ internal sealed class TestExecutionEngine
             try
             {
                 instance = TestInstanceActivator.Create(testCase, testOutput, currentContext);
-                activated = true; // Static test classes have no instance.
+                activated = true;
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && cancellationToken.IsCancellationRequested)
             {
@@ -1225,8 +947,7 @@ internal sealed class TestExecutionEngine
 
         if (cleanupFailures is null or { Count: 0 })
         {
-            // A teardown hook that ended the run must not leave a passed, timed-out, or skipped result
-            // behind: the run is being abandoned, so nothing about this test was established.
+            // The run is being abandoned, so nothing about this test was established.
             if (teardownCancellation is not null)
             {
                 throw teardownCancellation;
@@ -1236,11 +957,7 @@ internal sealed class TestExecutionEngine
             return result;
         }
 
-        // The instance and its test-scoped hooks belong to this test, so a cleanup failure is reported
-        // on the test's own node instead of a synthetic one (unlike class-scope cleanup, whose instance
-        // is shared). Reporting happens after disposal so a passing test is not first reported as
-        // passed and then failed, and before the cancellation rethrow below so a teardown failure that
-        // coexists with a cancelled run still reaches the sink.
+        // Reported after disposal, so a test is not published as passed and then failed.
         var reportedFailure = CombineWithCleanupFailures(result, cleanupFailures);
         AppendAttemptSummary(testOutput, budget);
         await ReportFinalExceptionAsync(
@@ -1251,21 +968,10 @@ internal sealed class TestExecutionEngine
             throw teardownCancellation;
         }
 
-        // Terminal: an `[After]` hook or a disposer that throws is not fixed by retrying, and a later
-        // passing attempt would silently discard the failure already reported here.
+        // Terminal: a later passing attempt would discard the failure already reported here.
         return AttemptResult.Reported;
     }
 
-    /// <summary>
-    /// Runs the lifecycle hooks and the test method for a single attempt, without reporting to the sink.
-    /// </summary>
-    /// <remarks>
-    /// Reporting is deferred to the caller so that it happens after instance disposal, which lets a
-    /// disposal failure change the reported outcome instead of arriving after the result was published.
-    /// The teardown failures and the run cancellation observed while unwinding travel back with the
-    /// result for the same reason: the caller owns the sink, so it can report the failure first and
-    /// propagate the cancellation afterwards without losing either.
-    /// </remarks>
     private static async Task<(AttemptResult Result, List<Exception>? Failures, OperationCanceledException? Cancellation)> RunAttemptBodyAsync(
         TestCaseDescriptor testCase,
         object instance,
@@ -1288,10 +994,7 @@ internal sealed class TestExecutionEngine
         {
             try
             {
-                // A level is entered when the walk reaches it, before its hooks run: a [Before] that
-                // threw halfway may already hold what its [After] releases, and a level that declares
-                // only [After] hooks has no first [Before] to start. This is NUnit's rule, and the one
-                // that makes a second [Before] failing in one class still run that class's [After].
+                // Entered before its hooks run: a [Before] that threw halfway may hold what its [After] releases.
                 var before = lifecycle.BeforeTestMethods;
                 var index = 0;
                 for (var level = 0; level < LevelCount(levels); level++)
@@ -1307,8 +1010,6 @@ internal sealed class TestExecutionEngine
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                // Execute the test method
-                // TestMethod is guaranteed non-null because CheckSkipConditionsAsync validates it before execution
                 if (testCase.TestMethodWithArguments is not null)
                 {
                     await ExceptionHelper.ObserveAsync(testCase.TestMethodWithArguments(
@@ -1321,7 +1022,6 @@ internal sealed class TestExecutionEngine
                     await ExceptionHelper.ObserveAsync(testCase.TestMethod!(instance, effectiveToken)).ConfigureAwait(false);
                 }
 
-                // A body can observe the timeout and return normally. Teardown uses the run token.
                 if (budget.Expired(timeoutCts))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1331,36 +1031,21 @@ internal sealed class TestExecutionEngine
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && cancellationToken.IsCancellationRequested)
             {
-                // The outer run token fired (Ctrl+C / host shutdown): propagate cancellation per
-                // Microsoft.Testing.Platform guidance instead of misclassifying it as an error and
-                // re-executing the in-flight test under [Retry].
-                //
-                // With [Timeout] the body observes the linked (timeout + run) token, so the OCE can carry
-                // the linked token rather than the run token. Normalize it to the run token so downstream
-                // classification recognizes genuine run cancellation instead of wrapping it as a failure.
-                //
-                // Carried back rather than thrown from here, so the caller still reports whatever the
-                // unwind below fails with before it propagates the cancellation. Throwing here would
-                // leave those teardown failures with nowhere to go.
+                // With [Timeout] the exception can carry the linked token, so the run token itself is checked.
                 bodyCancellation = new OperationCanceledException(Diagnostics.Message(ex), ex, cancellationToken);
                 result = AttemptResult.Reported;
             }
             catch (Exception ex) when (ex is OperationCanceledException or TestTimeoutException && !ExceptionHelper.IsCriticalFailure(ex) && budget.Expired(timeoutCts))
             {
-                // Timeout occurred - do not retry timeouts
                 result = AttemptResult.TimedOut(ex as TestTimeoutException ?? new TestTimeoutException(testCase.TimeoutMs!.Value));
             }
             catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Runtime skip - do not retry skips
                 result = AttemptResult.Skipped(ex);
             }
             catch (Exception ex) when (ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Captured rather than rethrown so the unwind below still runs and cannot replace it;
-                // fail-fast behavior for critical exception types is preserved by rethrowing it after.
-                // Asked of ExceptionHelper rather than spelled out as two catch clauses, so the set
-                // cannot drift from the one every other guard in the engine uses.
+                // Captured, so the unwind below still runs and cannot replace it.
                 bodyCritical = ExceptionDispatchInfo.Capture(ex);
                 result = AttemptResult.Reported;
             }
@@ -1371,7 +1056,6 @@ internal sealed class TestExecutionEngine
         }
         finally
         {
-            // In a finally so that the entered levels unwind however the body ended.
             try
             {
                 unwound = await UnwindLevelsAsync(
@@ -1383,8 +1067,7 @@ internal sealed class TestExecutionEngine
             }
             catch (Exception ex) when (bodyCritical is not null)
             {
-                // Only a critical exception escapes the unwind, and a critical body exception must
-                // propagate alone and unmasked, so this one is logged rather than allowed to replace it.
+                // The critical exception of the body must propagate alone, so this one is only logged.
                 Diagnostics.SafeWriteError(
                     $"[NextUnit] A teardown hook failed while '{testCase.Id.Value}' was already failing critically", ex);
             }
@@ -1395,20 +1078,7 @@ internal sealed class TestExecutionEngine
         return (result, unwound.Failures, bodyCancellation ?? unwound.Cancellation);
     }
 
-    /// <summary>
-    /// Runs the after-hooks of the levels that were entered, derived class to base class.
-    /// </summary>
-    /// <returns>
-    /// The failures the hooks threw and the run cancellation they observed, kept apart because a
-    /// cancelled run is not a teardown failure and the two must be surfaced by different means.
-    /// </returns>
-    /// <remarks>
-    /// The hooks are passed the RUN token, never a <c>[Timeout]</c>-linked one. Passing the linked
-    /// token was rejected: by the time a timed-out attempt unwinds, the timeout source has already
-    /// fired, so every hook honoring it would throw at once and <c>[After]</c> would run nowhere near
-    /// the failure that needs cleaning up most. The cost is that <c>[Timeout]</c> does not bound
-    /// teardown, which is also true of class and assembly teardown.
-    /// </remarks>
+    // The hooks get the run token: the [Timeout] token has already fired when a timed-out attempt unwinds.
     private static async Task<(List<Exception>? Failures, OperationCanceledException? Cancellation)> UnwindLevelsAsync(
         IReadOnlyList<LifecycleMethodDelegate> afterMethods,
         IReadOnlyList<LifecycleLevel> levels,
@@ -1420,8 +1090,7 @@ internal sealed class TestExecutionEngine
         List<Exception>? failures = null;
         OperationCanceledException? cancellation = null;
 
-        // The entered levels are the last ones in a list stored derived to base, so the unwind is that
-        // list's suffix.
+        // The list is stored derived to base, so the entered levels are its suffix.
         for (var index = UnwindStart(afterMethods.Count, levels, enteredLevels); index < afterMethods.Count; index++)
         {
             try
@@ -1430,24 +1099,15 @@ internal sealed class TestExecutionEngine
             }
             catch (OperationCanceledException ex) when (!ExceptionHelper.IsCriticalFailure(ex) && IsRunCancellation(ex, cancellationToken))
             {
-                // A cancelled run aborting teardown is not a teardown failure, but the cancellation must
-                // still surface: remember it, finish the remaining hooks, then let the caller rethrow.
                 cancellation ??= ex;
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // A non-run-cancellation exception (including an OCE carrying a different token) is a
-                // teardown failure, not run cancellation. Caught per hook so one failing hook does not
-                // skip the rest of its level or the base levels below it.
                 (failures ??= new List<Exception>()).Add(ex);
             }
         }
 
-        // A hook that cancels the run and then returns normally throws nothing, so nothing was recorded
-        // above and the attempt would be published as if the run were still live. Synthesize the
-        // cancellation, as RunAsync does for the same shape at the end of a run. Gated on the token
-        // having been live when the unwind began, so a test that ignores an already-cancelled token and
-        // completes is still reported exactly as it is today.
+        // A hook that cancels the run and returns normally throws nothing, so it is detected here.
         if (cancellation is null && !cancelledBefore && cancellationToken.IsCancellationRequested)
         {
             cancellation = new OperationCanceledException(cancellationToken);
@@ -1456,21 +1116,8 @@ internal sealed class TestExecutionEngine
         return (failures, cancellation);
     }
 
-    /// <summary>
-    /// The levels to walk, or an empty list meaning one level holding every hook of the scope.
-    /// </summary>
-    /// <remarks>
-    /// One level is what a test class with no annotated base class is, and what a descriptor written
-    /// against the pre-3.0.0 shape means, so an empty list is the compatibility default rather than a
-    /// missing value.
-    /// <para>
-    /// A list that is not an exact partition of both hook lists is discarded down to that same default
-    /// instead of being walked. A descriptor is data the engine has to survive rather than reject, and
-    /// the two ways to survive a nonsensical partition are to run some hook twice or to skip one: an
-    /// invalid list running every <c>[After]</c> hook cannot leave a resource unreleased, which is the
-    /// failure this whole change exists to prevent. Generated descriptors always partition exactly.
-    /// </para>
-    /// </remarks>
+    // A list that does not partition the hooks exactly counts as one level: running every [After] hook
+    // cannot leave a resource unreleased.
     private static IReadOnlyList<LifecycleLevel> EffectiveLevels(
         IReadOnlyList<LifecycleLevel> levels,
         int beforeCount,
@@ -1497,14 +1144,8 @@ internal sealed class TestExecutionEngine
         return before == beforeCount && after == afterCount ? levels : Array.Empty<LifecycleLevel>();
     }
 
-    /// <summary>
-    /// The number of base-chain levels a scope's hooks divide into.
-    /// </summary>
     private static int LevelCount(IReadOnlyList<LifecycleLevel> levels) => levels.Count == 0 ? 1 : levels.Count;
 
-    /// <summary>
-    /// Where one level's run of hooks ends, given where it starts.
-    /// </summary>
     private static int LevelEnd(
         IReadOnlyList<LifecycleLevel> levels,
         int level,
@@ -1521,13 +1162,6 @@ internal sealed class TestExecutionEngine
         return (int)Math.Min((long)start + count, methodCount);
     }
 
-    /// <summary>
-    /// Where the unwind of <paramref name="enteredLevels"/> levels starts in a derived-to-base list.
-    /// </summary>
-    /// <remarks>
-    /// Measured backwards from the end by the entered levels' own counts, so a count belonging to a
-    /// level that was never entered cannot move the cut.
-    /// </remarks>
     private static int UnwindStart(int methodCount, IReadOnlyList<LifecycleLevel> levels, int enteredLevels)
     {
         if (enteredLevels <= 0)
@@ -1549,13 +1183,6 @@ internal sealed class TestExecutionEngine
         return (int)Math.Max(0, methodCount - entered);
     }
 
-    /// <summary>
-    /// Reports a completed attempt whose instance disposed successfully.
-    /// </summary>
-    /// <remarks>
-    /// A retriable result is deliberately not reported here: the retry loop owns that decision and
-    /// reports it only after the final attempt.
-    /// </remarks>
     private static Task ReportAttemptOutcomeAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
@@ -1566,9 +1193,6 @@ internal sealed class TestExecutionEngine
         TestExecutionTimer timer,
         CancellationToken cancellationToken)
     {
-        // A timeout ends the retry sequence, so it is the last attempt this test runs and the attempt
-        // count belongs on it as much as on an exhausted budget. A pass or a runtime skip gets none:
-        // neither failed after anything.
         if (result.Outcome == AttemptOutcome.TimedOut)
         {
             AppendAttemptSummary(testOutput, budget);
@@ -1583,15 +1207,7 @@ internal sealed class TestExecutionEngine
         };
     }
 
-    /// <summary>
-    /// Builds the exception reported when a test-scoped teardown hook or the instance disposal failed.
-    /// </summary>
-    /// <remarks>
-    /// The attempt's own exception stays first so a cleanup failure never masks the original failure,
-    /// mirroring how coexisting cleanup failures are combined for the whole run. A runtime skip is
-    /// promoted to a reported failure rather than staying a skip, because a test whose cleanup failed
-    /// is not merely skipped and its skip reason is the only thing the skip report would carry.
-    /// </remarks>
+    // A skip whose cleanup failed becomes a failure, because a skip report carries only its reason.
     private static Exception CombineWithCleanupFailures(AttemptResult result, List<Exception> cleanupFailures)
     {
         if (result.Exception is null)
@@ -1613,12 +1229,6 @@ internal sealed class TestExecutionEngine
         return new AggregateException(message, inner);
     }
 
-    /// <summary>
-    /// Reports the final exception after all retry attempts are exhausted.
-    /// </summary>
-    /// <remarks>
-    /// Callers must ensure the exception is non-null before calling this method.
-    /// </remarks>
     internal static async Task ReportFinalExceptionAsync(
         TestCaseDescriptor testCase,
         ITestExecutionSink sink,
@@ -1646,9 +1256,6 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Disposes a test instance if it implements IDisposable or IAsyncDisposable.
-    /// </summary>
     private static ValueTask DisposeInstanceAsync(object instance) => DisposeHelper.DisposeAsync(instance);
 
     private static void CaptureCritical(ref ExceptionDispatchInfo? primary, Exception failure)
@@ -1663,9 +1270,6 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Result of checking skip conditions before test execution.
-    /// </summary>
     private readonly struct SkipCheckResult
     {
         public bool ShouldReturn { get; init; }
@@ -1674,61 +1278,38 @@ internal sealed class TestExecutionEngine
         public static SkipCheckResult Continue => new() { ShouldReturn = false };
     }
 
-    /// <summary>
-    /// Result of a single test attempt.
-    /// </summary>
     private readonly struct AttemptResult
     {
-        /// <summary>The outcome of the test attempt.</summary>
         public AttemptOutcome Outcome { get; init; }
 
-        /// <summary>The exception that caused the failure, if any.</summary>
         public Exception? Exception { get; init; }
 
-        /// <summary>Whether the result is terminal (should not retry).</summary>
         public bool IsTerminal => Outcome != AttemptOutcome.Retriable;
 
-        /// <summary>Test passed successfully (terminal, no retry).</summary>
         public static AttemptResult Passed => new() { Outcome = AttemptOutcome.Passed };
 
-        /// <summary>Test was skipped at runtime (terminal, no retry).</summary>
         public static AttemptResult Skipped(TestSkippedException ex) => new() { Outcome = AttemptOutcome.Skipped, Exception = ex };
 
-        /// <summary>Test timed out (terminal, no retry).</summary>
         public static AttemptResult TimedOut(TestTimeoutException ex) => new() { Outcome = AttemptOutcome.TimedOut, Exception = ex };
 
-        /// <summary>The attempt outcome was already reported to the sink (terminal, no retry).</summary>
         public static AttemptResult Reported => new() { Outcome = AttemptOutcome.Reported };
 
-        /// <summary>Test failed with a retriable exception.</summary>
         public static AttemptResult Retriable(Exception ex) => new() { Outcome = AttemptOutcome.Retriable, Exception = ex };
     }
 
-    /// <summary>
-    /// Represents the outcome of a single test attempt.
-    /// </summary>
     private enum AttemptOutcome
     {
-        /// <summary>Test passed successfully.</summary>
         Passed,
 
-        /// <summary>Test was skipped at runtime.</summary>
         Skipped,
 
-        /// <summary>Test timed out.</summary>
         TimedOut,
 
-        /// <summary>The result was already reported to the sink and needs no further reporting.</summary>
         Reported,
 
-        /// <summary>Test failed and may be retried.</summary>
         Retriable
     }
 
-    /// <summary>
-    /// Ensures class-level setup methods have been executed for the test class, recording a setup
-    /// failure on the class context rather than letting it end the run.
-    /// </summary>
     private async Task EnsureClassSetupAsync(TestCaseDescriptor testCase, CancellationToken cancellationToken)
     {
         var testClass = testCase.TestClass;
@@ -1745,16 +1326,14 @@ internal sealed class TestExecutionEngine
             return;
         }
 
-        // Use semaphore to ensure class setup runs only once even in parallel execution
         await context.SetupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Execute BeforeClass methods if not already done
             if (!context.SetupExecuted)
             {
                 try
                 {
-                    // GetOrAdd can run several factories. Only the setup lock's owner creates the fixture.
+                    // GetOrAdd can run several factories. Only the owner of the setup lock creates the fixture.
                     context.Instance = context.Lifecycle.ClassInstanceFactory is { } create
                         ? create(NullTestOutput.Instance, NullTestContext.Instance)
                         : TestInstanceActivator.Create(context.RepresentativeTest, NullTestOutput.Instance, NullTestContext.Instance);
@@ -1764,16 +1343,8 @@ internal sealed class TestExecutionEngine
                     var index = 0;
                     for (var level = 0; level < LevelCount(levels); level++)
                     {
-                        // Published before the level's hooks run, and volatile like SetupExecuted, so a
-                        // setup failure still leaves cleanup able to see which levels it has to unwind.
-                        //
-                        // A high-water mark, because a setup ending in run cancellation or a critical
-                        // exception leaves SetupExecuted false and another test of the same class can
-                        // therefore start the setup over; a recorded setup failure cannot, since it
-                        // sets SetupExecuted exactly as a passing setup does. A level the earlier
-                        // attempt entered still has to unwind whether or not the later one reached it,
-                        // so the count only ever rises. Read-then-write is safe: this runs under
-                        // SetupLock, so only one setup is in flight at a time.
+                        // Published before the hooks run, so cleanup can unwind a setup that failed. It only rises, because
+                        // another test can start the setup over after a cancelled one.
                         if (level + 1 > Volatile.Read(ref context.EnteredLevels))
                         {
                             Volatile.Write(ref context.EnteredLevels, level + 1);
@@ -1790,29 +1361,16 @@ internal sealed class TestExecutionEngine
                 }
                 catch (TestSkippedException ex) when (!ExceptionHelper.IsCriticalFailure(ex))
                 {
-                    // Class setup requested skip - all tests in this class will be skipped
                     context.SkipReason = ex.Message;
                 }
                 catch (Exception ex) when (
                     !ExceptionHelper.IsCriticalFailure(ex) &&
                     !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
                 {
-                    // Recorded instead of propagated, so one broken fixture costs its own class and
-                    // nothing else: this used to escape RunAsync and end the run, and every other class
-                    // in the assembly with it. CheckSkipConditionsAsync fails each test of this class
-                    // with it.
-                    //
-                    // Run cancellation is excluded by the filter rather than caught and rethrown: it is
-                    // the run ending rather than this class failing, so it must still stop every other
-                    // class, and a filter leaves it to propagate with the first-chance debugger
-                    // behavior intact. IsCriticalFailure, not IsCriticalException, because this catch
-                    // is broad in order to keep the run going, and an OutOfMemoryException wrapped in
-                    // an AggregateException must not be reported as one class's bad fixture.
+                    // Recorded, so a broken fixture fails its own class and not the whole run.
                     context.SetupFailure = ex;
                 }
 
-                // Written after a recorded failure exactly as after a pass: the setup is attempted once
-                // for the class, so a failed one is not silently re-run by the next test.
                 Volatile.Write(ref context.SetupExecuted, true);
             }
         }
@@ -1822,20 +1380,12 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    /// <summary>
-    /// Executes class-level teardown and disposes class instances.
-    /// </summary>
-    /// <returns>
-    /// The run cancellation observed during cleanup (if any) and every sink-reporting failure, so the
-    /// caller can surface a teardown failure even when it could not be delivered to the sink.
-    /// </returns>
     private async Task<(OperationCanceledException? Cancellation, List<Exception> Failures)> CleanupClassInstancesAsync(
         ITestExecutionSink sink, CancellationToken cancellationToken)
     {
         OperationCanceledException? cancellation = null;
 
-        // Collect failures while every hook and disposal runs; report only after all cleanup finishes,
-        // so a sink failure cannot abort remaining disposal, classes, or assembly teardown.
+        // Reported after all cleanup, so a sink failure cannot stop the remaining disposal.
         var reports = new List<(TestCaseDescriptor Test, Exception Error)>();
 
         foreach (var kvp in _classContexts)
@@ -1847,10 +1397,7 @@ internal sealed class TestExecutionEngine
                 continue;
             }
 
-            // Only the levels whose class setup was entered unwind: a class whose base setup failed
-            // never ran the derived one, so the derived teardown has nothing to tear down and would be
-            // running against a half-built fixture. Catches per hook live in the shared unwind, so a
-            // hook observing cancellation (or failing) does not skip the remaining AfterClass hooks.
+            // A class whose base setup failed never ran the derived one, so that teardown must not run.
             ExceptionDispatchInfo? critical = null;
             try
             {
@@ -1869,8 +1416,6 @@ internal sealed class TestExecutionEngine
 
                 if (teardownErrors.Count > 0)
                 {
-                    // Aggregate all hook failures for one class into a single node so multiple failures do
-                    // not collide on the same "[ClassTeardown]" identity.
                     reports.Add((
                         CreateClassScopeTest(context.RepresentativeTest, "ClassTeardown"),
                         teardownErrors.Count == 1
@@ -1885,13 +1430,11 @@ internal sealed class TestExecutionEngine
 
             try
             {
-                // Dispose instance regardless of any AfterClass failure above.
                 await DisposeHelper.DisposeAsync(context.Instance).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
             {
-                // Disposal is not passed the run token, so an OCE from a disposer is its own cancellation,
-                // not run cancellation; treat every non-critical disposal failure as a cleanup failure.
+                // Disposal gets no run token, so its OperationCanceledException is never run cancellation.
                 reports.Add((CreateClassScopeTest(context.RepresentativeTest, "ClassDispose"), ex));
             }
             catch (Exception ex) when (critical is not null)
@@ -1906,10 +1449,7 @@ internal sealed class TestExecutionEngine
             critical?.Throw();
         }
 
-        // Report only after all cleanup is complete; guard each report so a sink failure does not
-        // prevent the remaining failures from being surfaced. A sink failure is collected (not merely
-        // logged) so the caller can fail the run: otherwise a teardown failure whose report also failed
-        // would be silently lost.
+        // A sink failure is collected, or the teardown failure it should have reported would be lost.
         var reportFailures = new List<Exception>();
         foreach (var (test, error) in reports)
         {
@@ -1921,8 +1461,6 @@ internal sealed class TestExecutionEngine
             {
                 Diagnostics.SafeWriteError($"[NextUnit] Failed to report class cleanup error for '{test.Id.Value}'", ex);
 
-                // Preserve BOTH the original cleanup error and the sink failure; reporting the sink
-                // failure alone would silently lose the teardown/dispose exception it was carrying.
                 reportFailures.Add(new AggregateException(
                     $"Failed to report class cleanup error for '{test.Id.Value}'.", error, ex));
             }
@@ -1931,14 +1469,6 @@ internal sealed class TestExecutionEngine
         return (cancellation, reportFailures);
     }
 
-    /// <summary>
-    /// Builds a synthetic node describing a class-scope cleanup failure.
-    /// </summary>
-    /// <remarks>
-    /// A dedicated node keeps an already-passed test from being retroactively failed while still
-    /// surfacing the failure through the same sink used for per-test failures. Teardown and disposal
-    /// use distinct node identities so two failures on the same class do not collide.
-    /// </remarks>
     private static TestCaseDescriptor CreateClassScopeTest(
         TestCaseDescriptor representativeTest,
         string scope)
@@ -1952,9 +1482,6 @@ internal sealed class TestExecutionEngine
         };
     }
 
-    /// <summary>
-    /// Holds execution context for a test class.
-    /// </summary>
     private sealed class ClassExecutionContext
     {
         public object? Instance { get; set; }
@@ -1963,24 +1490,13 @@ internal sealed class TestExecutionEngine
         public bool SetupExecuted;
         public string? SkipReason { get; set; }
 
-        /// <summary>
-        /// The exception the class setup failed with, reported against every test of the class.
-        /// </summary>
-        /// <remarks>
-        /// Written under <see cref="SetupLock"/> before <see cref="SetupExecuted"/> is published, so a
-        /// reader that saw the volatile flag set has seen this too - the publication order
-        /// <see cref="SkipReason"/> already relies on.
-        /// </remarks>
+        // Written before SetupExecuted is published, so a reader that sees the flag sees this too.
         public Exception? SetupFailure { get; set; }
         public SemaphoreSlim SetupLock { get; init; } = null!;
 
-        /// <summary>How many base-chain levels of the class setup were entered, for the unwind.</summary>
         public int EnteredLevels;
     }
 
-    /// <summary>
-    /// A sink wrapper that tracks test outcomes and reports them to the scheduler.
-    /// </summary>
     private sealed class OutcomeTrackingSink : ITestExecutionSink
     {
         private readonly ITestExecutionSink _inner;

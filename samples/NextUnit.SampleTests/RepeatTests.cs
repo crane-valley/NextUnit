@@ -2,9 +2,6 @@ using NextUnit.Core;
 
 namespace NextUnit.SampleTests;
 
-/// <summary>
-/// Tests demonstrating the [Repeat] attribute functionality.
-/// </summary>
 public class RepeatTests
 {
     [Test]
@@ -32,7 +29,6 @@ public class RepeatTests
     [Repeat(2)]
     public void ArgumentsWithRepeat_CombinesCorrectly(int a, int b)
     {
-        // 2 argument sets x 2 repeats = 4 test cases
         var ctx = TestContext.Current;
         Assert.NotNull(ctx);
         Assert.NotNull(ctx!.RepeatIndex);

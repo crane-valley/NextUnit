@@ -10,7 +10,6 @@ internal readonly record struct TestResultDetails(
     public DateTimeOffset EndTime => StartTime + Duration;
 }
 
-// The result spans every attempt, retry delay and cleanup.
 internal readonly struct TestExecutionTimer()
 {
     private readonly DateTimeOffset _startTime = DateTimeOffset.UtcNow;

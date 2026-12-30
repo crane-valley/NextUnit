@@ -29,7 +29,6 @@ internal static class TestNodeFactory
             properties.Add(method);
         }
 
-        // JSON consumers know the project directory. IDEs may resolve a relative path elsewhere.
         if (includeLocation && metadata is { FilePath: { Length: > 0 } path, LineNumber: > 0 })
         {
             var start = new LinePosition(metadata.LineNumber - 1, 0);
@@ -41,7 +40,6 @@ internal static class TestNodeFactory
 
     internal static TestNode CreateShared(in SharedTestResult result)
     {
-        // The host owns each exception and can mutate its Data after publication.
         var error = result.Outcome is TestOutcome.Failed or TestOutcome.Error
             ? new InvalidOperationException(result.Reason)
             : null;
@@ -49,7 +47,6 @@ internal static class TestNodeFactory
         return SharedNode(result.Identity.Uid, state, Timing(result), result.ClassName);
     }
 
-    // Only discovery supplies a method identifier. Execution supplies timing instead.
     private static TestNode SharedNode(string uid, TestNodeStateProperty state, IProperty? detail, string? className)
     {
         var failure = className is not null && state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty;

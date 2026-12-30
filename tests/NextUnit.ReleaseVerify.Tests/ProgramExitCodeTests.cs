@@ -1,13 +1,5 @@
 namespace NextUnit.ReleaseVerify.Tests;
 
-/// <summary>
-/// Pins the release workflow exit codes for success (0), verification failure (1) and usage errors (2).
-/// </summary>
-/// <remarks>
-/// The workflow only needs non-zero to fail the release, so these cases matter for what an operator
-/// concludes from a red log rather than for whether it goes red. A usage error reported as 1 would
-/// read as a defective published package.
-/// </remarks>
 public sealed class ProgramExitCodeTests
 {
     private const string NuGetServiceIndex = "https://api.nuget.org/v3/index.json";

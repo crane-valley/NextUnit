@@ -1,19 +1,10 @@
 namespace NextUnit.Platform.Tests;
 
-/// <summary>
-/// Names the <c>[NotInParallel]</c> constraint shared by every test that constructs a
-/// <see cref="NextUnitFramework"/> or mutates a filter environment variable.
-/// </summary>
-/// <remarks>
-/// The framework constructor loads its filter configuration from process-wide environment variables,
-/// so tests that install deliberately invalid values and tests that clear the ambient filters
-/// cannot run at the same time. Sharing one constraint key serializes exactly those tests.
-/// </remarks>
+// The constructor reads process-wide environment variables.
 internal static class FilterEnvironmentConstraint
 {
     public const string Key = "NextUnit.FilterEnvironment";
 
-    // The outer test runner may itself have been selected by a filter.
     public static NextUnitFramework CreateFramework(
         NextUnitFrameworkCapabilities? capabilities = null,
         string? includeCategory = null,
