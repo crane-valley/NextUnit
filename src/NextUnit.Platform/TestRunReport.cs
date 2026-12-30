@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Testing.Platform.Extensions.Messages;
 using NextUnit.Internal;
 
 namespace NextUnit.Platform;
@@ -86,7 +85,13 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
         }
     }
 
-    public void Record(TestCaseDescriptor test, IProperty state, TestResultDetails details, string? message)
+    public void Record(in SharedTestResult result) =>
+        RecordCore(result, null, result.Reason, null);
+
+    public void RecordDetailed(in SharedTestResult result, string? exceptionType, string? message, TestMethodMetadata? source) =>
+        RecordCore(result, exceptionType, message, source);
+
+    private void RecordCore(in SharedTestResult result, string? exceptionType, string? message, TestMethodMetadata? source)
     {
         lock (_gate)
         {
@@ -95,43 +100,40 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
                 return;
             }
 
-            switch (state)
+            switch (result.Outcome)
             {
-                case FailedTestNodeStateProperty failed:
+                case TestOutcome.Failed:
                     _failed++;
-                    Capture(test, "failed", failed.Exception, message, details);
                     break;
-                case ErrorTestNodeStateProperty error:
+                case TestOutcome.Error:
                     _errors++;
-                    Capture(test, "error", error.Exception, message, details);
                     break;
-                case SkippedTestNodeStateProperty:
+                case TestOutcome.Skipped:
                     _skipped++;
-                    CaptureOther(test, details, skipped: true);
-                    break;
-                case PassedTestNodeStateProperty:
+                    CaptureOther(result, skipped: true);
+                    return;
+                case TestOutcome.Passed:
                     _passed++;
-                    CaptureOther(test, details, skipped: false);
-                    break;
+                    CaptureOther(result, skipped: false);
+                    return;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result));
+            }
+
+            if (_failures.Count < MaxFailures)
+            {
+                _failures.Add(Failure.Create(result, exceptionType, message, source));
             }
         }
     }
 
-    private void CaptureOther(TestCaseDescriptor test, TestResultDetails details, bool skipped)
+    private void CaptureOther(in SharedTestResult result, bool skipped)
     {
         if (_others is { Count: < MaxOtherResults })
         {
             // Never present a truncated UID that could accidentally select a different test.
-            var id = test.Id.Value is { Length: <= MaxOtherUidLength } value ? value : null;
-            _others.Add(new OtherResult(id, skipped, details.WasExecuted ? details.Duration.TotalMilliseconds : null));
-        }
-    }
-
-    private void Capture(TestCaseDescriptor test, string outcome, Exception? error, string? message, TestResultDetails details)
-    {
-        if (_failures.Count < MaxFailures)
-        {
-            _failures.Add(Failure.Create(test, outcome, error, message, details));
+            var id = result.Identity.Uid is { Length: <= MaxOtherUidLength } value ? value : null;
+            _others.Add(new OtherResult(id, skipped, result.WasExecuted ? result.Duration.TotalMilliseconds : null));
         }
     }
 
@@ -250,27 +252,24 @@ internal sealed partial class TestRunReport(string? jsonPath, string? htmlPath =
     {
         private const int MessageLimit = 4096;
 
-        public static Failure Create(TestCaseDescriptor test, string outcome, Exception? error, string? message, TestResultDetails details)
+        public static Failure Create(
+            in SharedTestResult result, string? exceptionType, string? message, TestMethodMetadata? source)
         {
-            var selection = TestSelection.Kind(test);
-            var uid = selection == SelectionKind.Unavailable ? null : test.DeferredGroupUid ?? test.Id.Value;
-            double? duration = details.WasExecuted ? details.Duration.TotalMilliseconds : null;
-            if (DiagnosticPolicy.Shared)
-            {
-                return new(outcome, test.Id.Value, uid, selection, null, DiagnosticPolicy.Omitted, false, null, null, duration);
-            }
-
+            var identity = result.Identity;
+            var selection = TestSelection.Kind(identity);
+            var uid = selection == SelectionKind.Unavailable ? null : identity.DeferredGroupUid ?? identity.Uid;
+            var outcome = result.Outcome == TestOutcome.Failed ? "failed" : "error";
+            double? duration = result.WasExecuted ? result.Duration.TotalMilliseconds : null;
             var truncated = message is { Length: > MessageLimit };
             if (message is not null && truncated)
             {
                 message = message[..(char.IsHighSurrogate(message[MessageLimit - 1]) ? MessageLimit - 1 : MessageLimit)];
             }
 
-            var source = test.MethodMetadata;
             var file = source is { LineNumber: > 0, FilePath: { Length: > 0 } path }
                 && path[0] is not ('/' or '\\') && !path.Contains(':')
                 && !path.Replace('\\', '/').Split('/').Contains("..") ? path : null;
-            return new(outcome, test.Id.Value, uid, selection, error?.GetType().FullName, message, truncated,
+            return new(outcome, identity.Uid, uid, selection, exceptionType, message, truncated,
                 file, file is null ? null : source!.LineNumber - 1, duration);
         }
 

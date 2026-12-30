@@ -61,6 +61,119 @@ public sealed class AdapterDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void Filter_MatchesVSTestTraitSemanticsWithoutPublishingTheCriteria()
+    {
+        var descriptor = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("Cases.Filter"),
+            DisplayName = "private name",
+            Categories = ["one", "one", "ONE", "two"],
+            Tags = ["tag", "one"],
+            SkipReason = "private skip",
+            IsExplicit = true,
+            ExplicitReason = "private reason"
+        };
+        var filter = DispatchProxy.Create<ITestCaseFilterExpression, InvestigationRejectAllFilter>();
+        ((InvestigationRejectAllFilter)filter).Matcher = (test, value) =>
+        {
+            Assert.Equal(Shared ? descriptor.Id.Value : descriptor.DisplayName, test.DisplayName);
+            Assert.Equal(!Shared, test.Traits.Any());
+            Assert.Equal(descriptor.Id.Value, value("fullyQualifiedName") as string);
+            Assert.Equal(descriptor.DisplayName, value("displayName") as string);
+            Assert.Null(value("unrelated"));
+            Assert.Equal(new[] { "one", "one", "ONE", "two" }, value("CATEGORY") as string[]);
+            Assert.Equal(new[] { "tag", "one" }, value("tag") as string[]);
+            Assert.Equal(new[] { "private skip" }, value("SkipReason") as string[]);
+            Assert.Equal(new[] { "true" }, value("Explicit") as string[]);
+            Assert.Equal(new[] { "private reason" }, value("ExplicitReason") as string[]);
+            var tags = (string[])value("Tag")!;
+            tags[0] = "changed";
+            Assert.Equal("tag", ((string[])value("Tag")!)[0]);
+            return true;
+        };
+
+        Assert.True(VSTestCaseFactory.Matches(descriptor, Source, filter));
+    }
+
+    [Fact]
+    public void Filter_EmptyDisplayNameAndAbsentTraitsUseHostDefaults()
+    {
+        var descriptor = new TestCaseDescriptor { Id = new TestCaseId("Cases.Bare"), DisplayName = "" };
+        var filter = DispatchProxy.Create<ITestCaseFilterExpression, InvestigationRejectAllFilter>();
+        ((InvestigationRejectAllFilter)filter).Matcher = (_, value) =>
+        {
+            Assert.Equal(descriptor.Id.Value, value("DisplayName") as string);
+            Assert.Null(value("Tag"));
+            Assert.Null(value("Category"));
+            Assert.Null(value("SkipReason"));
+            Assert.Null(value("Explicit"));
+            return true;
+        };
+        Assert.True(VSTestCaseFactory.Matches(descriptor, Source, filter));
+    }
+
+    [Fact]
+    public async Task Results_KeepTimingAndIdentityAndRestrictPrivateDetailsAsync()
+    {
+        var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+        var sink = new NextUnitTestExecutor.VSTestResultSink(handle, Source);
+        var descriptor = new TestCaseDescriptor
+        {
+            Id = new TestCaseId("Cases.Value"),
+            DisplayName = "private name",
+            Categories = ["private category"],
+            SkipReason = "private reason"
+        };
+        var details = new TestResultDetails("private output",
+            [new Artifact { FilePath = Source }, new Artifact { FilePath = Source + ".missing" }],
+            DateTimeOffset.UtcNow, TimeSpan.FromMilliseconds(12));
+
+        await sink.ReportPassedAsync(descriptor, details);
+        await sink.ReportSkippedAsync(descriptor, details);
+        await sink.ReportFailedAsync(descriptor, new AssertionFailedException("private failure"), details);
+        var results = ((InvestigationFrameworkHandle)handle).Results;
+        Assert.Equal(3, results.Count);
+        foreach (var result in results)
+        {
+            Assert.Equal(descriptor.Id.Value, result.TestCase.FullyQualifiedName);
+            Assert.Equal(Shared ? descriptor.Id.Value : descriptor.DisplayName, result.TestCase.DisplayName);
+            Assert.Equal(Source, result.TestCase.Source);
+            Assert.Equal(!Shared, result.TestCase.Traits.Any());
+            Assert.Equal(details.StartTime, result.StartTime);
+            Assert.Equal(details.EndTime, result.EndTime);
+            Assert.Equal(details.Duration, result.Duration);
+            Assert.Equal(Shared ? 0 : 2, result.Messages.Count);
+            Assert.Equal(Shared ? 0 : 1, result.Attachments.Count);
+        }
+        Assert.Null(Assert.Single(results.Where(r => r.Outcome == VsOutcome.Passed)).ErrorMessage);
+        Assert.Equal(Shared ? DiagnosticPolicy.Omitted : "private reason",
+            Assert.Single(results.Where(r => r.Outcome == VsOutcome.Skipped)).ErrorMessage);
+        Assert.Equal(Shared ? DiagnosticPolicy.Omitted : "private failure",
+            Assert.Single(results.Where(r => r.Outcome == VsOutcome.Failed)).ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Errors_OmitTheOriginalExceptionAndItsStackOnlyInSharedModeAsync()
+    {
+        var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+        var sink = new NextUnitTestExecutor.VSTestResultSink(handle, Source);
+        var error = new InvalidOperationException("private error", new FormatException("private inner"));
+        await sink.ReportErrorAsync(new TestCaseDescriptor { Id = new TestCaseId("Cases.Error") }, error);
+
+        var result = Assert.Single(((InvestigationFrameworkHandle)handle).Results);
+        Assert.Equal(VsOutcome.Failed, result.Outcome);
+        Assert.Equal(Shared ? DiagnosticPolicy.Omitted : error.Message, result.ErrorMessage);
+        if (Shared)
+        {
+            Assert.Null(result.ErrorStackTrace);
+        }
+        else
+        {
+            Assert.Contains("private inner", result.ErrorStackTrace!);
+        }
+    }
+
+    [Fact]
     public void MissingAssembly_ReportsFailureAndPreservesSelection()
     {
         var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();

@@ -905,7 +905,7 @@ internal sealed class NextUnitFramework :
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        _selectionList?.Record(testCases);
+        _selectionList?.Record(testCases, cancellationToken);
     }
 
     private async ValueTask<CaseSelection> SelectTestCasesAsync(
@@ -1047,85 +1047,33 @@ internal sealed class NextUnitFramework :
         _batch?.FinishRun(cancellationToken);
     }
 
-    private sealed class MessageBusSink : ITestExecutionSink
+    internal sealed class MessageBusSink(
+        IMessageBus messageBus, SessionUid sessionUid, NextUnitFramework producer, bool includeTrx)
+        : TestResultSink(includeClassName: includeTrx)
     {
-        private readonly IMessageBus _messageBus;
-        private readonly SessionUid _sessionUid;
-        private readonly NextUnitFramework _producer;
-        private readonly bool _includeTrx;
-
-        public MessageBusSink(IMessageBus messageBus, SessionUid sessionUid, NextUnitFramework producer, bool includeTrx)
+        protected override async Task PublishSharedAsync(SharedTestResult result)
         {
-            _messageBus = messageBus;
-            _sessionUid = sessionUid;
-            _producer = producer;
-            _includeTrx = includeTrx;
+            await PublishAsync(TestNodeFactory.CreateShared(result)).ConfigureAwait(false);
+            producer._report?.Record(result);
+            RecordBatch(result);
         }
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
-            PublishStateAsync(test, PassedTestNodeStateProperty.CachedInstance, details);
-
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default)
+        protected override async Task PublishDetailedAsync(
+            SharedTestResult result, TestCaseDescriptor test, TestResultDetails details, Exception? error)
         {
-            var error = Diagnostics.ForReporting(ex);
-            var message = Diagnostics.Message(error);
-            return PublishStateAsync(test, new FailedTestNodeStateProperty(error, FailureDescription(test, message)), details, message);
-        }
-
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default)
-        {
-            var error = Diagnostics.ForReporting(ex);
-            var message = Diagnostics.Message(error);
-            return PublishStateAsync(test, new ErrorTestNodeStateProperty(error, FailureDescription(test, message)), details, message);
-        }
-
-        private static string FailureDescription(TestCaseDescriptor test, string message)
-        {
-            var uid = test.DeferredGroupUid ?? test.Id.Value;
-            var kind = TestSelection.Kind(test);
-            if (kind == SelectionKind.Unavailable)
+            var reported = error is null ? null : Diagnostics.ForReporting(error);
+            var message = reported is null ? test.SkipReason : Diagnostics.Message(reported);
+            // MTP reads the first state property to determine the outcome.
+            var properties = new List<IProperty> { TestNodeFactory.CreateState(result, reported, message) };
+            if (TestNodeFactory.Timing(result) is { } timing)
             {
-                return message;
-            }
-
-            if (kind == SelectionKind.Position)
-            {
-                message += Environment.NewLine + TestSelection.PositionAdvice;
-            }
-
-            var label = test.DeferredGroupUid is null ? "Test UID" : "Deferred group UID (all rows)";
-            return $"{message}{Environment.NewLine}{label}: {uid}";
-        }
-
-        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
-            PublishStateAsync(
-                test,
-                new SkippedTestNodeStateProperty(DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : test.SkipReason ?? "Test was skipped"),
-                details);
-
-        /// <summary>
-        /// Publishes one test node state to the platform message bus.
-        /// </summary>
-        /// <remarks>
-        /// The state property must come first in the list: Microsoft.Testing.Platform reads the
-        /// outcome from the first state property it finds on the node.
-        /// </remarks>
-        private async Task PublishStateAsync(
-            TestCaseDescriptor test,
-            IProperty state,
-            TestResultDetails details,
-            string? message = null)
-        {
-            var properties = new List<IProperty> { state };
-            if (details.WasExecuted)
-            {
-                properties.Add(new TimingProperty(new TimingInfo(details.StartTime, details.EndTime, details.Duration)));
+                properties.Add(timing);
             }
 
             if (details.Output is { Length: > 0 } output)
             {
                 properties.Add(new StandardOutputProperty(output));
-                if (_includeTrx)
+                if (result.ClassName is not null)
                 {
                     properties.Add(new TrxMessagesProperty([new StandardOutputTrxMessage(output)]));
                 }
@@ -1134,18 +1082,20 @@ internal sealed class NextUnitFramework :
             }
 
             AddArtifactProperties(properties, details.Artifacts);
+            var node = TestNodeFactory.CreateDetailed(test, properties, result.ClassName);
+            await PublishAsync(node).ConfigureAwait(false);
+            producer._report?.RecordDetailed(result, reported?.GetType().FullName, message, test.MethodMetadata);
+            RecordBatch(result);
+        }
 
-            var testNode = TestNodeFactory.CreateWithOwnedProperties(test, properties, _includeTrx);
+        private Task PublishAsync(TestNode node) =>
+            messageBus.PublishAsync(producer, new TestNodeUpdateMessage(sessionUid, node));
 
-            await _messageBus.PublishAsync(
-                _producer,
-                new TestNodeUpdateMessage(
-                    _sessionUid,
-                    testNode)).ConfigureAwait(false);
-            _producer._report?.Record(test, state, details, message);
-            if (state is not SkippedTestNodeStateProperty)
+        private void RecordBatch(in SharedTestResult result)
+        {
+            if (result.Outcome != TestOutcome.Skipped)
             {
-                _producer._batch?.RecordResult(test.Id.Value);
+                producer._batch?.RecordResult(result.Identity.Uid);
             }
         }
 
@@ -1178,6 +1128,5 @@ internal sealed class NextUnitFramework :
                 }
             }
         }
-
     }
 }

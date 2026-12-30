@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 using NextUnit.Internal;
+using VsOutcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome;
 
 namespace NextUnit.TestAdapter;
 
@@ -414,8 +415,8 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             handle.RecordResult(new TestResult(test)
             {
                 Outcome = error is not null
-                    ? Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed
-                    : Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Skipped,
+                    ? VsOutcome.Failed
+                    : VsOutcome.Skipped,
                 ErrorMessage = error ?? "A selected test data reference is missing. Refresh test discovery."
             });
         }
@@ -573,79 +574,54 @@ public sealed class NextUnitTestExecutor : ITestExecutor
         return descriptorIds;
     }
 
-    private sealed class VSTestResultSink : ITestExecutionSink
+    internal sealed class VSTestResultSink(IFrameworkHandle frameworkHandle, string source) : TestResultSink
     {
-        private readonly IFrameworkHandle _frameworkHandle;
-        private readonly string _source;
-
-        public VSTestResultSink(IFrameworkHandle frameworkHandle, string source)
+        protected override Task PublishSharedAsync(SharedTestResult result)
         {
-            _frameworkHandle = frameworkHandle;
-            _source = source;
+            var test = VSTestCaseFactory.CreateShared(result.Identity.Uid, source);
+            frameworkHandle.RecordResult(CreateResult(test, result, result.Reason, null));
+            return Task.CompletedTask;
         }
 
-        public Task ReportPassedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Passed, details);
-
-        public Task ReportFailedAsync(TestCaseDescriptor test, AssertionFailedException ex, TestResultDetails details = default) =>
-            RecordFailure(test, ex, details);
-
-        public Task ReportErrorAsync(TestCaseDescriptor test, Exception ex, TestResultDetails details = default) =>
-            RecordFailure(test, ex, details);
-
-        private Task RecordFailure(TestCaseDescriptor test, Exception ex, TestResultDetails details) =>
-            RecordResult(test, Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed, details,
-                DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : Diagnostics.Message(ex), Diagnostics.StackTrace(ex));
-
-        public Task ReportSkippedAsync(TestCaseDescriptor test, TestResultDetails details = default) =>
-            RecordResult(
-                test,
-                Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Skipped,
-                details,
-                errorMessage: DiagnosticPolicy.Shared ? DiagnosticPolicy.Omitted : test.SkipReason ?? "Test was skipped");
-
-        /// <summary>
-        /// Records one outcome against the VSTest framework handle.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Traits are attached to the result's test case even though discovery already sent them for
-        /// every test it reported. A deferred data source's rows are not among those: their ids come
-        /// into existence during the run, so VSTest has no trait information for them at all, and
-        /// omitting traits here would drop their categories and tags entirely. Repeating the traits
-        /// for an already-discovered test costs a handful of properties and keeps every result
-        /// self-describing regardless of when its test case first appeared.
-        /// </para>
-        /// </remarks>
-        private Task RecordResult(
-            TestCaseDescriptor test,
-            Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome outcome,
-            TestResultDetails details,
-            string? errorMessage = null,
-            string? errorStackTrace = null)
+        protected override Task PublishDetailedAsync(
+            SharedTestResult result, TestCaseDescriptor test, TestResultDetails details, Exception? error)
         {
-            var vsTestCase = VSTestCaseFactory.Create(test, _source);
-            var result = new TestResult(vsTestCase)
-            {
-                Outcome = outcome,
-                ErrorMessage = errorMessage,
-                ErrorStackTrace = errorStackTrace,
-                Duration = details.Duration
-            };
-            if (details.WasExecuted)
-            {
-                result.StartTime = details.StartTime;
-                result.EndTime = details.EndTime;
-            }
-
+            // Deferred rows were absent during discovery, so VSTest also needs traits at execution.
+            var testCase = VSTestCaseFactory.CreateDetailed(test, source);
+            var message = error is not null ? Diagnostics.Message(error)
+                : result.Outcome == Internal.TestOutcome.Skipped ? test.SkipReason ?? "Test was skipped" : null;
+            var record = CreateResult(testCase, result, message, error is null ? null : Diagnostics.StackTrace(error));
             if (details.Output is { Length: > 0 } output)
             {
-                result.Messages.Add(new TestResultMessage(TestResultMessage.StandardOutCategory, output));
+                record.Messages.Add(new TestResultMessage(TestResultMessage.StandardOutCategory, output));
             }
 
-            AttachArtifacts(result, details.Artifacts);
-            _frameworkHandle.RecordResult(result);
+            AttachArtifacts(record, details.Artifacts);
+            frameworkHandle.RecordResult(record);
             return Task.CompletedTask;
+        }
+
+        private static TestResult CreateResult(
+            TestCase test, in SharedTestResult result, string? message, string? stackTrace)
+        {
+            var record = new TestResult(test)
+            {
+                Outcome = result.Outcome switch
+                {
+                    Internal.TestOutcome.Passed => VsOutcome.Passed,
+                    Internal.TestOutcome.Skipped => VsOutcome.Skipped,
+                    _ => VsOutcome.Failed
+                },
+                ErrorMessage = message,
+                ErrorStackTrace = stackTrace,
+                Duration = result.Duration
+            };
+            if (result.WasExecuted)
+            {
+                record.StartTime = result.StartTime;
+                record.EndTime = result.StartTime + result.Duration;
+            }
+            return record;
         }
 
         private static Uri? ToFileUri(string filePath)

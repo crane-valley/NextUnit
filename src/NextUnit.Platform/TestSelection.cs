@@ -2,15 +2,6 @@ using NextUnit.Internal;
 
 namespace NextUnit.Platform;
 
-internal enum SelectionKind
-{
-    Test,
-    KeyedRow,
-    Position,
-    DeferredGroup,
-    Unavailable
-}
-
 internal static class TestSelection
 {
     private const string PositionCode = "NEXTUNIT-POSITIONAL-UID";
@@ -25,30 +16,10 @@ internal static class TestSelection
         Justification = "Shared selection errors must never accept caller-supplied messages or inner exceptions.")]
     internal sealed class SharedPositionException() : InvalidOperationException(SharedPositionError);
 
-    public static SelectionKind Kind(TestCaseDescriptor test) =>
-        IsUsableUid(test.DeferredGroupUid ?? test.Id.Value) ? Classify(test) : SelectionKind.Unavailable;
+    public static SelectionKind Kind(TestCaseDescriptor test) => Kind(new TestIdentity(test));
 
-    private static SelectionKind Classify(TestCaseDescriptor test)
-    {
-        if (test.DeferredGroupUid is not null || test.DeferredDataSource is not null)
-        {
-            return SelectionKind.DeferredGroup;
-        }
-
-        if (test.TestMethod is null && test.TestMethodWithArguments is null)
-        {
-            return SelectionKind.Unavailable;
-        }
-
-        if (test.IsKeyedRow)
-        {
-            return SelectionKind.KeyedRow;
-        }
-
-        return test.Arguments is null && test.TestMethodWithArguments is null
-            ? SelectionKind.Test
-            : SelectionKind.Position;
-    }
+    public static SelectionKind Kind(TestIdentity identity) =>
+        IsUsableUid(identity.DeferredGroupUid ?? identity.Uid) ? identity.Classification : SelectionKind.Unavailable;
 
     public static void CheckPositions(IReadOnlyList<TestCaseDescriptor> cases, HashSet<string> uids, bool guard)
     {
@@ -58,7 +29,7 @@ internal static class TestSelection
         {
             var uid = test.Id.Value;
             // A UID that cannot safely be printed can still match the raw request.
-            if (!uids.Contains(uid) || Classify(test) != SelectionKind.Position)
+            if (!uids.Contains(uid) || new TestIdentity(test).Classification != SelectionKind.Position)
             {
                 continue;
             }

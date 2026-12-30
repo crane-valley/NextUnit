@@ -1049,6 +1049,12 @@ A library's runtime configuration need not be loaded by the test host.
 | Assertion and exception text, stack traces, file and line information | Details are withheld. Reported failures retain their outcome |
 | Captured output, retry messages, artifact descriptions and attachments | Omitted from results |
 
+In shared mode, NextUnit separates the public result from the test inputs before
+publishing to Microsoft.Testing.Platform, VSTest or the JSON and HTML reports.
+The shared result carries the public UID, selection information, outcome, timing and
+a fixed omission notice where needed. TRX also keeps the class name. Discovery
+still supplies method identifiers to the host.
+
 Shared mode includes [structural diagnostics](#structural-diagnostics). NextUnit category
 and tag filters and the VSTest adapter's filter still evaluate the original traits.
 A display name filter can stop matching. Tools that group or filter published results
@@ -1058,8 +1064,8 @@ The platform may show a placeholder `InvalidOperationException` to carry the omi
 notice. It does not identify the original exception type. To investigate, use a stable UID
 to rerun the case in a private environment with a fresh host and both shared settings disabled.
 
-Keep class, method, assembly and data source names and row keys public. Metadata needed
-for discovery can include type names. The setting controls NextUnit's runtime reporting.
+Keep class, method, assembly and data source names, row keys and versions public.
+Metadata needed for discovery can include type names. The setting controls NextUnit's runtime reporting.
 It cannot filter direct console writes by tests, build logs, third-party loggers or data
 added by a runner (such as machine names and test assembly paths). It does not remove
 files written by tests or change generated code, binaries or static test indexes.

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Testing.Platform.Extensions.Messages;
 using NextUnit.Internal;
 
 namespace NextUnit.Platform.Tests;
@@ -20,13 +19,13 @@ public sealed class TestRunReportTests
                 MethodMetadata = new TestMethodMetadata { FilePath = "../outside.cs", LineNumber = 2 }
             };
             var longMessage = new string('a', 4095) + "\U0001F681";
-            var error = new ErrorTestNodeStateProperty(new FormatException(longMessage));
             await report.ObserveAsync(() => Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
             {
                 for (var i = 0; i < 251; i++)
                 {
-                    report.Record(test, PassedTestNodeStateProperty.CachedInstance, default, null);
-                    report.Record(test, error, default, longMessage);
+                    report.Record(new SharedTestResult(test, TestOutcome.Passed, default));
+                    report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                        typeof(FormatException).FullName, longMessage, test.MethodMetadata);
                 }
             }))), CancellationToken.None);
             Assert.False(File.Exists(path));
@@ -98,7 +97,8 @@ public sealed class TestRunReportTests
             }
             await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
             var test = new TestCaseDescriptor { Id = new TestCaseId("Synthetic") };
-            report.Record(test, new ErrorTestNodeStateProperty(new InvalidOperationException()), default, "failure");
+            report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                typeof(InvalidOperationException).FullName, "failure", test.MethodMetadata);
             report.Complete(sessionFailure);
 
             using var json = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -170,14 +170,15 @@ public sealed class TestRunReportTests
                 Id = new TestCaseId("Case\ud800"),
                 TestMethod = static (_, _) => Task.CompletedTask
             };
-            var error = new ErrorTestNodeStateProperty(new FormatException());
             var run = report.ObserveAsync(() =>
             {
-                report.Record(test, error, default, "\udc00 message");
+                report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                    typeof(FormatException).FullName, "\udc00 message", test.MethodMetadata);
                 report.Complete(sessionFailed: false);
                 return pending.Task;
             }, CancellationToken.None);
-            report.Record(test, error, default, "late");
+            report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                typeof(FormatException).FullName, "late", test.MethodMetadata);
             pending.SetResult();
             await run;
 
@@ -212,8 +213,9 @@ public sealed class TestRunReportTests
                 MethodMetadata = new TestMethodMetadata { FilePath = "My  Tests/" + payload + ".cs", LineNumber = 7 }
             };
             await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
-            report.Record(test, new ErrorTestNodeStateProperty(new FormatException()), default, payload);
-            report.Record(test, PassedTestNodeStateProperty.CachedInstance, default, null);
+            report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                typeof(FormatException).FullName, payload, test.MethodMetadata);
+            report.Record(new SharedTestResult(test, TestOutcome.Passed, default));
             File.WriteAllText(json, "taken");
             Assert.Throws<IOException>(() => report.Complete(sessionFailed: false));
             Assert.Equal("taken", File.ReadAllText(json));
@@ -247,7 +249,7 @@ public sealed class TestRunReportTests
             if (count != 0)
             {
                 var test = new TestCaseDescriptor { Id = new TestCaseId("Case") };
-                report.Record(test, new SkippedTestNodeStateProperty("later"), default, null);
+                report.Record(new SharedTestResult(test, TestOutcome.Skipped, default));
             }
 
             report.Complete(interrupted ? null : failed);
@@ -269,12 +271,12 @@ public sealed class TestRunReportTests
         {
             var report = new TestRunReport(null, html);
             await report.ObserveAsync(() => Task.CompletedTask, CancellationToken.None);
-            var error = new ErrorTestNodeStateProperty(new InvalidOperationException());
             for (var i = 0; i < 1002; i++)
             {
                 var test = new TestCaseDescriptor { Id = new TestCaseId($"Case{i}") };
-                report.Record(test, PassedTestNodeStateProperty.CachedInstance, default, null);
-                report.Record(test, error, default, "failure");
+                report.Record(new SharedTestResult(test, TestOutcome.Passed, default));
+                report.RecordDetailed(new SharedTestResult(test, TestOutcome.Error, default),
+                    typeof(InvalidOperationException).FullName, "failure", test.MethodMetadata);
             }
 
             report.Complete(sessionFailed: false);
@@ -305,10 +307,11 @@ public sealed class TestRunReportTests
             var limit = new string('x', 4096);
             var atLimit = new TestCaseDescriptor { Id = new TestCaseId(limit) };
             var tooLong = new TestCaseDescriptor { Id = new TestCaseId("Y" + limit) };
-            report.Record(atLimit, PassedTestNodeStateProperty.CachedInstance, default, null);
-            report.Record(tooLong, new SkippedTestNodeStateProperty("skip"), default, null);
+            report.Record(new SharedTestResult(atLimit, TestOutcome.Passed, default));
+            report.Record(new SharedTestResult(tooLong, TestOutcome.Skipped, default));
             var failed = new TestCaseDescriptor { Id = new TestCaseId("Broken") };
-            report.Record(failed, new ErrorTestNodeStateProperty(new FormatException()), default, "failure");
+            report.RecordDetailed(new SharedTestResult(failed, TestOutcome.Error, default),
+                typeof(FormatException).FullName, "failure", failed.MethodMetadata);
             report.Complete(sessionFailed: teardownFailed);
             var page = File.ReadAllText(html);
             Assert.Contains(verdict, page);

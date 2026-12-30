@@ -5,13 +5,26 @@ namespace NextUnit.Platform;
 
 internal sealed class TestSelectionList(string path)
 {
-    private IReadOnlyList<TestCaseDescriptor>? _cases;
+    private readonly record struct Entry(string Uid, SelectionKind Kind, bool Skipped);
+
+    private Entry[]? _cases;
     private int _requests;
 
     // Count attempts because an interrupted second request may already have published nodes.
     public void BeginDiscovery() => Interlocked.Increment(ref _requests);
 
-    public void Record(IReadOnlyList<TestCaseDescriptor> cases) => Volatile.Write(ref _cases, cases);
+    public void Record(IReadOnlyList<TestCaseDescriptor> cases, CancellationToken cancellationToken = default)
+    {
+        // Saving can outlive discovery. Keep only the fields written to the selection list.
+        var entries = new Entry[cases.Count];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var test = cases[i];
+            entries[i] = new Entry(test.Id.Value, TestSelection.Kind(test), test.IsSkipped);
+        }
+        Volatile.Write(ref _cases, entries);
+    }
 
     public void Save(CancellationToken cancellationToken)
     {
@@ -40,17 +53,17 @@ internal sealed class TestSelectionList(string path)
             foreach (var test in cases)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var uid = test.Id.Value;
+                var uid = test.Uid;
                 if (!TestSelection.IsUsableUid(uid) || !seen.Add(uid))
                 {
                     throw new InvalidOperationException($"Invalid or duplicate discovery UID at zero-based index {seen.Count}.");
                 }
 
-                var kind = TestSelection.Kind(test);
+                var kind = test.Kind;
                 writer.WriteStartObject();
                 writer.WriteString("uid", uid);
-                WriteSelection(writer, kind, test.IsSkipped);
-                writer.WriteBoolean("skipped", test.IsSkipped);
+                WriteSelection(writer, kind, test.Skipped);
+                writer.WriteBoolean("skipped", test.Skipped);
                 writer.WriteBoolean("runtimeRequired", kind == SelectionKind.DeferredGroup);
                 writer.WriteEndObject();
                 if (writer.BytesPending >= 16 * 1024)

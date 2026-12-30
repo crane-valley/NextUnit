@@ -58,7 +58,8 @@ public sealed class TestSelectionListTests
             var path = Path.Combine(directory.FullName, "selection.json");
             var list = new TestSelectionList(path);
             list.BeginDiscovery();
-            list.Record([
+            var cases = new List<TestCaseDescriptor>
+            {
                 Plain("Test[0]😀"),
                 new TestCaseDescriptor
                 {
@@ -66,7 +67,9 @@ public sealed class TestSelectionListTests
                     TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
                 },
                 new TestCaseDescriptor { Id = new TestCaseId("Missing") }
-            ]);
+            };
+            list.Record(cases);
+            cases.Clear();
             list.Save(CancellationToken.None);
 
             using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
