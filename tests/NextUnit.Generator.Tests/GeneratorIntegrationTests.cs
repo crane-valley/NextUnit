@@ -58,6 +58,7 @@ public class GeneratorIntegrationTests
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
+    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task StaticCases_PreserveIdentityDisplayNamesAndRepeatOrderAsync(bool compact, bool olderCore)
     {

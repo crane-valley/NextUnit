@@ -67,9 +67,9 @@ internal static class GeneratorDriverHarness
     {
         const string start = "ReadOnlySpan<byte> Plan =>\n";
         var text = registry[(registry.IndexOf(start, StringComparison.Ordinal) + start.Length)..];
-        text = text[..text.IndexOf("u8;\n", StringComparison.Ordinal)];
+        text = text[..text.IndexOf($"\n{text[..text.IndexOf('\n')]}u8;\n", StringComparison.Ordinal)];
         var lines = text.Split('\n').Select(static line => line.TrimStart(' ')).ToArray();
-        var plan = Encoding.UTF8.GetBytes(string.Join('\n', lines[1..^1]));
+        var plan = Encoding.UTF8.GetBytes(string.Join('\n', lines[1..]));
         var count = int.Parse(
             Regex.Match(registry, @"ReadCases\(Plan, (\d+),").Groups[1].Value, CultureInfo.InvariantCulture);
 

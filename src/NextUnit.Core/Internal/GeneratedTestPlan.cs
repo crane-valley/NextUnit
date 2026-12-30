@@ -30,7 +30,7 @@ public static class GeneratedTestPlan
         while (!plan.IsEmpty)
         {
             var line = Take(ref plan, '\n');
-            var record = (char)Take(ref line, '\t')[0];
+            var record = ReadRecord(ref line);
             switch (record)
             {
                 case TestPlanText.Class:
@@ -130,10 +130,16 @@ public static class GeneratedTestPlan
         while (!plan.IsEmpty)
         {
             var line = Take(ref plan, '\n');
-            if (Take(ref line, '\t')[0] == TestPlanText.Text)
+            var record = ReadRecord(ref line);
+            if (record == TestPlanText.Text)
             {
                 texts.Add(ReadText(line));
                 continue;
+            }
+
+            if (record != TestPlanText.Method)
+            {
+                throw Unsupported(record.ToString());
             }
 
             var arity = ReadNumber(Take(ref line, '\t'));
@@ -180,7 +186,13 @@ public static class GeneratedTestPlan
         while (!cells.IsEmpty)
         {
             var value = Take(ref cells, '\t');
-            var key = keyBuffer[..Encoding.ASCII.GetChars(Take(ref value, '='), keyBuffer)];
+            var name = Take(ref value, '=');
+            if (!Encoding.UTF8.TryGetChars(name, keyBuffer, out var keyLength))
+            {
+                throw Unsupported(Encoding.UTF8.GetString(name));
+            }
+
+            var key = keyBuffer[..keyLength];
             switch (key)
             {
                 case TestPlanText.NoInstance:
@@ -326,6 +338,12 @@ public static class GeneratedTestPlan
         {
             throw Unsupported("version " + version);
         }
+    }
+
+    private static char ReadRecord(ref ReadOnlySpan<byte> line)
+    {
+        var record = Take(ref line, '\t');
+        return record.Length == 1 ? (char)record[0] : throw Unsupported(Encoding.UTF8.GetString(record));
     }
 
     private static InvalidOperationException Unsupported(string item) => new(
