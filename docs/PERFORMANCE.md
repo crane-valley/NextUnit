@@ -143,7 +143,7 @@ Start each Bash block at the repository root. Metric revision 4 uses `--progress
 with Microsoft.Testing.Platform 2.5.3 across all seven executables. Revision 3 introduced checks
 on shared computation results so optimized builds retain the workload. The historical PR #160
 within-framework comparison predates those changes.
-The sample-suite measurement now runs the built executable directly and validates all 410 tests
+The sample-suite measurement now runs the built executable directly and validates all 415 tests
 including platform-specific skips. The engine microbenchmark also counts each reported outcome.
 Keep earlier `dotnet run` timings and engine timings without outcome tracking separate.
 
