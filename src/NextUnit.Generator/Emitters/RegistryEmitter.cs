@@ -4,6 +4,7 @@ using NextUnit.Generator.Builders;
 using NextUnit.Generator.Formatters;
 using NextUnit.Generator.Helpers;
 using NextUnit.Generator.Models;
+using NextUnit.Shared;
 
 namespace NextUnit.Generator.Emitters;
 
@@ -58,6 +59,78 @@ internal static class RegistryEmitter
             layout.EmitFactories();
         }
 
+        if (usePlan && partition.RuntimeTests.Count != 0)
+        {
+            EmitSourcePlan(writer, partition, lifecycleByType, index);
+        }
+        else
+        {
+            EmitSourceDescriptors(writer, partition, lifecycleByType, index);
+        }
+
+        EmitGlobalLifecycleProperty(writer, "GlobalBeforeAssemblyMethods", globalLifecycle.BeforeAssembly);
+        EmitGlobalLifecycleProperty(writer, "GlobalAfterAssemblyMethods", globalLifecycle.AfterAssembly);
+        EmitGlobalLifecycleProperty(writer, "GlobalBeforeSessionMethods", globalLifecycle.BeforeSession);
+        EmitGlobalLifecycleProperty(writer, "GlobalAfterSessionMethods", globalLifecycle.AfterSession);
+        EmitMaxTestCasesPerMethod(writer, maxTestCasesPerMethod);
+
+        if (index is not null)
+        {
+            writer.WriteLine(index.GetDeclaration());
+            writer.WriteLine();
+        }
+
+        EmitDynamicDependencies(writer, partition);
+        EmitModuleInitializer(writer);
+        EmitRegistryProvider(writer);
+
+        writer.Unindent();
+        writer.WriteLine("}");
+        return writer.ToString();
+    }
+
+    private static void EmitSourcePlan(
+        CodeWriter writer,
+        TestPartition partition,
+        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
+        TestIndexBuilder? index)
+    {
+        var plan = new TestPlanEmitter("Source");
+        AddToIndex('D', partition.TestDataTests);
+        AddToIndex('C', partition.ClassDataSourceTests);
+        AddToIndex('P', partition.CombinedDataSourceTests);
+        foreach (var (record, test) in partition.RuntimeTests)
+        {
+            plan.AddSources(record, test, LifecycleMethodsFor(lifecycleByType, test));
+        }
+
+        plan.EmitSources(writer);
+
+        EmitList("TestDataDescriptors", "TestDataDescriptor", "TestData");
+        EmitList("ClassDataSourceDescriptors", "ClassDataSourceDescriptor", "ClassData");
+        EmitList("CombinedDataSourceDescriptors", "CombinedDataSourceDescriptor", "Combined");
+
+        void AddToIndex(char kind, List<TestMethodDescriptor> tests)
+        {
+            foreach (var test in tests)
+            {
+                index?.Add(kind, test, test.Id);
+            }
+        }
+
+        void EmitList(string propertyName, string elementTypeName, string list)
+        {
+            writer.WriteLine($"public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.{elementTypeName}> {propertyName} => Sources.{list};");
+            writer.WriteLine();
+        }
+    }
+
+    private static void EmitSourceDescriptors(
+        CodeWriter writer,
+        TestPartition partition,
+        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
+        TestIndexBuilder? index)
+    {
         EmitDescriptorArrayProperty(writer, "TestDataDescriptors", "global::NextUnit.Internal.TestDataDescriptor", () =>
         {
             foreach (var test in partition.TestDataTests)
@@ -90,26 +163,6 @@ internal static class RegistryEmitter
                     writer, test, LifecycleMethodsFor(lifecycleByType, test));
             }
         });
-
-        EmitGlobalLifecycleProperty(writer, "GlobalBeforeAssemblyMethods", globalLifecycle.BeforeAssembly);
-        EmitGlobalLifecycleProperty(writer, "GlobalAfterAssemblyMethods", globalLifecycle.AfterAssembly);
-        EmitGlobalLifecycleProperty(writer, "GlobalBeforeSessionMethods", globalLifecycle.BeforeSession);
-        EmitGlobalLifecycleProperty(writer, "GlobalAfterSessionMethods", globalLifecycle.AfterSession);
-        EmitMaxTestCasesPerMethod(writer, maxTestCasesPerMethod);
-
-        if (index is not null)
-        {
-            writer.WriteLine(index.GetDeclaration());
-            writer.WriteLine();
-        }
-
-        EmitDynamicDependencies(writer, partition);
-        EmitModuleInitializer(writer);
-        EmitRegistryProvider(writer);
-
-        writer.Unindent();
-        writer.WriteLine("}");
-        return writer.ToString();
     }
 
     private static void EmitFileHeader(CodeWriter writer)
@@ -346,6 +399,7 @@ internal static class RegistryEmitter
         public List<TestMethodDescriptor> TestDataTests { get; } = new();
         public List<TestMethodDescriptor> ClassDataSourceTests { get; } = new();
         public List<TestMethodDescriptor> CombinedDataSourceTests { get; } = new();
+        public List<(char Record, TestMethodDescriptor Test)> RuntimeTests { get; } = new();
 
         public IEnumerable<TestMethodDescriptor> AllTests =>
             RegularTests
@@ -373,14 +427,17 @@ internal static class RegistryEmitter
                 {
                     case TestExpansionKind.CombinedDataSource:
                         partition.CombinedDataSourceTests.Add(test);
+                        partition.RuntimeTests.Add((TestPlanText.Combined, test));
                         break;
 
                     case TestExpansionKind.ClassDataSource:
                         partition.ClassDataSourceTests.Add(test);
+                        partition.RuntimeTests.Add((TestPlanText.ClassData, test));
                         break;
 
                     case TestExpansionKind.TestData:
                         partition.TestDataTests.Add(test);
+                        partition.RuntimeTests.Add((TestPlanText.TestData, test));
                         break;
 
                     case TestExpansionKind.Matrix:

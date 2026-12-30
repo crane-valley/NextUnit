@@ -2,6 +2,10 @@
 NextUnit.Internal.GeneratedTestClass
 NextUnit.Internal.GeneratedTestClass.GeneratedTestClass(System.Type! testClass) -> void
 NextUnit.Internal.GeneratedTestPlan
+NextUnit.Internal.GeneratedTestSources
+NextUnit.Internal.GeneratedTestSources.ClassData.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.ClassDataSourceDescriptor!>!
+NextUnit.Internal.GeneratedTestSources.Combined.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.CombinedDataSourceDescriptor!>!
+NextUnit.Internal.GeneratedTestSources.TestData.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.TestDataDescriptor!>!
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.init -> void
 NextUnit.TestDataReference<T>
@@ -19,11 +23,17 @@ NextUnit.TestDataValue<T>.Data.get -> T
 NextUnit.TestDataValue<T>.Key.get -> string!
 NextUnit.TestDataValue<T>.TestDataValue(string! key, string! version, T data) -> void
 NextUnit.TestDataValue<T>.Version.get -> string!
-abstract NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 static NextUnit.Internal.GeneratedTestPlan.ReadCases(System.ReadOnlySpan<byte> plan, int count, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.TestCaseDescriptor![]!
 static NextUnit.Internal.GeneratedTestPlan.ReadMethods(System.ReadOnlySpan<byte> plan, int count) -> NextUnit.Internal.TestMethodMetadata![]!
+static NextUnit.Internal.GeneratedTestPlan.ReadSources(System.ReadOnlySpan<byte> plan, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, System.Type![]![]! parameterTypes, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.GeneratedTestSources!
 virtual NextUnit.Internal.GeneratedTestClass.CreateInstance(NextUnit.Core.ITestOutput! output, NextUnit.Core.ITestContext! context) -> object!
 virtual NextUnit.Internal.GeneratedTestClass.GetArguments(int call) -> object?[]!
+virtual NextUnit.Internal.GeneratedTestClass.GetAsyncSource(int index, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 virtual NextUnit.Internal.GeneratedTestClass.GetDisplayNameFormatter(int method) -> System.Type?
 virtual NextUnit.Internal.GeneratedTestClass.GetRetryPolicyFactory(int method) -> NextUnit.Internal.RetryPolicyFactoryDelegate?
+virtual NextUnit.Internal.GeneratedTestClass.GetSource(int index) -> object?
+virtual NextUnit.Internal.GeneratedTestClass.GetSourceType(int index) -> System.Type!
+virtual NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, object?[]! arguments, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual NextUnit.Internal.GeneratedTestClass.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
+virtual NextUnit.Internal.GeneratedTestClass.ReadRows(int index, object! source) -> System.Collections.Generic.IEnumerable<object?>?

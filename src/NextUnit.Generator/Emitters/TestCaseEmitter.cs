@@ -96,34 +96,17 @@ internal static class TestCaseEmitter
     {
         var dataSourceType = dataSource.MemberTypeName ?? test.FullyQualifiedTypeName;
 
-        // Only the declaring type binds an inherited source. The type named by the attribute stays in
-        // DataSourceType, because row IDs start with it.
-        var accessType = dataSource.DeclaringTypeName ?? dataSourceType;
-
         BeginDescriptor(writer, "TestDataDescriptor");
         EmitRuntimeDescriptorHeader(writer, test, lifecycleMethods);
         writer.WriteLine($"DataSourceName = {AttributeHelper.ToLiteral(dataSource.MemberName)},");
         writer.WriteLine($"DataSourceType = typeof({dataSourceType}),");
-        var dataSourceProvider = dataSource.UnreachableMemberTypeName is { } unreachableTypeName
-            ? CodeBuilder.BuildUnreachableDataSourceProvider(unreachableTypeName, dataSource.MemberName)
-            : CodeBuilder.BuildTestDataSourceProvider(
-                accessType,
-                dataSource.MemberName,
-                dataSource.MemberKind,
-                dataSource.Shape,
-                dataSource.RowTypeName);
-        writer.WriteLine($"DataSourceProvider = {dataSourceProvider},");
+        var provider = CodeBuilder.BuildTestDataSourceExpression(dataSource, test.FullyQualifiedTypeName);
+        writer.WriteLine($"DataSourceProvider = {BuildProvider(provider)},");
 
-        var asyncDataSourceProvider = CodeBuilder.BuildAsyncTestDataSourceProvider(
-            accessType,
-            dataSource.MemberName,
-            dataSource.MemberKind,
-            dataSource.Shape,
-            dataSource.RowTypeName,
-            dataSource.AcceptsCancellationToken);
-        if (asyncDataSourceProvider is not null)
+        var asyncProvider = CodeBuilder.BuildAsyncTestDataSourceExpression(dataSource, test.FullyQualifiedTypeName);
+        if (asyncProvider is not null)
         {
-            writer.WriteLine($"AsyncDataSourceProvider = {asyncDataSourceProvider},");
+            writer.WriteLine($"AsyncDataSourceProvider = static ct => {asyncProvider},");
         }
 
         if (dataSource.DeferredEnumeration)
@@ -150,7 +133,7 @@ internal static class TestCaseEmitter
     {
         var typesList = string.Join(", ", classDataSources.Select(s => $"typeof({s.TypeName})"));
         var dataSourceTypesLiteral = $"new global::System.Type[] {{ {typesList} }}";
-        var factoriesList = string.Join(", ", classDataSources.Select(s => CodeBuilder.BuildDataSourceFactory(s.TypeName)));
+        var factoriesList = string.Join(", ", classDataSources.Select(s => BuildProvider($"new {s.TypeName}()")));
         var dataSourceFactoriesLiteral = $"new global::NextUnit.Internal.DataSourceProviderDelegate[] {{ {factoriesList} }}";
 
         var firstSource = classDataSources[0];
@@ -160,10 +143,10 @@ internal static class TestCaseEmitter
         writer.WriteLine($"DataSourceTypes = {dataSourceTypesLiteral},");
         writer.WriteLine($"DataSourceFactories = {dataSourceFactoriesLiteral},");
 
-        var rowReaders = classDataSources.Select(s => CodeBuilder.BuildClassDataSourceRowReader(s.RowTypeName)).ToArray();
+        var rowReaders = classDataSources.Select(s => CodeBuilder.BuildRowReaderExpression(s.RowTypeName)).ToArray();
         if (Array.Exists(rowReaders, reader => reader is not null))
         {
-            var rowReadersList = string.Join(", ", rowReaders.Select(reader => reader ?? "null"));
+            var rowReadersList = string.Join(", ", rowReaders.Select(reader => reader is null ? "null" : $"static source => {reader}"));
             writer.WriteLine(
                 "DataSourceRowReaders = new global::NextUnit.Internal.DataSourceRowReaderDelegate?[] " +
                 $"{{ {rowReadersList} }},");
@@ -386,6 +369,8 @@ internal static class TestCaseEmitter
         }
     }
 
+    private static string BuildProvider(string? expression) => expression is null ? "null" : $"static () => {expression}";
+
     private static string BuildSharedTypeLiteral(int sharedType) => sharedType switch
     {
         SharedTypeConstants.None => "global::NextUnit.SharedType.None",
@@ -462,11 +447,7 @@ internal static class TestCaseEmitter
                 sb.Append($"MemberName = {AttributeHelper.ToLiteral(source.MemberName!)}, ");
                 var memberType = source.MemberTypeName ?? testClassName;
                 sb.Append($"MemberType = typeof({memberType}), ");
-
-                var memberProvider = source.UnreachableMemberTypeName is { } unreachableMemberType
-                    ? CodeBuilder.BuildUnreachableDataSourceProvider(unreachableMemberType, source.MemberName!)
-                    : CodeBuilder.BuildDataSourceProvider(source.DeclaringTypeName ?? memberType, source.MemberName!, source.MemberKind);
-                sb.Append($"MemberProvider = {memberProvider}, ");
+                sb.Append($"MemberProvider = {BuildProvider(CodeBuilder.BuildParameterSourceExpression(source, testClassName))}, ");
                 sb.Append("ClassDataSourceType = null, ");
                 sb.Append("ClassDataSourceFactory = null, ");
                 sb.Append("SharedType = global::NextUnit.SharedType.None, ");
@@ -479,7 +460,7 @@ internal static class TestCaseEmitter
                 sb.Append("MemberType = null, ");
                 sb.Append("MemberProvider = null, ");
                 sb.Append($"ClassDataSourceType = typeof({source.ClassTypeName}), ");
-                sb.Append($"ClassDataSourceFactory = {CodeBuilder.BuildDataSourceFactory(source.ClassTypeName!)}, ");
+                sb.Append($"ClassDataSourceFactory = {BuildProvider($"new {source.ClassTypeName}()")}, ");
                 sb.Append($"SharedType = {BuildSharedTypeLiteral(source.SharedType)}, ");
                 sb.Append($"SharedKey = {LiteralFormatter.NullableString(source.SharedKey)}");
                 break;

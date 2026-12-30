@@ -12,6 +12,10 @@ internal static class TestPlanText
     public const char Method = 'M';
     public const char Row = 'R';
     public const char Text = 'S';
+    public const char TestData = 'D';
+    public const char ClassData = 'K';
+    public const char Combined = 'P';
+    public const char Source = 'F';
 
     public const string NoInstance = "NoInstance";
     public const string Repeat = "Repeat";
@@ -41,6 +45,18 @@ internal static class TestPlanText
     public const string DisplayName = "DisplayName";
     public const string DisplayNameFormatter = "DisplayNameFormatter";
     public const string Priority = "Priority";
+
+    public const string MemberName = "MemberName";
+    public const string OtherType = "OtherType";
+    public const string Unbound = "Unbound";
+    public const string Async = "Async";
+    public const string Deferred = "Deferred";
+    public const string RowReader = "RowReader";
+    public const string Shared = "Shared";
+    public const string SharedKey = "SharedKey";
+    public const string Parameter = "Parameter";
+    public const string ParameterName = "ParameterName";
+    public const string Inline = "Inline";
 
     public static string Escape(string value)
     {

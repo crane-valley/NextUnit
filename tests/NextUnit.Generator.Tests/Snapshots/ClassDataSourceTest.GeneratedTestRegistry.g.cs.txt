@@ -19,34 +19,58 @@ internal static class GeneratedTestRegistry
         {
         };
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
-        new global::NextUnit.Internal.TestDataDescriptor[]
-        {
-        };
+    private static global::NextUnit.Internal.GeneratedTestSources Sources { get; } =
+        global::NextUnit.Internal.GeneratedTestPlan.ReadSources(
+            SourcePlan, CreateSourceClass,
+            new global::System.Type[][] { new global::System.Type[] { typeof(int), typeof(int) } }, null);
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.ClassDataSourceDescriptor> ClassDataSourceDescriptors { get; } =
-        new global::NextUnit.Internal.ClassDataSourceDescriptor[]
+    private static global::System.ReadOnlySpan<byte> SourcePlan =>
+        """
+        1
+        C	TestProject.ClassDataSourceTests
+        K	0		DataDriven
+        F	0	OtherType
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateSourceClass(int index) => index switch
+    {
+        0 => new SourceClass0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class SourceClass0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ClassDataSourceTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ClassDataSourceTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, object?[] arguments, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.ClassDataSourceDescriptor
+            switch (call)
             {
-                BaseId = "TestProject.ClassDataSourceTests.DataDriven",
-                DisplayName = "DataDriven",
-                TestClass = typeof(global::TestProject.ClassDataSourceTests),
-                MethodName = "DataDriven",
-                TestClassFactory = static (output, context) => new global::TestProject.ClassDataSourceTests(),
-                TestMethodWithArguments = static (instance, arguments, ct) => { ((global::TestProject.ClassDataSourceTests)instance).DataDriven(global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[0], "a", "DataDriven"), global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[1], "b", "DataDriven")); return global::System.Threading.Tasks.Task.CompletedTask; },
-                DataSourceTypes = new global::System.Type[] { typeof(global::TestProject.AdditionData) },
-                DataSourceFactories = new global::NextUnit.Internal.DataSourceProviderDelegate[] { static () => new global::TestProject.AdditionData() },
-                SharedType = global::NextUnit.SharedType.None,
-                SharedKey = null,
-                ParameterTypes = new global::System.Type[] { typeof(int), typeof(int) },
-            },
+                case 0: { ((global::TestProject.ClassDataSourceTests)instance).DataDriven(global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[0], "a", "DataDriven"), global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[1], "b", "DataDriven")); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+
+        public override object? GetSource(int index) => index switch
+        {
+            0 => (object)new global::TestProject.AdditionData(),
+            _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
         };
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.CombinedDataSourceDescriptor> CombinedDataSourceDescriptors { get; } =
-        new global::NextUnit.Internal.CombinedDataSourceDescriptor[]
+        [return: global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicMethods | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields)]
+        public override global::System.Type GetSourceType(int index) => index switch
         {
+            0 => typeof(global::TestProject.AdditionData),
+            _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
         };
+    }
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors => Sources.TestData;
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.ClassDataSourceDescriptor> ClassDataSourceDescriptors => Sources.ClassData;
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.CombinedDataSourceDescriptor> CombinedDataSourceDescriptors => Sources.Combined;
 
     public static global::NextUnit.Internal.LifecycleMethodDelegate[] GlobalBeforeAssemblyMethods { get; } = EmptyLifecycleMethods;
 
