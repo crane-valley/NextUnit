@@ -36,12 +36,19 @@ internal static class ClassDataSourceExpander
     public static IEnumerable<TestCaseDescriptor> Expand(
         IEnumerable<ClassDataSourceDescriptor> descriptors,
         int? registryMaxTestCasesPerMethod,
-        SharedInstanceStore store)
+        SharedInstanceStore store) =>
+        Expand(descriptors, registryMaxTestCasesPerMethod, store, replay: null);
+
+    internal static IEnumerable<TestCaseDescriptor> Expand(
+        IEnumerable<ClassDataSourceDescriptor> descriptors,
+        int? registryMaxTestCasesPerMethod,
+        SharedInstanceStore store,
+        ReplayRowSelection? replay)
     {
         var settings = new SourceCaseBudget.Settings();
         foreach (var descriptor in descriptors)
         {
-            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store, settings))
+            foreach (var testCase in ExpandSingle(descriptor, registryMaxTestCasesPerMethod, store, settings, replay))
             {
                 yield return testCase;
             }
@@ -66,7 +73,7 @@ internal static class ClassDataSourceExpander
 
     private static IEnumerable<TestCaseDescriptor> ExpandSingle(
         ClassDataSourceDescriptor descriptor, int? registryMaxTestCasesPerMethod,
-        SharedInstanceStore store, SourceCaseBudget.Settings? settings)
+        SharedInstanceStore store, SourceCaseBudget.Settings? settings, ReplayRowSelection? replay = null)
     {
         store.CancellationToken.ThrowIfCancellationRequested();
         // Checked before the source types are instantiated: a refused expansion must not first run
@@ -131,29 +138,15 @@ internal static class ClassDataSourceExpander
         var testMethod = seed.ResolveTestInvoker();
 
         var idPrefix = BuildRowIdPrefix(descriptor);
-        var repeatCount = descriptor.RepeatCount ?? 1;
         var index = 0;
         HashSet<string>? keys = null;
         foreach (var row in allData)
         {
-            var rowId = row.CreateId(idPrefix, index, ref keys);
-
-            for (var repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++)
+            store.CancellationToken.ThrowIfCancellationRequested();
+            var ids = row.GetCaseIds(idPrefix, index, ref keys, descriptor.RepeatCount, seed, replay);
+            while (ids.TryTake(store.CancellationToken, out var id, out var repeatIndex))
             {
-                // The suffix is emitted whenever the attribute is present, [Repeat(1)] included,
-                // which is what TestCaseEmitter does for every compile-time expansion. Suppressing it
-                // for a count of one would make the id depend on the count rather than on the
-                // attribute, and raising [Repeat(1)] to [Repeat(2)] would then rename the first
-                // iteration's test case. A method with no [Repeat] keeps the bare row id it has
-                // always had.
-                store.CancellationToken.ThrowIfCancellationRequested();
-                yield return seed.CreateTestCase(
-                    descriptor.RepeatCount.HasValue ? $"{rowId}#{repeatIndex}" : rowId,
-                    row.Arguments,
-                    index,
-                    testMethod,
-                    row,
-                    descriptor.RepeatCount.HasValue ? repeatIndex : null);
+                yield return seed.CreateTestCase(id, row.Arguments, index, testMethod, row, repeatIndex);
             }
 
             index++;

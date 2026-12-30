@@ -48,6 +48,9 @@ internal sealed class ReplayBatch
         _sourceUids.Sort(StringComparer.Ordinal);
     }
 
+    public ReplayRowSelection? CreateRowSelection(bool skipFormatting) =>
+        _sourceUids.Count == 0 ? null : new ReplayRowSelection(_sourceUids, skipFormatting);
+
     public bool CanProvide<T>(string baseId, T source, Func<string?, T, bool> matches)
     {
         if (_sourceUids.Count == 0)

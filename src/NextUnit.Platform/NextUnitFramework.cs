@@ -733,6 +733,7 @@ internal sealed class NextUnitFramework :
             return _batch is null ? Array.Empty<TestCaseDescriptor>() : _batch.Select([]);
         }
 
+        var replayRows = GetReplayRows();
         var allTestCases = new List<TestCaseDescriptor>();
 
         allTestCases.AddRange(generatedRegistry.TestCases);
@@ -746,7 +747,7 @@ internal sealed class NextUnitFramework :
         if (testDataDescriptors.Count > 0)
         {
             await TestDataExpander.AppendAsync(
-                allTestCases, testDataDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod).ConfigureAwait(false);
+                allTestCases, testDataDescriptors, cancellationToken, generatedRegistry.MaxTestCasesPerMethod, replayRows).ConfigureAwait(false);
         }
 
         // A deferred source is filtered as one unit, by the test method's own name, categories, and
@@ -764,7 +765,7 @@ internal sealed class NextUnitFramework :
             generatedRegistry.ClassDataSourceDescriptors,
             cd => CanProvide(cd.BaseId, cd, TestSelection.CanProvide) &&
                 _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
-            descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
+            descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store, replayRows),
             allTestCases);
 
         AddFilteredExpansion(
@@ -811,6 +812,21 @@ internal sealed class NextUnitFramework :
         }
 
         return allTestCases;
+    }
+
+    private ReplayRowSelection? GetReplayRows()
+    {
+        // A name filter can observe earlier calls to a stateful formatter or time out on a non-target.
+        if ((_batch is null && _replayUid?.Contains(':') != true) ||
+            _filterConfig.TestNamePatterns.Count != 0 || _filterConfig.TestNameRegexPatterns.Count != 0)
+        {
+            return null;
+        }
+
+        var skipFormatting = AppContext.TryGetSwitch("NextUnit.SkipUnselectedRowFormatting", out var enabled) && enabled;
+        return _batch is not null
+            ? _batch.CreateRowSelection(skipFormatting)
+            : new ReplayRowSelection([_replayUid!], skipFormatting);
     }
 
     private void RegisterLifecycle(IGeneratedTestRegistry registry)

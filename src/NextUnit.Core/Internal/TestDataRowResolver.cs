@@ -11,7 +11,16 @@ internal readonly record struct ResolvedTestDataRow(
     string? SkipReason,
     string? Key = null)
 {
-    internal string CreateId(string prefix, int index, ref HashSet<string>? keys)
+    internal RowCaseIds GetCaseIds(
+        string prefix, int index, ref HashSet<string>? keys, int? repeatCount,
+        TestCaseSeed seed, ReplayRowSelection? replay)
+    {
+        // Validate every key, including duplicates after the last requested row.
+        var id = CreateId(prefix, index, ref keys);
+        return new RowCaseIds(id, repeatCount, replay?.CanSkip(seed, this) == true ? replay : null);
+    }
+
+    private string CreateId(string prefix, int index, ref HashSet<string>? keys)
     {
         if (Key is null)
         {
@@ -24,6 +33,41 @@ internal readonly record struct ResolvedTestDataRow(
         }
 
         return $"{prefix}[key-{Key}]";
+    }
+}
+
+// A value-type cursor keeps class discovery lazy without allocating an iterator for each row.
+internal struct RowCaseIds(string rowId, int? repeatCount, ReplayRowSelection? replay)
+{
+    private int _next;
+
+    public bool TryTake(CancellationToken cancellationToken, out string id, out int? repeatIndex)
+    {
+        if (repeatCount is not { } count)
+        {
+            id = rowId;
+            repeatIndex = null;
+            return _next++ == 0 && (replay is null || replay.Includes(id));
+        }
+
+        if (replay is null || replay.IncludesRepeatOf(rowId))
+        {
+            while (_next < count)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // [Repeat(1)] still adds #0, just as in the generated registry.
+                id = $"{rowId}#{_next}";
+                repeatIndex = _next++;
+                if (replay is null || replay.Includes(id))
+                {
+                    return true;
+                }
+            }
+        }
+
+        id = string.Empty;
+        repeatIndex = null;
+        return false;
     }
 }
 

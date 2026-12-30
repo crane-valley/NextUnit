@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
@@ -237,6 +238,97 @@ public sealed class DynamicDataFilteringIntegrationTests
         Assert.False(TestSelection.CanProvide(deferred, combined));
         Assert.True(TestSelection.CanProvide(deferred, group));
         Assert.False(TestSelection.CanProvide(deferred + "[0]#1", group));
+    }
+
+    [Test]
+    [Arguments(false, false, null, 6)]
+    [Arguments(false, true, null, 6)]
+    [Arguments(true, false, null, 1)]
+    [Arguments(true, true, null, 2)]
+    [Arguments(true, false, "row*6*", 6)]
+    [Arguments(true, true, "row*", 6)]
+    public async Task Replay_OnlyOmitsUserFormattingByRequestAsync(bool optIn, bool batch, string? pattern, int expectedFormats)
+    {
+        var original = GeneratedTestRegistryStore.Current!;
+        const string option = "NextUnit.SkipUnselectedRowFormatting";
+        AppContext.TryGetSwitch(option, out var previous);
+        var formats = 0;
+        var closed = false;
+        var calls = 0;
+
+        async IAsyncEnumerable<object?> Rows()
+        {
+            try
+            {
+                yield return new TestDataRow<CountingArgument>(new(() => ++formats)) { Key = "first" };
+                await Task.Yield();
+                yield return new TestDataRow<CountingArgument>(new(() => ++formats)) { Key = "last" };
+            }
+            finally
+            {
+                closed = true;
+            }
+        }
+
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Rows",
+            TestClass = typeof(ProbeTarget),
+            MethodName = "row",
+            DataSourceName = "Rows",
+            ParameterTypes = [typeof(CountingArgument)],
+            RepeatCount = 3,
+            AsyncDataSourceProvider = _ => Rows(),
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethodWithArguments = (_, _, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.CompletedTask;
+            }
+        };
+        var prefix = TestDataExpander.BuildRowIdPrefix(source);
+        var last = prefix + "[key-last]#2";
+        string[] uids = batch ? [last, prefix + "[key-first]#1"] : [last];
+        try
+        {
+            AppContext.SetSwitch(option, optIn);
+            GeneratedTestRegistryStore.Register(new ProbeRegistry(source));
+            using var framework = FilterEnvironmentConstraint.CreateFramework(
+                namePattern: pattern, services: new ReplayOptions(batch, uids));
+            var opened = await framework.CreateTestSessionAsync(CancellationToken.None);
+            Assert.True(opened.IsSuccess, opened.ErrorMessage);
+            Assert.True(closed);
+            Assert.Equal(expectedFormats, formats);
+            var bus = new RecordingMessageBus();
+            await framework.RunAsync(new SessionUid("replay-rows"), bus, CancellationToken.None, new NopFilter());
+            Assert.Equal(uids.Length, calls);
+            Assert.Equal(uids.Order().ToArray(), bus.TestNodeUpdates.Select(update => update.TestNode.Uid.Value).Order().ToArray());
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        }
+        finally
+        {
+            GeneratedTestRegistryStore.Register(original);
+            AppContext.SetSwitch(option, previous);
+        }
+    }
+
+    private sealed class CountingArgument(Func<int> next)
+    {
+        public override string ToString() => $"value-{next()}";
+    }
+
+    private sealed class ReplayOptions(bool batch, string[] uids) : IServiceProvider, ICommandLineOptions
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(ICommandLineOptions) ? this : null;
+
+        public bool IsOptionSet(string optionName) => optionName == (batch
+            ? NextUnitCommandLineOptionsProvider.ReplayBatchOption : NextUnitCommandLineOptionsProvider.ReplayOption);
+
+        public bool TryGetOptionArgumentList(string optionName, out string[] arguments)
+        {
+            arguments = IsOptionSet(optionName) ? uids : [];
+            return IsOptionSet(optionName);
+        }
     }
 
     [Test]

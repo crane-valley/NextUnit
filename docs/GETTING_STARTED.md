@@ -659,6 +659,35 @@ can be incomplete or absent. For automation, require exit code zero, a fresh rep
 `completed: true` and exactly as many passes as requested UIDs. An assertion failure still
 reports its original outcome. The batch never rolls back tests that already ran.
 
+#### How replay reads data rows
+
+Both replay options skip unrelated runtime data sources. A selected member or class source
+still runs through the end, including row conversion, duplicate-key checks, cleanup and case
+limits. Classes combined into one source share a key space. Keep providers independent and
+put shared preparation in lifecycle hooks. Include prerequisites in the selection.
+
+In development builds after 4.2.0, `--nextunit-replay` and `--nextunit-replay-batch` can avoid
+building test cases for other rows and repetitions of the same source. This works with
+synchronous and asynchronous `[TestData]` and with `[ClassDataSource<T>]`. For example, selecting
+`Orders.Amount:Orders.Cases[key-small]#2` still reads all the rows and counts every repeat
+toward the source limit, even if NextUnit only builds a test case for the third repeat of `small`.
+
+By default, NextUnit preserves calls to custom display formatters, argument `ToString()` methods
+and collection previews that can affect later rows. If your data and tests are independent of
+these calls, add this setting to your test project to skip them for unselected rows.
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="NextUnit.SkipUnselectedRowFormatting" Value="true" />
+</ItemGroup>
+```
+
+With this switch, a stateful formatter can give a selected row a different name.
+Name filters (`--test-name`, `--test-name-regex` and their environment equivalents) always
+keep full formatting in the selected sources. Custom category or tag lists may also require
+full processing. The switch has no effect on ordinary discovery, `--filter-uid`, deferred
+groups or VSTest. Use [shared diagnostics](#shared-diagnostics) to withhold report details.
+
 #### Positional UID safety
 
 Suppose row 2 fails for the input named `west`. After reordering, row 2 contains `east`.
@@ -686,12 +715,6 @@ that do not pass a CLI filter are unchanged. Guarded selection still
 allows plain tests, keyed rows and entire deferred groups. When you really want a position,
 rediscover, confirm the data order and use `--nextunit-allow-positional` with `--filter-uid`.
 If you cannot confirm the input, run the enclosing suite.
-
-Both replay options skip unrelated runtime data sources. A plain test does not need to enumerate
-another method's rows. A selected member or class source still runs through the end, including
-row validation, duplicate-key checks, cleanup and case limits. Classes combined into one source
-still run together because they share the row key space. Keep providers independent. Put
-shared preparation in lifecycle hooks. Dependencies still have to be present in the selection.
 
 In development builds after 4.2.0, a single CLI `--filter-uid` can skip unrelated data providers
 when the generated registry identifies one eligible plain test or inline keyed row before setup.
