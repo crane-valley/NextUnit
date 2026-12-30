@@ -157,7 +157,8 @@ public sealed class KeyedDataTests
     private static async Task<string[]> CompileAsync(string source, bool compact)
     {
         var token = TestContext.Current.CancellationToken;
-        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            source, OutputKind.DynamicallyLinkedLibrary, token, compact ? [GeneratorDriverHarness.HidePlanReader] : null);
         var options = new GeneratorDriverHarness.GlobalOptionsProvider(new Dictionary<string, string>
         {
             ["build_property.NextUnitCompactRepeats"] = compact.ToString(),

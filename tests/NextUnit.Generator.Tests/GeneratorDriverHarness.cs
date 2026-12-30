@@ -1,8 +1,12 @@
+using System.Globalization;
 using System.Runtime.Loader;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.Testing.Platform.Builder;
+using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
@@ -39,6 +43,13 @@ internal static class GeneratorDriverHarness
             new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable));
     }
 
+    // A type that two references define cannot be looked up, just like one that an older Core lacks.
+    public static MetadataReference HidePlanReader { get; } = CSharpCompilation.Create(
+        "Duplicate",
+        [CSharpSyntaxTree.ParseText("namespace NextUnit.Internal { public class GeneratedTestPlan { } }")],
+        [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
+
     public static string[] ReadRows(Compilation generated, string typeName, CancellationToken cancellationToken)
     {
         using var stream = new MemoryStream();
@@ -60,6 +71,30 @@ internal static class GeneratorDriverHarness
         {
             context.Unload();
         }
+    }
+
+    public static TestCaseDescriptor[] ReadPlan(string registry)
+    {
+        const string start = "ReadOnlySpan<byte> Plan =>\n";
+        var text = registry[(registry.IndexOf(start, StringComparison.Ordinal) + start.Length)..];
+        text = text[..text.IndexOf("u8;\n", StringComparison.Ordinal)];
+        var lines = text.Split('\n').Select(static line => line.TrimStart(' ')).ToArray();
+        var plan = Encoding.UTF8.GetBytes(string.Join('\n', lines[1..^1]));
+        var count = int.Parse(
+            Regex.Match(registry, @"ReadCases\(Plan, (\d+),").Groups[1].Value, CultureInfo.InvariantCulture);
+
+        return GeneratedTestPlan.ReadCases(plan, count, static _ => new PlannedClass(), new TestMethodMetadata[256]);
+    }
+
+    private sealed class PlannedClass() : GeneratedTestClass(typeof(object))
+    {
+        public override Task InvokeAsync(int call, object instance, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public override RetryPolicyFactoryDelegate GetRetryPolicyFactory(int method) =>
+            static () => throw new NotSupportedException();
+
+        public override Type GetDisplayNameFormatter(int method) => typeof(object);
     }
 
     public static GeneratorDriver CreateDriver(

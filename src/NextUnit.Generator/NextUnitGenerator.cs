@@ -43,21 +43,27 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             compilation.GetTypeByMetadataName("NextUnit.Internal.TestMethodMetadata") is not null)
             .Combine(projectDirectory)
             .Select(static (options, _) => options.Left && !string.IsNullOrEmpty(options.Right));
+
+        // The generator package does not depend on NextUnit.Core, so an older Core may lack the reader.
+        var planSupported = context.CompilationProvider.Select(static (compilation, _) =>
+            compilation.GetTypeByMetadataName("NextUnit.Internal.GeneratedTestPlan") is not null);
         var testMethods = declarations.Select(static (test, _) => test.Method).Collect()
-            .Combine(metadataEnabled);
+            .Combine(metadataEnabled)
+            .Combine(planSupported);
 
         var metadata = declarations.Select(static (test, _) => (test.Method.Id, test.Metadata)).Collect()
             .Combine(projectDirectory)
             .Combine(metadataEnabled)
-            .Select(static (input, _) => input.Right ? input.Left : default);
+            .Select(static (input, _) => input.Right ? input.Left : default)
+            .Combine(planSupported);
         context.RegisterSourceOutput(metadata, static (spc, input) =>
         {
-            var (methods, directory) = input;
+            var ((methods, directory), usePlan) = input;
             if (!methods.IsDefaultOrEmpty)
             {
                 // The ordinal must follow the same stable order as EmitRegistry, including overloads.
                 var ordered = methods.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => m.Metadata);
-                var source = MethodMetadataEmitter.Emit(ordered.ToImmutableArray(), directory);
+                var source = MethodMetadataEmitter.Emit(ordered.ToImmutableArray(), directory, usePlan);
                 spc.AddSource("GeneratedTestMetadata.g.cs", SourceText.From(source, Encoding.UTF8));
             }
         });
@@ -95,8 +101,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(combined, static (spc, source) =>
         {
-            var ((((tests, emitMetadata), beforeLifecycle), afterLifecycle), (maxTestCases, flags)) = source;
-            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, flags);
+            var (((((tests, emitMetadata), usePlan), beforeLifecycle), afterLifecycle), (maxTestCases, flags)) = source;
+            EmitRegistry(spc, tests, beforeLifecycle, afterLifecycle, maxTestCases, emitMetadata, flags, usePlan);
         });
 
         var entryPoint = context.CompilationProvider.Select(static (compilation, cancellationToken) =>
@@ -295,7 +301,8 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         (int Cap, string? UnusableValue) maxTestCasesPerMethod,
         bool emitMetadata,
-        (bool GenerateIndex, bool CompactRepeats) flags)
+        (bool GenerateIndex, bool CompactRepeats) flags,
+        bool usePlan)
     {
         if (maxTestCasesPerMethod.UnusableValue is { } unusableValue)
         {
@@ -329,7 +336,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         // The cap the registry carries is the one this compilation actually enforced, so a build that
         // reported NEXTUNIT014 emits the default it fell back to rather than the value it refused.
         var source = RegistryEmitter.Emit(
-            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, flags);
+            emittableTests, beforeLifecycle, afterLifecycle, maxTestCasesPerMethod.Cap, flags, usePlan);
         context.AddSource("GeneratedTestRegistry.g.cs", SourceText.From(source, Encoding.UTF8));
     }
 

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 
 namespace NextUnit.Generator.Tests;
@@ -66,18 +65,9 @@ public class GeneratorSnapshotTests
     public async Task DependencyMetadataTest_EmitsAlignedDependencyViewsAsync()
     {
         var registry = await GenerateRegistryAsync(GeneratorSnapshotSources.DependencyMetadataTest);
-        var lines = registry.Split('\n');
-        var dependenciesLine = lines.Single(static line =>
-            line.Contains(
-                "Dependencies = new global::NextUnit.Internal.TestCaseId[]",
-                StringComparison.Ordinal));
-        var dependencyInfosLine = lines.Single(static line =>
-            line.Contains(
-                "DependencyInfos = new global::NextUnit.Internal.DependencyInfo[]",
-                StringComparison.Ordinal));
-
-        var dependencies = ExtractQuotedValues(dependenciesLine);
-        var dependencyInfoIds = ExtractQuotedValues(dependencyInfosLine);
+        var test = GeneratorDriverHarness.ReadPlan(registry).Single(static test => test.Dependencies.Count != 0);
+        var dependencies = test.Dependencies.Select(static id => id.Value).ToArray();
+        var dependencyInfoIds = test.DependencyInfos.Select(static info => info.DependsOnId.Value).ToArray();
 
         Assert.Equal(
             new[]
@@ -149,11 +139,6 @@ public class GeneratorSnapshotTests
             .SourceText
             .ToString();
     }
-
-    private static string[] ExtractQuotedValues(string line) =>
-        Regex.Matches(line, "\"([^\"]+)\"")
-            .Select(static match => match.Groups[1].Value)
-            .ToArray();
 
     /// <summary>
     /// Reads a baseline as LF-terminated text.

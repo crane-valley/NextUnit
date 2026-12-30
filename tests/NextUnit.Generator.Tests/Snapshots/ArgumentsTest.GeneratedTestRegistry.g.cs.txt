@@ -15,29 +15,45 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 2, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.ArgumentTests
+        M		Add
+        R	[0]	Add(1, 2)
+        R	[1]	Add(3, 4)
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ArgumentTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ArgumentTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ArgumentTests.Add[0]"),
-                DisplayName = "Add(1, 2)",
-                TestClass = typeof(global::TestProject.ArgumentTests),
-                MethodName = "Add",
-                TestClassFactory = static (output, context) => new global::TestProject.ArgumentTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ArgumentTests)instance).Add(1, 2); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Arguments = new object?[] { 1, 2 },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
-            {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ArgumentTests.Add[1]"),
-                DisplayName = "Add(3, 4)",
-                TestClass = typeof(global::TestProject.ArgumentTests),
-                MethodName = "Add",
-                TestClassFactory = static (output, context) => new global::TestProject.ArgumentTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ArgumentTests)instance).Add(3, 4); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Arguments = new object?[] { 3, 4 },
-            },
+                case 0: { ((global::TestProject.ArgumentTests)instance).Add(1, 2); return global::System.Threading.Tasks.Task.CompletedTask; }
+                case 1: { ((global::TestProject.ArgumentTests)instance).Add(3, 4); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+
+        public override object?[] GetArguments(int call) => call switch
+        {
+            0 => new object?[] { 1, 2 },
+            1 => new object?[] { 3, 4 },
+            _ => throw new global::System.ArgumentOutOfRangeException(nameof(call)),
         };
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]

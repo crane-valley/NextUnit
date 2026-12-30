@@ -15,42 +15,60 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 1, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.LifecycleTests
+        T		SimpleTest
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.LifecycleTests))
+    {
+        public override global::NextUnit.Internal.LifecycleInfo Lifecycle { get; } = new global::NextUnit.Internal.LifecycleInfo
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            ClassInstanceFactory = static (output, context) => null!,
+            BeforeTestMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.LifecycleTests.SimpleTest"),
-                DisplayName = "SimpleTest",
-                TestClass = typeof(global::TestProject.LifecycleTests),
-                MethodName = "SimpleTest",
-                TestClassFactory = static (output, context) => new global::TestProject.LifecycleTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).SimpleTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Lifecycle = new global::NextUnit.Internal.LifecycleInfo
-                {
-                    ClassInstanceFactory = static (output, context) => null!,
-                    BeforeTestMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
-                    {
-                        static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).BeforeTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                    },
-                    AfterTestMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
-                    {
-                        static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).AfterTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                    },
-                    BeforeClassMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
-                    {
-                        static (instance, ct) => { global::TestProject.LifecycleTests.BeforeClass(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                    },
-                    AfterClassMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
-                    {
-                        static (instance, ct) => { global::TestProject.LifecycleTests.AfterClass(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                    },
-                    BeforeAssemblyMethods = EmptyLifecycleMethods,
-                    AfterAssemblyMethods = EmptyLifecycleMethods,
-                    BeforeSessionMethods = EmptyLifecycleMethods,
-                    AfterSessionMethods = EmptyLifecycleMethods
-                },
+                static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).BeforeTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
             },
+            AfterTestMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
+            {
+                static (instance, ct) => { ((global::TestProject.LifecycleTests)instance).AfterTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
+            },
+            BeforeClassMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
+            {
+                static (instance, ct) => { global::TestProject.LifecycleTests.BeforeClass(); return global::System.Threading.Tasks.Task.CompletedTask; },
+            },
+            AfterClassMethods = new global::NextUnit.Internal.LifecycleMethodDelegate[]
+            {
+                static (instance, ct) => { global::TestProject.LifecycleTests.AfterClass(); return global::System.Threading.Tasks.Task.CompletedTask; },
+            },
+            BeforeAssemblyMethods = EmptyLifecycleMethods,
+            AfterAssemblyMethods = EmptyLifecycleMethods,
+            BeforeSessionMethods = EmptyLifecycleMethods,
+            AfterSessionMethods = EmptyLifecycleMethods
         };
+
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.LifecycleTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
+            {
+                case 0: { ((global::TestProject.LifecycleTests)instance).SimpleTest(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]

@@ -45,11 +45,11 @@ public class RetryPolicyEmissionTests
 
         // A direct `new` keeps the policy off every reflection path and lets the trimmer see it, so
         // the emitted text - not just the behavior - is what this pins.
-        Assert.Contains(
-            "PolicyFactory = static () => new global::TestProject.RetryOnTimeout(),",
-            registry);
-        Assert.Contains("Count = 3,", registry);
-        Assert.Contains("DelayMs = 25,", registry);
+        Assert.Contains("0 => static () => new global::TestProject.RetryOnTimeout(),", registry);
+        var retry = GeneratorDriverHarness.ReadPlan(registry).Single().Retry;
+        Assert.NotNull(retry.PolicyFactory);
+        Assert.Equal(3, retry.Count);
+        Assert.Equal(25, retry.DelayMs);
     }
 
     [Fact]
@@ -72,8 +72,11 @@ public class RetryPolicyEmissionTests
 
         // The compatibility default costs nothing in the generated file.
         Assert.False(
-            registry.Contains("PolicyFactory", StringComparison.Ordinal),
+            registry.Contains("GetRetryPolicyFactory", StringComparison.Ordinal),
             "A retry without a policy must not emit a policy factory.");
+        var retry = GeneratorDriverHarness.ReadPlan(registry).Single().Retry;
+        Assert.Equal(3, retry.Count);
+        Assert.Null(retry.PolicyFactory);
     }
 
     /// <summary>
@@ -101,9 +104,7 @@ public class RetryPolicyEmissionTests
             #pragma warning restore CS8714
             """);
 
-        Assert.Contains(
-            "PolicyFactory = static () => new global::TestProject.RetryOnTimeout(),",
-            registry);
+        Assert.Contains("0 => static () => new global::TestProject.RetryOnTimeout(),", registry);
     }
 
     /// <summary>
@@ -134,9 +135,7 @@ public class RetryPolicyEmissionTests
             }
             """);
 
-        Assert.Contains(
-            "PolicyFactory = static () => new global::TestProject.@event(),",
-            registry);
+        Assert.Contains("0 => static () => new global::TestProject.@event(),", registry);
     }
 
     [Fact]
@@ -162,11 +161,10 @@ public class RetryPolicyEmissionTests
             }
             """);
 
-        var occurrences = registry.Split(
-            ["PolicyFactory = static () => new global::TestProject.RetryOnTimeout(),"],
-            StringSplitOptions.None).Length - 1;
-
-        Assert.Equal(2, occurrences);
+        Assert.Contains("0 => static () => new global::TestProject.RetryOnTimeout(),", registry);
+        Assert.Contains("1 => static () => new global::TestProject.RetryOnTimeout(),", registry);
+        var cases = GeneratorDriverHarness.ReadPlan(registry);
+        Assert.Equal(2, cases.Count(static test => test.Retry is { Count: 2, PolicyFactory: not null }));
     }
 
     /// <summary>
@@ -192,10 +190,9 @@ public class RetryPolicyEmissionTests
             }
             """);
 
-        Assert.Contains("Count = 5,", registry);
-        Assert.False(
-            registry.Contains("PolicyFactory", StringComparison.Ordinal),
-            "The method-level retry must replace the class policy, not inherit it.");
+        var retry = GeneratorDriverHarness.ReadPlan(registry).Single().Retry;
+        Assert.Equal(5, retry.Count);
+        Assert.Null(retry.PolicyFactory);
     }
 
     private static async Task<string> GenerateRegistryAsync(string source)

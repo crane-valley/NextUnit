@@ -19,56 +19,36 @@ internal static class CodeBuilder
     private static string Identifier(string name) =>
         SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
-    /// <summary>
-    /// Builds a test method delegate.
-    /// </summary>
-    public static string BuildTestMethodDelegate(
-        string typeName,
-        string methodName,
-        bool isStatic,
-        MethodReturnKind returnKind,
-        bool acceptsCancellationToken)
+    public static string BuildStaticTestDelegate(TestMethodDescriptor test, EquatableArray<ConstantValue>? arguments)
     {
-        var target = isStatic
-            ? $"{typeName}.{Identifier(methodName)}"
-            : $"(({typeName})instance).{Identifier(methodName)}";
-        var arguments = acceptsCancellationToken ? "ct" : "";
-        var invocation = $"{target}({arguments})";
-
+        var (invocation, locals) = BuildStaticInvocation(test, arguments);
         return BuildMethodDelegate(
-            "instance, ct",
-            invocation,
-            returnKind,
-            typeName,
-            methodName);
+            "instance, ct", invocation, test.ReturnKind, test.FullyQualifiedTypeName, test.MethodName, locals);
     }
 
-    /// <summary>
-    /// Builds a parameterized test method delegate.
-    /// </summary>
-    public static string BuildParameterizedTestMethodDelegate(
-        string typeName,
-        string methodName,
-        EquatableArray<ParameterDescriptor> parameters,
-        EquatableArray<ConstantValue> arguments,
-        bool isStatic,
-        MethodReturnKind returnKind,
-        bool acceptsCancellationToken,
-        bool hasOverloads)
+    public static string BuildStaticTestStatements(TestMethodDescriptor test, EquatableArray<ConstantValue>? arguments)
     {
-        var locals = hasOverloads ? new StringBuilder() : null;
+        var (invocation, locals) = BuildStaticInvocation(test, arguments);
+        var (statements, result) = BuildMethodBody(
+            invocation, test.ReturnKind, test.FullyQualifiedTypeName, test.MethodName, locals);
+        return $"{statements}return {result};";
+    }
+
+    private static (string Invocation, string? Locals) BuildStaticInvocation(
+        TestMethodDescriptor test,
+        EquatableArray<ConstantValue>? arguments)
+    {
+        var locals = test.HasOverloads ? new StringBuilder() : null;
         var argsBuilder = new StringBuilder();
-        for (var i = 0; i < arguments.Length; i++)
+        for (var i = 0; i < arguments.GetValueOrDefault().Length; i++)
         {
             if (i > 0)
             {
                 argsBuilder.Append(", ");
             }
 
-            var arg = arguments[i];
-            var param = i < parameters.Length ? parameters[i] : null;
-
-            var literal = ArgumentFormatter.FormatArgumentValue(arg, param);
+            var param = i < test.Parameters.Length ? test.Parameters[i] : null;
+            var literal = ArgumentFormatter.FormatArgumentValue(arguments.GetValueOrDefault()[i], param);
             if (locals is not null && param is not null)
             {
                 // Bind the declared overload while retaining C# implicit conversion checks.
@@ -81,7 +61,7 @@ internal static class CodeBuilder
             }
         }
 
-        if (acceptsCancellationToken)
+        if (test.AcceptsCancellationToken)
         {
             if (argsBuilder.Length > 0)
             {
@@ -91,18 +71,10 @@ internal static class CodeBuilder
             argsBuilder.Append("ct");
         }
 
-        var target = isStatic
-            ? $"{typeName}.{Identifier(methodName)}"
-            : $"(({typeName})instance).{Identifier(methodName)}";
-        var invocation = $"{target}({argsBuilder})";
-
-        return BuildMethodDelegate(
-            "instance, ct",
-            invocation,
-            returnKind,
-            typeName,
-            methodName,
-            locals?.ToString());
+        var target = test.IsStatic
+            ? $"{test.FullyQualifiedTypeName}.{Identifier(test.MethodName)}"
+            : $"(({test.FullyQualifiedTypeName})instance).{Identifier(test.MethodName)}";
+        return ($"{target}({argsBuilder})", locals?.ToString());
     }
 
     public static string BuildRuntimeParameterizedTestMethodDelegate(TestMethodDescriptor test)
@@ -169,16 +141,14 @@ internal static class CodeBuilder
     public static string BuildTestClassFactory(
         string typeName,
         TestClassConstructorKind constructorKind,
-        bool requiresInstance)
-    {
-        if (!requiresInstance)
-        {
-            return "static (output, context) => null!";
-        }
+        bool requiresInstance) =>
+        "static (output, context) => " + (requiresInstance ? BuildInstanceExpression(typeName, constructorKind) : "null!");
 
+    public static string BuildInstanceExpression(string typeName, TestClassConstructorKind constructorKind)
+    {
         if (constructorKind == TestClassConstructorKind.Uninstantiable)
         {
-            return BuildUnconstructableTestClassFactory(
+            return BuildUnconstructableInstance(
                 $"Test class '{typeName}' is abstract and cannot be instantiated, but a test in it needs " +
                 "an instance -- either the test itself, or a test-scoped or class-scoped instance " +
                 "lifecycle hook it declares or inherits. Make the hook static, or move the test to a " +
@@ -187,7 +157,7 @@ internal static class CodeBuilder
 
         if (constructorKind == TestClassConstructorKind.None)
         {
-            return BuildUnconstructableTestClassFactory(
+            return BuildUnconstructableInstance(
                 $"Test class '{typeName}' has no public constructor that NextUnit can call, but a test in it " +
                 "needs an instance -- either the test itself, or a test-scoped or class-scoped instance " +
                 "lifecycle hook it declares or inherits. Make the hook static, or add a public constructor.");
@@ -195,17 +165,17 @@ internal static class CodeBuilder
 
         return constructorKind switch
         {
-            TestClassConstructorKind.Parameterless => $"static (output, context) => new {typeName}()",
-            TestClassConstructorKind.Context => $"static (output, context) => new {typeName}(context)",
-            TestClassConstructorKind.Output => $"static (output, context) => new {typeName}(output)",
-            TestClassConstructorKind.ContextAndOutput => $"static (output, context) => new {typeName}(context, output)",
-            TestClassConstructorKind.OutputAndContext => $"static (output, context) => new {typeName}(output, context)",
-            _ => "null"
+            TestClassConstructorKind.Parameterless => $"new {typeName}()",
+            TestClassConstructorKind.Context => $"new {typeName}(context)",
+            TestClassConstructorKind.Output => $"new {typeName}(output)",
+            TestClassConstructorKind.ContextAndOutput => $"new {typeName}(context, output)",
+            TestClassConstructorKind.OutputAndContext => $"new {typeName}(output, context)",
+            _ => "null!"
         };
     }
 
     /// <summary>
-    /// Builds a factory that fails with the reason the class cannot be constructed.
+    /// Builds an expression that fails with the reason the class cannot be constructed.
     /// </summary>
     /// <remarks>
     /// A factory that throws rather than no factory at all, so the failure names the test class and
@@ -213,8 +183,8 @@ internal static class CodeBuilder
     /// user never asked it to build. The same trade
     /// <see cref="BuildUnreachableDataSourceProvider"/> makes.
     /// </remarks>
-    private static string BuildUnconstructableTestClassFactory(string message) =>
-        "static (output, context) => throw new global::System.InvalidOperationException(" +
+    private static string BuildUnconstructableInstance(string message) =>
+        "throw new global::System.InvalidOperationException(" +
         AttributeHelper.ToLiteral(message) +
         ")";
 
@@ -412,24 +382,24 @@ internal static class CodeBuilder
         string methodName,
         string? locals = null)
     {
-        if (!string.IsNullOrEmpty(locals) && returnKind is MethodReturnKind.Task or MethodReturnKind.ValueTask)
-        {
-            var result = returnKind == MethodReturnKind.ValueTask ? $"{invocation}.AsTask()" : invocation;
-            return $"static ({parameters}) => {{ {locals}return {result}; }}";
-        }
-
-        return returnKind switch
-        {
-            MethodReturnKind.Void =>
-                $"static ({parameters}) => {{ {locals}{invocation}; return global::System.Threading.Tasks.Task.CompletedTask; }}",
-            MethodReturnKind.Task =>
-                $"static ({parameters}) => {invocation}",
-            MethodReturnKind.ValueTask =>
-                $"static ({parameters}) => {invocation}.AsTask()",
-            _ =>
-                $"static ({parameters}) => global::System.Threading.Tasks.Task.FromException(new global::System.InvalidOperationException({AttributeHelper.ToLiteral($"Method '{typeName}.{methodName}' has an unsupported return type.")}))"
-        };
+        var (statements, result) = BuildMethodBody(invocation, returnKind, typeName, methodName, locals);
+        return string.IsNullOrEmpty(statements)
+            ? $"static ({parameters}) => {result}"
+            : $"static ({parameters}) => {{ {statements}return {result}; }}";
     }
+
+    private static (string? Statements, string Result) BuildMethodBody(
+        string invocation,
+        MethodReturnKind returnKind,
+        string typeName,
+        string methodName,
+        string? locals) => returnKind switch
+        {
+            MethodReturnKind.Void => ($"{locals}{invocation}; ", "global::System.Threading.Tasks.Task.CompletedTask"),
+            MethodReturnKind.Task => (locals, invocation),
+            MethodReturnKind.ValueTask => (locals, $"{invocation}.AsTask()"),
+            _ => (null, $"global::System.Threading.Tasks.Task.FromException(new global::System.InvalidOperationException({AttributeHelper.ToLiteral($"Method '{typeName}.{methodName}' has an unsupported return type.")}))")
+        };
 
     /// <summary>
     /// Builds a dependencies literal.

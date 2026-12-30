@@ -44,7 +44,8 @@ public sealed class GeneratedExecutionPathTests
         Xunit.Assert.Contains("TestClassFactory = static (output, context) => new global::DataTests(output)", generatedRegistry);
         Xunit.Assert.Contains("DataSourceProvider = static () => (object?)global::DataTests.Rows()", generatedRegistry);
         Xunit.Assert.Contains("TestMethodWithArguments = static (instance, arguments, ct)", generatedRegistry);
-        Xunit.Assert.Contains("TestClassFactory = static (output, context) => null!", generatedRegistry);
+        Xunit.Assert.Contains("case 0: { global::DataTests.StaticRun(); return ", generatedRegistry);
+        Xunit.Assert.DoesNotContain("CreateInstance(", generatedRegistry);
         Xunit.Assert.DoesNotContain("GetMethod", generatedRegistry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("MethodInfo.Invoke", generatedRegistry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("InvokeTestMethodAsync", generatedRegistry, StringComparison.Ordinal);

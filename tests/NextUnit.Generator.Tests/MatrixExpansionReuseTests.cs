@@ -154,7 +154,8 @@ public sealed class MatrixExpansionReuseTests
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
             source,
             OutputKind.DynamicallyLinkedLibrary,
-            cancellationToken);
+            cancellationToken,
+            compact ? [GeneratorDriverHarness.HidePlanReader] : null);
 
         var optionsProvider = new GeneratorDriverHarness.GlobalOptionsProvider(
             new Dictionary<string, string>(StringComparer.Ordinal)

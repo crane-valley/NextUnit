@@ -55,14 +55,9 @@ public sealed class DisplayNameCultureTests
             }
             """);
 
-        Xunit.Assert.Contains(
-            """DisplayName = "Row \"part {1}\"/\"part {1}\"/{01}/{9}/{2147483648}/{}",""",
-            registry,
-            StringComparison.Ordinal);
-        Xunit.Assert.Contains(
-            """DisplayName = "Matrix \"part {1}\" = 3",""",
-            registry,
-            StringComparison.Ordinal);
+        Assert.Equal(
+            new[] { """Row "part {1}"/"part {1}"/{01}/{9}/{2147483648}/{}""", """Matrix "part {1}" = 3""" },
+            GeneratorDriverHarness.ReadPlan(registry).Select(static test => test.DisplayName).ToArray());
     }
 
     [Fact]
@@ -73,10 +68,9 @@ public sealed class DisplayNameCultureTests
 
         var registry = await GenerateRegistryAsync(NegativeArgumentsSource);
 
-        Xunit.Assert.Contains(
-            """DisplayName = "Negate(-5, -2.5, -1, Direction.-1)",""",
-            registry,
-            StringComparison.Ordinal);
+        Assert.Equal(
+            "Negate(-5, -2.5, -1, Direction.-1)",
+            GeneratorDriverHarness.ReadPlan(registry).Single().DisplayName);
     }
 
     [Fact]

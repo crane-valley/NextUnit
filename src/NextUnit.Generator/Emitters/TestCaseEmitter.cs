@@ -18,22 +18,17 @@ internal static class TestCaseEmitter
 {
     public static void EmitStaticCases(
         CodeWriter writer,
-        TestIndexBuilder? index,
         StaticCaseLayout layout,
-        TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods,
-        string baseId,
-        string baseDisplayName,
-        EquatableArray<ConstantValue>? arguments)
+        StaticCase testCase)
     {
-        index?.Add('S', test, baseId);
+        var test = testCase.Test;
+        var lifecycleMethods = testCase.LifecycleMethods;
+        var baseId = testCase.Id;
+        var baseDisplayName = testCase.DisplayName;
+        var arguments = testCase.Arguments;
 
         // [Arguments()] has a real, empty row. Only a plain test has null arguments.
-        var invocation = arguments.HasValue
-            ? CodeBuilder.BuildParameterizedTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
-                test.Parameters, arguments.Value, test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken, test.HasOverloads)
-            : CodeBuilder.BuildTestMethodDelegate(test.FullyQualifiedTypeName, test.MethodName,
-                test.IsStatic, test.ReturnKind, test.AcceptsCancellationToken);
+        var invocation = CodeBuilder.BuildStaticTestDelegate(test, arguments);
         var argumentLiteral = arguments.HasValue ? ArgumentFormatter.BuildArgumentsLiteral(arguments.Value) : null;
 
         var count = test.RepeatCount ?? 1;
@@ -302,7 +297,7 @@ internal static class TestCaseEmitter
         writer.WriteLine($"MethodName = {AttributeHelper.ToLiteral(test.MethodName)},");
         if (test.MetadataIndex is { } index)
         {
-            writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Method{index},");
+            writer.WriteLine($"MethodMetadata = GeneratedTestMetadata.Methods[{index}],");
         }
         var factory = BuildTestClassFactory(test, lifecycleMethods);
         writer.WriteLine($"TestClassFactory = {layout?.Factory(factory) ?? factory},");
@@ -496,19 +491,18 @@ internal static class TestCaseEmitter
 
     private static string BuildTestClassFactory(
         TestMethodDescriptor test,
-        TestLifecycleMethods lifecycleMethods)
-    {
-        var requiresInstance = !test.IsStatic ||
-            lifecycleMethods.BaseToDerived.Any(static lifecycle =>
-                !lifecycle.IsStatic &&
-                (lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Test) ||
-                 lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test)));
-
-        return CodeBuilder.BuildTestClassFactory(
+        TestLifecycleMethods lifecycleMethods) =>
+        CodeBuilder.BuildTestClassFactory(
             test.FullyQualifiedTypeName,
             test.ConstructorKind,
-            requiresInstance);
-    }
+            RequiresInstance(test, lifecycleMethods));
+
+    public static bool RequiresInstance(TestMethodDescriptor test, TestLifecycleMethods lifecycleMethods) =>
+        !test.IsStatic ||
+        lifecycleMethods.BaseToDerived.Any(static lifecycle =>
+            !lifecycle.IsStatic &&
+            (lifecycle.BeforeScopes.Contains(LifecycleScopeConstants.Test) ||
+             lifecycle.AfterScopes.Contains(LifecycleScopeConstants.Test)));
 
     private static string BuildParameterSourceLiteral(ParameterDataSourceDescriptor source, string testClassName)
     {

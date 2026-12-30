@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using NextUnit.Internal;
 
 namespace NextUnit.Generator.Tests;
 
@@ -16,7 +17,7 @@ public class ParallelLimitEmissionTests
     [Fact]
     public async Task AssemblyParallelLimit_AppliesWhenNothingNearerDeclaresOneAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -37,14 +38,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        var occurrences = registry.Split(["ParallelLimit = 4"], StringSplitOptions.None).Length - 1;
-        Assert.Equal(2, occurrences);
+        Assert.Equal(new int?[] { 4, 4 }, cases.Select(static test => test.Parallel.ParallelLimit).ToArray());
     }
 
     [Fact]
     public async Task ClassParallelLimit_OverridesTheAssemblyLimitAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -61,16 +61,13 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 2", registry);
-        Assert.False(
-            registry.Contains("ParallelLimit = 4", StringComparison.Ordinal),
-            "The class-level limit must replace the assembly-level one.");
+        Assert.Equal(2, cases.Single().Parallel.ParallelLimit);
     }
 
     [Fact]
     public async Task MethodParallelLimit_OverridesTheClassAndAssemblyLimitsAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -88,13 +85,7 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 1", registry);
-        Assert.False(
-            registry.Contains("ParallelLimit = 2", StringComparison.Ordinal),
-            "The method-level limit must replace the class-level one.");
-        Assert.False(
-            registry.Contains("ParallelLimit = 4", StringComparison.Ordinal),
-            "The method-level limit must replace the assembly-level one.");
+        Assert.Equal(1, cases.Single().Parallel.ParallelLimit);
     }
 
     /// <summary>
@@ -104,7 +95,7 @@ public class ParallelLimitEmissionTests
     [Fact]
     public async Task WithoutAnAssemblyLimit_ClassAndAbsentDeclarationsAreUnchangedAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             namespace TestProject;
@@ -127,9 +118,9 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("TestProject.PlainTests.Unbounded", registry);
-        Assert.Contains("ParallelLimit = 2", registry);
-        Assert.Equal(1, registry.Split(["ParallelLimit = "], StringSplitOptions.None).Length - 1);
+        Assert.Equal(
+            new[] { "TestProject.PlainTests.Unbounded|", "TestProject.ThrottledTests.Throttled|2" },
+            cases.Select(static test => $"{test.Id.Value}|{test.Parallel.ParallelLimit}").ToArray());
     }
 
     /// <summary>
@@ -144,7 +135,7 @@ public class ParallelLimitEmissionTests
     [InlineData(-2)]
     public async Task NonPositiveAssemblyLimit_EmitsNoLimitAsync(int limit)
     {
-        var registry = await GenerateRegistryAsync($$"""
+        var cases = await GenerateCasesAsync($$"""
             using NextUnit;
 
             [assembly: ParallelLimit({{limit}})]
@@ -160,8 +151,7 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("TestProject.ThrottledTests.Unbounded", registry);
-        Xunit.Assert.DoesNotContain("ParallelLimit = ", registry);
+        Assert.Null(cases.Single().Parallel.ParallelLimit);
     }
 
     /// <summary>
@@ -171,7 +161,7 @@ public class ParallelLimitEmissionTests
     [Fact]
     public async Task NonPositiveClassLimit_FallsBackToTheAssemblyLimitAsync()
     {
-        var registry = await GenerateRegistryAsync("""
+        var cases = await GenerateCasesAsync("""
             using NextUnit;
 
             [assembly: ParallelLimit(4)]
@@ -188,10 +178,10 @@ public class ParallelLimitEmissionTests
             }
             """);
 
-        Assert.Contains("ParallelLimit = 4", registry);
+        Assert.Equal(4, cases.Single().Parallel.ParallelLimit);
     }
 
-    private static async Task<string> GenerateRegistryAsync(string source)
+    private static async Task<TestCaseDescriptor[]> GenerateCasesAsync(string source)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
@@ -201,9 +191,9 @@ public class ParallelLimitEmissionTests
         var driver = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
             .RunGenerators(compilation, cancellationToken);
 
-        return driver.GetRunResult().Results.Single().GeneratedSources
+        return GeneratorDriverHarness.ReadPlan(driver.GetRunResult().Results.Single().GeneratedSources
             .Single(static generated => generated.HintName == "GeneratedTestRegistry.g.cs")
             .SourceText
-            .ToString();
+            .ToString());
     }
 }

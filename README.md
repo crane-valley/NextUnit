@@ -257,23 +257,20 @@ See [Independent data by key](docs/GETTING_STARTED.md#independent-data-by-key) f
 
 ## Compact repeat registration
 
-Projects with large static repeats can opt in to a smaller generated registry.
+The generated registry stores the repeat count of a static test once, so a large `[Repeat]` does not
+grow it. This covers plain tests, inline arguments and matrix combinations. Each iteration still gets
+its own descriptor, UID and display name, and `[Repeat(1)]` keeps its `#0` suffix. Runtime providers
+keep their existing discovery behavior.
+
+This needs no setting when all NextUnit packages come from the same release. A project that
+combines this generator with an older `NextUnit.Core` keeps the previous registry layout. Only such a
+project can still use `NextUnitCompactRepeats` to emit one registration loop for each repeated input:
 
 ```xml
 <PropertyGroup>
   <NextUnitCompactRepeats>true</NextUnitCompactRepeats>
 </PropertyGroup>
 ```
-
-The generator emits one registration loop for each repeated static input. Plain methods, inline
-arguments and matrix combinations still get a separate descriptor per iteration. UIDs, display names,
-ordering, exclusions and expansion limits stay the same. `[Repeat(1)]` keeps its `#0` suffix.
-Runtime providers keep their existing discovery behavior.
-
-The default is off. The option works independently of the [test index](docs/TEST_INDEX.md).
-The loop moves ID and display-name formatting to startup. Measure startup time and allocations
-with your workload, especially if most counts are small. Projects without eligible repeats keep
-the original registry layout even with this option on.
 
 ## Expansion Limits
 

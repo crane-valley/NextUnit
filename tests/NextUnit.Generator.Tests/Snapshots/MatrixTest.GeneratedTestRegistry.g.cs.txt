@@ -15,39 +15,48 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 3, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.MatrixTests
+        M		Combine
+        R	[M0]	Combine(a: 1, b: 10)
+        R	[M1]	Combine(a: 2, b: 10)
+        R	[M2]	Combine(a: 2, b: 20)
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.MatrixTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.MatrixTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.MatrixTests.Combine[M0]"),
-                DisplayName = "Combine(a: 1, b: 10)",
-                TestClass = typeof(global::TestProject.MatrixTests),
-                MethodName = "Combine",
-                TestClassFactory = static (output, context) => new global::TestProject.MatrixTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.MatrixTests)instance).Combine(1, 10); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Arguments = new object?[] { 1, 10 },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
-            {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.MatrixTests.Combine[M1]"),
-                DisplayName = "Combine(a: 2, b: 10)",
-                TestClass = typeof(global::TestProject.MatrixTests),
-                MethodName = "Combine",
-                TestClassFactory = static (output, context) => new global::TestProject.MatrixTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.MatrixTests)instance).Combine(2, 10); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Arguments = new object?[] { 2, 10 },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
-            {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.MatrixTests.Combine[M2]"),
-                DisplayName = "Combine(a: 2, b: 20)",
-                TestClass = typeof(global::TestProject.MatrixTests),
-                MethodName = "Combine",
-                TestClassFactory = static (output, context) => new global::TestProject.MatrixTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.MatrixTests)instance).Combine(2, 20); return global::System.Threading.Tasks.Task.CompletedTask; },
-                Arguments = new object?[] { 2, 20 },
-            },
+                case 0: { ((global::TestProject.MatrixTests)instance).Combine(1, 10); return global::System.Threading.Tasks.Task.CompletedTask; }
+                case 1: { ((global::TestProject.MatrixTests)instance).Combine(2, 10); return global::System.Threading.Tasks.Task.CompletedTask; }
+                case 2: { ((global::TestProject.MatrixTests)instance).Combine(2, 20); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+
+        public override object?[] GetArguments(int call) => call switch
+        {
+            0 => new object?[] { 1, 10 },
+            1 => new object?[] { 2, 10 },
+            2 => new object?[] { 2, 20 },
+            _ => throw new global::System.ArgumentOutOfRangeException(nameof(call)),
         };
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]

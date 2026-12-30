@@ -53,22 +53,20 @@ public class GeneratorIncrementalCachingTests
             .RunGenerators(compilation, cancellationToken);
         const string originalId = "TestProject.CachingTests.SimpleTest";
         const string updatedId = "TestProject.CachingTests.RenamedTest";
-        Assert.Contains(originalId, Registry(driver));
-        Xunit.Assert.DoesNotContain("TimeoutMs = ", Registry(driver));
+        AssertOnlyCase(Registry(driver), originalId, null);
 
         var timed = OriginalSource.Replace("[Test]", "[Test, Timeout(1234)]", StringComparison.Ordinal);
-        var updated = Regenerate(timed);
-        Assert.Contains(originalId, updated);
-        Assert.Contains("TimeoutMs = 1234", updated);
+        AssertOnlyCase(Regenerate(timed), originalId, 1234);
+        AssertOnlyCase(
+            Regenerate(timed.Replace("SimpleTest", "RenamedTest", StringComparison.Ordinal)), updatedId, 1234);
+        AssertOnlyCase(Regenerate(OriginalSource), originalId, null);
 
-        var renamed = Regenerate(timed.Replace("SimpleTest", "RenamedTest", StringComparison.Ordinal));
-        Xunit.Assert.DoesNotContain(originalId, renamed);
-        Assert.Contains(updatedId, renamed);
-        Assert.Contains("TimeoutMs = 1234", renamed);
-
-        var reset = Regenerate(OriginalSource);
-        Assert.Contains(originalId, reset);
-        Xunit.Assert.DoesNotContain("TimeoutMs = ", reset);
+        static void AssertOnlyCase(string registry, string id, int? timeout)
+        {
+            var test = Assert.Single(GeneratorDriverHarness.ReadPlan(registry));
+            Assert.Equal(id, test.Id.Value);
+            Assert.Equal(timeout, test.TimeoutMs);
+        }
 
         string Regenerate(string source)
         {
@@ -127,7 +125,6 @@ public class GeneratorIncrementalCachingTests
         var driver = Create().RunGenerators(compilation, token);
         var initial = Registry(driver);
         CheckTimeouts(initial, inherited: 1234, standalone: 9999);
-        Xunit.Assert.DoesNotContain("TimeoutMs = 222", initial);
 
         compilation = compilation.ReplaceSyntaxTree(first, first.WithChangedText(
             SourceText.From(tests.Replace("Alive(1)", "Alive(2)", StringComparison.Ordinal))));
@@ -156,14 +153,14 @@ public class GeneratorIncrementalCachingTests
 
         static void CheckTimeouts(string registry, int inherited, int standalone)
         {
-            var entries = registry.Split("Id = new global::NextUnit.Internal.TestCaseId(").Skip(1).ToArray();
-            Assert.Equal(4, entries.Length);
-            foreach (var name in new[] { "Suite.First", "Suite.Second", "Suite.Third", "Standalone.Fourth" })
-            {
-                var entry = entries.Single(text => text.StartsWith($"\"Project.{name}\"", StringComparison.Ordinal));
-                var expected = name == "Standalone.Fourth" ? standalone : inherited;
-                Assert.Contains($"TimeoutMs = {expected},", entry);
-            }
+            Assert.Equal(
+                new[]
+                {
+                    $"Project.Standalone.Fourth {standalone}", $"Project.Suite.First {inherited}",
+                    $"Project.Suite.Second {inherited}", $"Project.Suite.Third {inherited}",
+                },
+                GeneratorDriverHarness.ReadPlan(registry)
+                    .Select(static test => $"{test.Id.Value} {test.TimeoutMs}").ToArray());
         }
 
         static string Registry(GeneratorDriver current) => current.GetRunResult().Results.Single().GeneratedSources

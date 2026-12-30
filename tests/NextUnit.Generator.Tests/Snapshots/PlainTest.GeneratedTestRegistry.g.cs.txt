@@ -15,18 +15,35 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 1, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.PlainTests
+        T		SimpleTest
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.PlainTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.PlainTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.PlainTests.SimpleTest"),
-                DisplayName = "SimpleTest",
-                TestClass = typeof(global::TestProject.PlainTests),
-                MethodName = "SimpleTest",
-                TestClassFactory = static (output, context) => new global::TestProject.PlainTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.PlainTests)instance).SimpleTest(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-        };
+                case 0: { ((global::TestProject.PlainTests)instance).SimpleTest(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]

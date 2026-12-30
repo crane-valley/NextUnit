@@ -364,7 +364,7 @@ public sealed class TestCaseDescriptor
 
     // Single source of truth for copying a descriptor: a "with"-style helper that forgets a property
     // silently drops metadata, so every copy path goes through this constructor.
-    private TestCaseDescriptor(TestCaseDescriptor other)
+    internal TestCaseDescriptor(TestCaseDescriptor other)
     {
         Id = other.Id;
         DisplayName = other.DisplayName;

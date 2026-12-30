@@ -142,7 +142,8 @@ public sealed class TestIndexTests
     private static async Task<MemoryStream> CompileAsync(string source, string? enabled, bool compact = false)
     {
         var token = TestContext.Current.CancellationToken;
-        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(source, OutputKind.DynamicallyLinkedLibrary, token);
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            source, OutputKind.DynamicallyLinkedLibrary, token, compact ? [GeneratorDriverHarness.HidePlanReader] : null);
         var options = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["build_property.NextUnitCompactRepeats"] = compact.ToString(),

@@ -23,7 +23,8 @@ internal static class RegistryEmitter
         ImmutableArray<LifecycleMethodDescriptor> beforeLifecycle,
         ImmutableArray<LifecycleMethodDescriptor> afterLifecycle,
         int maxTestCasesPerMethod,
-        (bool GenerateIndex, bool CompactRepeats) flags)
+        (bool GenerateIndex, bool CompactRepeats) flags,
+        bool usePlan)
     {
         var index = flags.GenerateIndex ? new TestIndexBuilder() : null;
         var lifecycleMethods = beforeLifecycle.Concat(afterLifecycle).ToList();
@@ -38,13 +39,31 @@ internal static class RegistryEmitter
         writer.Indent();
         EmitEmptyArrayFields(writer);
 
-        var layout = new StaticCaseLayout(writer, partition.StaticCount, flags.CompactRepeats && partition.HasStaticRepeats);
-        EmitStaticProperty(writer, layout, partition.StaticCount, () =>
+        var staticCases = GetStaticCases(partition, lifecycleByType);
+        if (usePlan && partition.StaticCount != 0)
         {
-            EmitRegularTestCases(writer, partition.RegularTests, lifecycleByType, index, layout);
-            EmitMatrixTestCases(writer, partition.MatrixTests, lifecycleByType, index, layout);
-        });
-        layout.EmitFactories();
+            var plan = new TestPlanEmitter();
+            foreach (var testCase in staticCases)
+            {
+                index?.Add('S', testCase.Test, testCase.Id);
+                plan.Add(testCase);
+            }
+
+            plan.Emit(writer, partition.StaticCount);
+        }
+        else
+        {
+            var layout = new StaticCaseLayout(writer, partition.StaticCount, flags.CompactRepeats && partition.HasStaticRepeats);
+            EmitStaticProperty(writer, layout, partition.StaticCount, () =>
+            {
+                foreach (var testCase in staticCases)
+                {
+                    index?.Add('S', testCase.Test, testCase.Id);
+                    TestCaseEmitter.EmitStaticCases(writer, layout, testCase);
+                }
+            });
+            layout.EmitFactories();
+        }
 
         EmitDescriptorArrayProperty(writer, "TestDataDescriptors", "global::NextUnit.Internal.TestDataDescriptor", () =>
         {
@@ -180,19 +199,16 @@ internal static class RegistryEmitter
         writer.WriteLine();
     }
 
-    private static void EmitRegularTestCases(
-        CodeWriter writer,
-        List<TestMethodDescriptor> tests,
-        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
-        TestIndexBuilder? index,
-        StaticCaseLayout layout)
+    private static IEnumerable<StaticCase> GetStaticCases(
+        TestPartition partition,
+        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType)
     {
-        foreach (var test in tests)
+        foreach (var test in partition.RegularTests)
         {
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
             if (test.ArgumentSets.IsDefaultOrEmpty)
             {
-                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, test.Id, test.DisplayName, null);
+                yield return new(test, lifecycleMethods, test.Id, test.DisplayName, null);
                 continue;
             }
 
@@ -200,27 +216,13 @@ internal static class RegistryEmitter
             {
                 var row = test.ArgumentSets[i];
                 var name = DisplayNameFormatter.BuildParameterizedDisplayName(test.MethodName, test.CustomDisplayName, row.Values);
-                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, row.GetBaseId(test.Id, i), name, row.Values);
+                yield return new(test, lifecycleMethods, row.GetBaseId(test.Id, i), name, row.Values);
             }
         }
-    }
 
-    /// <remarks>
-    /// The combinations are the ones <c>TestCaseExpansionValidator</c> already built and filtered to
-    /// count what this loop emits, not a second expansion: <c>MatrixHelper.ApplyExclusions</c> is
-    /// exclusions x combinations x parameter width and nothing bounds the exclusion count, so a
-    /// method at the cap with thousands of <c>[MatrixExclusion]</c> attributes used to pay that pass
-    /// twice for one answer. Reading the value the count came from is also what keeps the two from
-    /// disagreeing about which combinations an exclusion removes.
-    /// </remarks>
-    private static void EmitMatrixTestCases(
-        CodeWriter writer,
-        List<EmittableTestMethod> tests,
-        Dictionary<string, List<LifecycleMethodDescriptor>> lifecycleByType,
-        TestIndexBuilder? index,
-        StaticCaseLayout layout)
-    {
-        foreach (var emittable in tests)
+        // TestCaseExpansionValidator already filtered these combinations to count them. Excluding them
+        // again would repeat a pass that nothing bounds, and the two results could disagree.
+        foreach (var emittable in partition.MatrixTests)
         {
             var test = emittable.Test;
             var lifecycleMethods = LifecycleMethodsFor(lifecycleByType, test);
@@ -229,7 +231,7 @@ internal static class RegistryEmitter
             {
                 var name = DisplayNameFormatter.BuildMatrixDisplayName(
                     test.MethodName, test.CustomDisplayName, test.MatrixParameters, combinations[i]);
-                TestCaseEmitter.EmitStaticCases(writer, index, layout, test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
+                yield return new(test, lifecycleMethods, $"{test.Id}[M{i}]", name, combinations[i]);
             }
         }
     }

@@ -43,16 +43,17 @@ public class InheritedAttributeEmissionTests
             }
             """);
 
-        Assert.Contains("TimeoutMs = 1234", registry);
-        Assert.Contains("Count = 3", registry);
-        Assert.Contains("\"Integration\"", registry);
-        Assert.Contains("\"slow\"", registry);
-        Assert.Contains("Priority = 7", registry);
-        Assert.Contains("ParallelGroup = \"db\"", registry);
-        Assert.Contains("NotInParallel = true", registry);
-        Assert.Contains("IsFlaky = true", registry);
-        Assert.Contains("FlakyReason = \"shared database\"", registry);
-        Assert.Contains("CultureName = \"ja-JP\"", registry);
+        var test = GeneratorDriverHarness.ReadPlan(registry).Single();
+        Assert.Equal(1234, test.TimeoutMs);
+        Assert.Equal(3, test.Retry.Count);
+        Assert.Equal(new[] { "Integration" }, test.Categories);
+        Assert.Equal(new[] { "slow" }, test.Tags);
+        Assert.Equal(7, test.Priority);
+        Assert.Equal("db", test.Parallel.ParallelGroup);
+        Assert.True(test.Parallel.NotInParallel);
+        Assert.True(test.Retry.IsFlaky);
+        Assert.Equal("shared database", test.Retry.FlakyReason);
+        Assert.Equal("ja-JP", test.Culture.CultureName);
     }
 
     [Fact]
@@ -80,8 +81,7 @@ public class InheritedAttributeEmissionTests
             }
             """);
 
-        Assert.Contains("TimeoutMs = 2000", registry);
-        Assert.False(registry.Contains("TimeoutMs = 1000", StringComparison.Ordinal), "the farther declaration must not win");
+        Assert.Equal(2000, GeneratorDriverHarness.ReadPlan(registry).Single().TimeoutMs);
     }
 
     [Fact]
@@ -110,8 +110,10 @@ public class InheritedAttributeEmissionTests
 
         // The override chain is a level like any other: the nearer declaration replaces the timeout,
         // and the category accumulates because [Category] allows multiple.
-        Assert.Contains("TimeoutMs = 2000", registry);
-        Assert.Contains("\"FromBase\"", registry);
+        var test = GeneratorDriverHarness.ReadPlan(registry)
+            .Single(static test => test.Id.Value == "TestProject.DerivedTests.Run");
+        Assert.Equal(2000, test.TimeoutMs);
+        Assert.Equal(new[] { "FromBase" }, test.Categories);
     }
 
     [Fact]
@@ -139,7 +141,9 @@ public class InheritedAttributeEmissionTests
 
         // Method levels come before type levels, each nearest first. Duplicates are kept, because
         // collapsing them is a separate change to what ITestContext.Categories reports.
-        Assert.Contains("Categories = new string[] { \"Method\", \"Shared\", \"Derived\", \"Shared\" }", registry);
+        Assert.Equal(
+            new[] { "Method", "Shared", "Derived", "Shared" },
+            GeneratorDriverHarness.ReadPlan(registry).Single().Categories);
     }
 
     [Fact]
@@ -168,10 +172,10 @@ public class InheritedAttributeEmissionTests
         // Two test cases are emitted, and only the base one carries the skip and the display name:
         // an override that re-declares [Test] is an explicit new registration, so its skip and its
         // name have to be explicit too.
-        Assert.Equal(1, Occurrences(registry, "IsSkipped = true"));
-        Assert.Contains("TestProject.DerivedTests.Run", registry);
-        Assert.Equal(1, Occurrences(registry, "IsSkipped = "));
-        Assert.Equal(1, Occurrences(registry, "CustomDisplayNameTemplate = \"Base name\""));
+        Assert.Equal(
+            new[] { "TestProject.BaseTests.Run|True|Base name", "TestProject.DerivedTests.Run|False|" },
+            GeneratorDriverHarness.ReadPlan(registry)
+                .Select(static test => $"{test.Id.Value}|{test.IsSkipped}|{test.CustomDisplayNameTemplate}").ToArray());
     }
 
     [Fact]
@@ -195,8 +199,7 @@ public class InheritedAttributeEmissionTests
             """);
 
         // Discovery is unchanged by this feature: the test belongs to the class that declares [Test].
-        Assert.Contains("BaseTests.Run", registry);
-        Assert.False(registry.Contains("DerivedTests.Run", StringComparison.Ordinal), "an override without [Test] must not be discovered");
+        Assert.Equal("TestProject.BaseTests.Run", GeneratorDriverHarness.ReadPlan(registry).Single().Id.Value);
     }
 
     [Fact]
@@ -226,7 +229,13 @@ public class InheritedAttributeEmissionTests
 
         // An inherited [DependsOn("First")] would resolve against the derived type and silently
         // retarget, so the attribute stays with the declaration that wrote it.
-        Assert.Equal(1, Occurrences(registry, "DependsOnId = "));
+        Assert.Equal(
+            new[]
+            {
+                "TestProject.BaseTests.First|0", "TestProject.BaseTests.Second|1", "TestProject.DerivedTests.Second|0",
+            },
+            GeneratorDriverHarness.ReadPlan(registry)
+                .Select(static test => $"{test.Id.Value}|{test.DependencyInfos.Count}").ToArray());
     }
 
     [Fact]
@@ -348,7 +357,8 @@ public class InheritedAttributeEmissionTests
             }
             """);
 
-        Assert.Contains("DisplayNameFormatterType = typeof(global::TestProject.UpperCaseFormatter)", registry);
+        Assert.Contains("0 => typeof(global::TestProject.UpperCaseFormatter),", registry);
+        Assert.NotNull(GeneratorDriverHarness.ReadPlan(registry).Single().DisplayNameFormatterType);
     }
 
     [Fact]
@@ -498,9 +508,7 @@ public class InheritedAttributeEmissionTests
         // The nested type reports the same metadata name and the same enclosing namespace as the
         // real attribute, so matching on those two alone would hand the registry a formatter that
         // does not implement IDisplayNameFormatter.
-        Assert.False(
-            registry.Contains("DisplayNameFormatterType = typeof(", StringComparison.Ordinal),
-            "a lookalike attribute must not supply a formatter");
+        Assert.Null(GeneratorDriverHarness.ReadPlan(registry).Single().DisplayNameFormatterType);
     }
 
     [Fact]
@@ -534,8 +542,11 @@ public class InheritedAttributeEmissionTests
 
         // DisplayNameBuilder applies a formatter ahead of the template, so leaving the inherited
         // formatter on the named method would silently discard the name it asked for.
-        Assert.Contains("CustomDisplayNameTemplate = \"Reads an order\"", registry);
-        Assert.Equal(1, Occurrences(registry, "DisplayNameFormatterType = typeof("));
+        var cases = GeneratorDriverHarness.ReadPlan(registry);
+        Assert.Equal("Reads an order", cases[0].CustomDisplayNameTemplate);
+        Assert.Null(cases[0].DisplayNameFormatterType);
+        Assert.Null(cases[1].CustomDisplayNameTemplate);
+        Assert.NotNull(cases[1].DisplayNameFormatterType);
     }
 
     [Fact]
@@ -565,7 +576,7 @@ public class InheritedAttributeEmissionTests
         // type the user never asked it to build. A private constructor stays on the fallback.
         Assert.Contains("is abstract and cannot be instantiated", registry);
         Assert.False(
-            registry.Contains("TestClassFactory = static (output, context) => new global::TestProject.StaticTests()", StringComparison.Ordinal),
+            registry.Contains("new global::TestProject.StaticTests()", StringComparison.Ordinal),
             "an abstract class must not be constructed");
     }
 
@@ -600,9 +611,6 @@ public class InheritedAttributeEmissionTests
 
     private static string FormatIds(IReadOnlyList<Diagnostic> diagnostics) =>
         $"reported: {string.Join(", ", diagnostics.Select(static diagnostic => diagnostic.Id))}";
-
-    private static int Occurrences(string registry, string value) =>
-        registry.Split([value], StringSplitOptions.None).Length - 1;
 
     private static async Task<string> GenerateAsync(string source, params MetadataReference[] references) =>
         (await GenerateWithDiagnosticsAsync(source, references)).Registry;

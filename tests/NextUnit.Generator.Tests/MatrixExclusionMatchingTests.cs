@@ -39,7 +39,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(1, CountTestCases(generated));
+        Assert.Equal(1, GeneratorDriverHarness.ReadPlan(generated).Length);
         Assert.Contains("new string[] { \"a,System.String:b\" }", generated);
     }
 
@@ -67,7 +67,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(2, CountTestCases(generated));
+        Assert.Equal(2, GeneratorDriverHarness.ReadPlan(generated).Length);
     }
 
     /// <summary>
@@ -96,7 +96,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(2, CountTestCases(generated));
+        Assert.Equal(2, GeneratorDriverHarness.ReadPlan(generated).Length);
         Assert.False(
             generated.Contains("List<int>", StringComparison.Ordinal),
             "The excluded typeof(List<int>) combination must not be emitted.");
@@ -137,7 +137,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(1, CountTestCases(generated));
+        Assert.Equal(1, GeneratorDriverHarness.ReadPlan(generated).Length);
         Assert.True(
             generated.Contains("Outer<string>.Inner", StringComparison.Ordinal),
             "Only the excluded Outer<int>.Inner combination must be removed.");
@@ -170,7 +170,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(1, CountTestCases(generated));
+        Assert.Equal(1, GeneratorDriverHarness.ReadPlan(generated).Length);
         Assert.True(
             generated.Contains("1.0000000000000004", StringComparison.Ordinal),
             "Only the excluded value must be removed.");
@@ -199,7 +199,7 @@ public class MatrixExclusionMatchingTests
 
         var generated = await GenerateRegistryAsync(source);
 
-        Assert.Equal(1, CountTestCases(generated));
+        Assert.Equal(1, GeneratorDriverHarness.ReadPlan(generated).Length);
     }
 
     private static async Task<string> GenerateRegistryAsync(string source)
@@ -220,22 +220,5 @@ public class MatrixExclusionMatchingTests
             .Single(generatedSource => generatedSource.HintName == "GeneratedTestRegistry.g.cs");
 
         return registry.SourceText.ToString();
-    }
-
-    private static int CountTestCases(string generated)
-    {
-        // The generator always emits LF, on every host OS; the trailing newline is what separates
-        // the descriptor construction from the array type of the property, which reads the same.
-        const string marker = "new global::NextUnit.Internal.TestCaseDescriptor\n";
-        var count = 0;
-
-        for (var index = generated.IndexOf(marker, StringComparison.Ordinal);
-            index >= 0;
-            index = generated.IndexOf(marker, index + marker.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-
-        return count;
     }
 }

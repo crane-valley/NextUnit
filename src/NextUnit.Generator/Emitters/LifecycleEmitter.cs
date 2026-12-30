@@ -32,7 +32,18 @@ internal static class LifecycleEmitter
             return;
         }
 
-        writer.WriteLine("Lifecycle = new global::NextUnit.Internal.LifecycleInfo");
+        writer.Write("Lifecycle = ");
+        EmitInitializer(writer, test, lifecycleMethods, layout);
+        writer.WriteLine(",");
+    }
+
+    public static void EmitInitializer(
+        CodeWriter writer,
+        TestMethodDescriptor test,
+        TestLifecycleMethods lifecycleMethods,
+        StaticCaseLayout? layout = null)
+    {
+        writer.WriteLine("new global::NextUnit.Internal.LifecycleInfo");
         writer.WriteLine("{");
         writer.Indent();
 
@@ -61,7 +72,7 @@ internal static class LifecycleEmitter
         writer.WriteLine("AfterSessionMethods = EmptyLifecycleMethods");
 
         writer.Unindent();
-        writer.WriteLine("},");
+        writer.Write("}");
     }
 
     /// <summary>

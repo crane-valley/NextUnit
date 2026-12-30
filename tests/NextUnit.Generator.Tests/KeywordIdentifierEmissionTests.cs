@@ -98,15 +98,13 @@ public sealed class KeywordIdentifierEmissionTests
     {
         var registry = await GenerateRegistryAsync(KeywordNamedTypesSource);
 
-        Xunit.Assert.Contains(
-            """new global::NextUnit.Internal.TestCaseId("TestProject.class.FromArguments[0]")""",
-            registry,
-            StringComparison.Ordinal);
+        var planned = GeneratorDriverHarness.ReadPlan(registry)
+            .Single(static test => test.Id.Value == "TestProject.class.FromArguments[0]");
+        Assert.Equal("FromArguments(int.0)", planned.DisplayName);
         Xunit.Assert.Contains(
             """BaseId = "TestProject.class.FromMemberSource",""",
             registry,
             StringComparison.Ordinal);
-        Xunit.Assert.Contains("""DisplayName = "FromArguments(int.0)",""", registry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("\"TestProject.@class", registry, StringComparison.Ordinal);
     }
 

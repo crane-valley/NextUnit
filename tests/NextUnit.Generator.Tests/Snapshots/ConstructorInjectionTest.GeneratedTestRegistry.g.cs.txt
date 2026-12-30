@@ -15,100 +15,176 @@ internal static class GeneratedTestRegistry
     private static readonly global::System.Type[] EmptyTypes = [];
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestCaseDescriptor> TestCases { get; } =
-        new global::NextUnit.Internal.TestCaseDescriptor[]
+        global::NextUnit.Internal.GeneratedTestPlan.ReadCases(Plan, 9, CreateClass, null);
+
+    private static global::System.ReadOnlySpan<byte> Plan =>
+        """
+        1
+        C	TestProject.ContextAndOutputTests
+        T		Test	TestOutput	TestContext
+        C	TestProject.ContextTests
+        T		Test	TestContext
+        C	TestProject.MultipleOneArgumentConstructorsTests
+        T		Test	TestOutput	TestContext
+        C	TestProject.MultipleTwoArgumentConstructorsTests
+        T		Test	TestOutput	TestContext
+        C	TestProject.OutputAndContextTests
+        T		Test	TestOutput	TestContext
+        C	TestProject.OutputTests
+        T		Test	TestOutput
+        C	TestProject.ParameterlessTests
+        T		Test
+        C	TestProject.PrivateOnlyTests
+        T		Test
+        C	TestProject.StaticOnlyTests
+        T		Test	NoInstance
+        """u8;
+
+    private static global::NextUnit.Internal.GeneratedTestClass CreateClass(int index) => index switch
+    {
+        0 => new Class0(),
+        1 => new Class1(),
+        2 => new Class2(),
+        3 => new Class3(),
+        4 => new Class4(),
+        5 => new Class5(),
+        6 => new Class6(),
+        7 => new Class7(),
+        8 => new Class8(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class Class0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ContextAndOutputTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ContextAndOutputTests(context, output);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.TestCaseDescriptor
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ContextAndOutputTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.ContextAndOutputTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.ContextAndOutputTests(context, output),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ContextAndOutputTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestOutput = true,
-                RequiresTestContext = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.ContextAndOutputTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class1() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ContextTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ContextTests(context);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ContextTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.ContextTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.ContextTests(context),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ContextTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestContext = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.ContextTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class2() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.MultipleOneArgumentConstructorsTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.MultipleOneArgumentConstructorsTests(context);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.MultipleOneArgumentConstructorsTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.MultipleOneArgumentConstructorsTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.MultipleOneArgumentConstructorsTests(context),
-                TestMethod = static (instance, ct) => { ((global::TestProject.MultipleOneArgumentConstructorsTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestOutput = true,
-                RequiresTestContext = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.MultipleOneArgumentConstructorsTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class3() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.MultipleTwoArgumentConstructorsTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.MultipleTwoArgumentConstructorsTests(output, context);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.MultipleTwoArgumentConstructorsTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.MultipleTwoArgumentConstructorsTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.MultipleTwoArgumentConstructorsTests(output, context),
-                TestMethod = static (instance, ct) => { ((global::TestProject.MultipleTwoArgumentConstructorsTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestOutput = true,
-                RequiresTestContext = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.MultipleTwoArgumentConstructorsTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class4() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.OutputAndContextTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.OutputAndContextTests(output, context);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.OutputAndContextTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.OutputAndContextTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.OutputAndContextTests(output, context),
-                TestMethod = static (instance, ct) => { ((global::TestProject.OutputAndContextTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestOutput = true,
-                RequiresTestContext = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.OutputAndContextTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class5() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.OutputTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.OutputTests(output);
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.OutputTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.OutputTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.OutputTests(output),
-                TestMethod = static (instance, ct) => { ((global::TestProject.OutputTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-                RequiresTestOutput = true,
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.OutputTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class6() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.ParameterlessTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.ParameterlessTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.ParameterlessTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.ParameterlessTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => new global::TestProject.ParameterlessTests(),
-                TestMethod = static (instance, ct) => { ((global::TestProject.ParameterlessTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.ParameterlessTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class7() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.PrivateOnlyTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            throw new global::System.InvalidOperationException("Test class 'global::TestProject.PrivateOnlyTests' has no public constructor that NextUnit can call, but a test in it needs an instance -- either the test itself, or a test-scoped or class-scoped instance lifecycle hook it declares or inherits. Make the hook static, or add a public constructor.");
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.PrivateOnlyTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.PrivateOnlyTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => throw new global::System.InvalidOperationException("Test class 'global::TestProject.PrivateOnlyTests' has no public constructor that NextUnit can call, but a test in it needs an instance -- either the test itself, or a test-scoped or class-scoped instance lifecycle hook it declares or inherits. Make the hook static, or add a public constructor."),
-                TestMethod = static (instance, ct) => { ((global::TestProject.PrivateOnlyTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-            new global::NextUnit.Internal.TestCaseDescriptor
+                case 0: { ((global::TestProject.PrivateOnlyTests)instance).Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
+
+    private sealed class Class8() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.StaticOnlyTests))
+    {
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, global::System.Threading.CancellationToken ct)
+        {
+            switch (call)
             {
-                Id = new global::NextUnit.Internal.TestCaseId("TestProject.StaticOnlyTests.Test"),
-                DisplayName = "Test",
-                TestClass = typeof(global::TestProject.StaticOnlyTests),
-                MethodName = "Test",
-                TestClassFactory = static (output, context) => null!,
-                TestMethod = static (instance, ct) => { global::TestProject.StaticOnlyTests.Test(); return global::System.Threading.Tasks.Task.CompletedTask; },
-            },
-        };
+                case 0: { global::TestProject.StaticOnlyTests.Test(); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+    }
 
     public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
         new global::NextUnit.Internal.TestDataDescriptor[]
