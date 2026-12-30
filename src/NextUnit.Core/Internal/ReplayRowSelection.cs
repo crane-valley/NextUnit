@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace NextUnit.Internal;
 
 /// <summary>
@@ -15,14 +17,20 @@ internal sealed class ReplayRowSelection
         foreach (var uid in uids)
         {
             _uids.Add(uid);
-            // Only a prefilter. A noncanonical suffix such as #01 must never select #1.
             var separator = uid.LastIndexOf('#');
-            if (separator > 0)
+            if (separator > 0 && IsRepeatIndex(uid.AsSpan(separator + 1)))
             {
                 (_repeatedRows ??= new(StringComparer.Ordinal)).Add(uid[..separator]);
             }
         }
     }
+
+    // Reject malformed suffixes before scanning repeats. The full UID still decides each match.
+    private static bool IsRepeatIndex(ReadOnlySpan<char> suffix) =>
+        suffix.Length is >= 1 and <= 10 &&
+        (suffix.Length == 1 || suffix[0] != '0') &&
+        !suffix.ContainsAnyExceptInRange('0', '9') &&
+        int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     public bool Includes(string uid) => _uids.Contains(uid);
 

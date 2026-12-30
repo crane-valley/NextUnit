@@ -219,6 +219,23 @@ public sealed class TestDataRowTests
         }, ids);
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("01", false)]
+    [InlineData("abc", false)]
+    [InlineData("+1", false)]
+    [InlineData("-1", false)]
+    [InlineData("1 ", false)]
+    [InlineData("2147483648", false)]
+    [InlineData("0", true)]
+    [InlineData("10", true)]
+    public void Replay_OnlyScansRepeatsForCanonicalIndices(string suffix, bool expected)
+    {
+        const string row = "Tests.Add:Cases[key-a]";
+        var selection = new ReplayRowSelection([row + "#" + suffix], skipUserFormatting: false);
+        Assert.Equal(expected, selection.IncludesRepeatOf(row));
+    }
+
     [Fact]
     public void ClassReplay_OnlyProjectsRequestedIterationsInDiscoveryOrder()
     {

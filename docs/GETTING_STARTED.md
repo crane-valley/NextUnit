@@ -682,7 +682,8 @@ these calls, add this setting to your test project to skip them for unselected r
 </ItemGroup>
 ```
 
-With this switch, a stateful formatter can give a selected row a different name.
+With this switch, a selected row can have a different name if a formatter, `ToString()` method
+or collection preview depends on earlier calls. Skipped calls cannot throw or produce warnings.
 Name filters (`--test-name`, `--test-name-regex` and their environment equivalents) always
 keep full formatting in the selected sources. Custom category or tag lists may also require
 full processing. The switch has no effect on ordinary discovery, `--filter-uid`, deferred
