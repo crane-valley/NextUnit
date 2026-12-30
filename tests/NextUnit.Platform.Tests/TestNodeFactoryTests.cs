@@ -76,8 +76,8 @@ public sealed class TestNodeFactoryTests
         };
         var discovery = TestNodeFactory.CreateForDiscovery(test, includeTrx: true, includeLocation: true);
         Assert.Single(discovery.Properties.OfType<TestMethodIdentifierProperty>());
-        var pass = TestNodeFactory.Create(test, [PassedTestNodeStateProperty.CachedInstance], includeTrx: true);
-        var fail = TestNodeFactory.Create(test, [new FailedTestNodeStateProperty(new Exception("failure"))], includeTrx: true);
+        var pass = TestNodeFactory.CreateDetailed(test, [PassedTestNodeStateProperty.CachedInstance], includeTrx: true);
+        var fail = TestNodeFactory.CreateDetailed(test, [new FailedTestNodeStateProperty(new Exception("failure"))], includeTrx: true);
         Assert.Empty(pass.Properties.OfType<TestMethodIdentifierProperty>());
         Assert.Empty(fail.Properties.OfType<TestMethodIdentifierProperty>());
         Assert.Empty(fail.Properties.OfType<TestFileLocationProperty>());
@@ -95,12 +95,12 @@ public sealed class TestNodeFactoryTests
             Categories = ["Smoke"]
         };
         var properties = new List<IProperty> { PassedTestNodeStateProperty.CachedInstance };
-        var borrowed = TestNodeFactory.Create(test, properties, includeTrx: true);
+        var borrowed = TestNodeFactory.CreateDetailed(test, properties, includeTrx: true);
         Assert.Equal(1, properties.Count);
-        var owned = TestNodeFactory.CreateWithOwnedProperties(test, properties, includeTrx: true);
+        var owned = TestNodeFactory.CreateDetailed(test, properties, test.TestClass.FullName);
         Assert.Equal(
-            borrowed.Properties.OfType<IProperty>().Select(p => p.GetType()).ToArray(),
-            owned.Properties.OfType<IProperty>().Select(p => p.GetType()).ToArray());
+            borrowed.Properties.AsEnumerable().Select(p => p.GetType()).ToArray(),
+            owned.Properties.AsEnumerable().Select(p => p.GetType()).ToArray());
         Assert.Equal("Smoke", Assert.Single(owned.Properties.OfType<TestMetadataProperty>()).Value);
     }
 
@@ -117,7 +117,7 @@ public sealed class TestNodeFactoryTests
             SkipReason = "Tracked issue"
         };
 
-        var node = TestNodeFactory.Create(descriptor);
+        var node = TestNodeFactory.CreateDetailed(descriptor);
         var metadata = node.Properties
             .OfType<TestMetadataProperty>()
             .Select(property => (property.Key, property.Value))

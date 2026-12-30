@@ -19,7 +19,7 @@ public sealed class FrameworkFailureTests
     {
         var test = Case("Error", () => { });
         var error = new ErrorTestNodeStateProperty(new InvalidOperationException("bad input", new FormatException("invalid date")));
-        var node = TestNodeFactory.Create(test, [new StandardOutputProperty("trace"), error], includeTrx: true);
+        var node = TestNodeFactory.CreateDetailed(test, [new StandardOutputProperty("trace"), error], includeTrx: true);
 
         var exception = Assert.Single(node.Properties.OfType<TrxExceptionProperty>());
         Assert.Equal("bad input", exception.Message);

@@ -9,6 +9,7 @@ namespace NextUnit.TestAdapter;
 /// </summary>
 internal static class VSTestCaseFactory
 {
+    private static readonly Uri _executorUri = new(NextUnitTestExecutor.ExecutorUri);
     private static readonly Dictionary<string, TestProperty> _filterProperties = new(StringComparer.OrdinalIgnoreCase)
     {
         ["FullyQualifiedName"] = TestCaseProperties.FullyQualifiedName,
@@ -23,7 +24,7 @@ internal static class VSTestCaseFactory
     internal static TestProperty? GetFilterProperty(string propertyName) =>
         _filterProperties.GetValueOrDefault(propertyName);
 
-    internal static object? GetFilterValue(TestCase testCase, string propertyName)
+    private static object? GetFilterValue(TestCase testCase, string propertyName)
     {
         if (propertyName.Equals("FullyQualifiedName", StringComparison.OrdinalIgnoreCase))
         {
@@ -50,73 +51,109 @@ internal static class VSTestCaseFactory
     /// </summary>
     /// <param name="descriptor">The test case descriptor.</param>
     /// <param name="source">The source assembly path.</param>
-    /// <param name="includeTraits">Include traits on detailed results, including rows first seen during execution.</param>
     /// <returns>A VSTest TestCase object.</returns>
-    public static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits = true) =>
-        Create(descriptor, source, includeTraits, DiagnosticPolicy.Shared);
+    public static TestCase Create(TestCaseDescriptor descriptor, string source) =>
+        DiagnosticPolicy.Shared ? CreateShared(descriptor.Id.Value, source) : CreateDetailed(descriptor, source);
 
-    internal static TestCase ForUnresolvedSelection(TestCase selected) =>
-        new(selected.FullyQualifiedName, new Uri(NextUnitTestExecutor.ExecutorUri), selected.Source)
-        {
-            Id = selected.Id,
-            DisplayName = selected.FullyQualifiedName,
-            CodeFilePath = null,
-            LineNumber = 0
-        };
+    internal static TestCase CreateShared(string uid, string source) => CreateCase(uid, uid, source);
+
+    internal static TestCase ForUnresolvedSelection(TestCase selected)
+    {
+        var test = CreateShared(selected.FullyQualifiedName, selected.Source);
+        test.Id = selected.Id;
+        return test;
+    }
 
     internal static bool Matches(TestCaseDescriptor descriptor, string source, ITestCaseFilterExpression filter)
     {
-        // Filters still need the original values, but the case handed to the host can appear in its logs.
-        var testCase = Create(descriptor, source);
-        var criteria = DiagnosticPolicy.Shared
-            ? Create(descriptor, source, includeTraits: true, shared: false)
-            : testCase;
-        return filter.MatchTestCase(testCase, property => GetFilterValue(criteria, property));
+        if (DiagnosticPolicy.Shared)
+        {
+            // The host can retain the case for logging. Only the filter callback needs private labels.
+            var test = CreateShared(descriptor.Id.Value, source);
+            return filter.MatchTestCase(test, new FilterValues(descriptor).Get);
+        }
+
+        var detailed = CreateDetailed(descriptor, source);
+        return filter.MatchTestCase(detailed, property => GetFilterValue(detailed, property));
     }
 
-    private static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits, bool shared)
+    private sealed class FilterValues
     {
-        var testCase = new TestCase(descriptor.Id.Value, new Uri(NextUnitTestExecutor.ExecutorUri), source)
+        private readonly string _uid;
+        private readonly string _displayName;
+        private readonly Dictionary<string, List<string>> _traits = new(StringComparer.OrdinalIgnoreCase);
+
+        public FilterValues(TestCaseDescriptor test)
         {
-            DisplayName = shared ? descriptor.Id.Value : descriptor.DisplayName,
+            _uid = test.Id.Value;
+            _displayName = string.IsNullOrEmpty(test.DisplayName) ? _uid : test.DisplayName;
+            AddTraits(test, this, static (filter, name, value) => filter.Add(name, value));
+        }
+
+        private void Add(string name, string value)
+        {
+            if (!_traits.TryGetValue(name, out var values))
+            {
+                _traits[name] = values = [];
+            }
+            values.Add(value);
+        }
+
+        public object? Get(string property)
+        {
+            if (property.Equals("FullyQualifiedName", StringComparison.OrdinalIgnoreCase))
+            {
+                return _uid;
+            }
+
+            return property.Equals("DisplayName", StringComparison.OrdinalIgnoreCase)
+                ? _displayName
+                : _traits.GetValueOrDefault(property)?.ToArray();
+        }
+    }
+
+    private static TestCase CreateCase(string uid, string displayName, string source) =>
+        new(uid, _executorUri, source)
+        {
+            DisplayName = displayName,
             CodeFilePath = null,
             LineNumber = 0
         };
 
-        if (includeTraits && !shared)
-        {
-            AddTraits(testCase, descriptor);
-        }
+    internal static TestCase CreateDetailed(TestCaseDescriptor descriptor, string source)
+    {
+        var testCase = CreateCase(descriptor.Id.Value, descriptor.DisplayName, source);
+        AddTraits(descriptor, testCase, static (test, name, value) => test.Traits.Add(name, value));
 
         return testCase;
     }
 
     /// <summary>
-    /// Adds category and tag traits to a test case.
+    /// Keeps the trait names, order and duplicates identical for VSTest and its filter.
     /// </summary>
-    private static void AddTraits(TestCase testCase, TestCaseDescriptor descriptor)
+    private static void AddTraits<T>(TestCaseDescriptor descriptor, T target, Action<T, string, string> add)
     {
         foreach (var category in descriptor.Categories)
         {
-            testCase.Traits.Add(new Trait("Category", category));
+            add(target, "Category", category);
         }
 
         foreach (var tag in descriptor.Tags)
         {
-            testCase.Traits.Add(new Trait("Tag", tag));
+            add(target, "Tag", tag);
         }
 
         if (descriptor.SkipReason is not null)
         {
-            testCase.Traits.Add(new Trait("SkipReason", descriptor.SkipReason));
+            add(target, "SkipReason", descriptor.SkipReason);
         }
 
         if (descriptor.IsExplicit)
         {
-            testCase.Traits.Add(new Trait("Explicit", "true"));
+            add(target, "Explicit", "true");
             if (descriptor.ExplicitReason is not null)
             {
-                testCase.Traits.Add(new Trait("ExplicitReason", descriptor.ExplicitReason));
+                add(target, "ExplicitReason", descriptor.ExplicitReason);
             }
         }
     }

@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Separate [shared results](docs/GETTING_STARTED.md#shared-diagnostics) from test inputs before
+  publishing to MTP, TRX, VSTest and the JSON and HTML reports. VSTest filters can still match
+  the original traits without adding them to a shared test case.
 - Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery, request-only
   MTP filters and other CLI selections retain their existing provider order.
 
