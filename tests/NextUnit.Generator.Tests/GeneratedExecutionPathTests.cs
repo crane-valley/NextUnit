@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Testing.Platform.Builder;
@@ -41,11 +42,10 @@ public sealed class GeneratedExecutionPathTests
         var (generatedRegistry, outputCompilation) = RunGenerator(source);
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        Xunit.Assert.Contains("TestClassFactory = static (output, context) => new global::DataTests(output)", generatedRegistry);
-        Xunit.Assert.Contains("DataSourceProvider = static () => (object?)global::DataTests.Rows()", generatedRegistry);
-        Xunit.Assert.Contains("TestMethodWithArguments = static (instance, arguments, ct)", generatedRegistry);
+        Xunit.Assert.Single(Regex.Matches(generatedRegistry, @"CreateInstance\(.*\) =>\n\s+new global::DataTests\(output\);"));
+        Xunit.Assert.Contains("0 => (object?)global::DataTests.Rows(),", generatedRegistry);
+        Xunit.Assert.Contains("case 0: { ((global::DataTests)instance).Run(global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[0]", generatedRegistry);
         Xunit.Assert.Contains("case 0: { global::DataTests.StaticRun(); return ", generatedRegistry);
-        Xunit.Assert.DoesNotContain("CreateInstance(", generatedRegistry);
         Xunit.Assert.DoesNotContain("GetMethod", generatedRegistry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("MethodInfo.Invoke", generatedRegistry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("InvokeTestMethodAsync", generatedRegistry, StringComparison.Ordinal);

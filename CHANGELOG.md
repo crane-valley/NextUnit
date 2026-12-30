@@ -37,9 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- Store plain tests, inline arguments and matrix combinations as
-  [compact data](docs/adr/0001-static-test-plan.md) in the generated registry. Test assemblies shrink and
-  large suites start faster. UIDs and display names stay the same. `NextUnitCompactRepeats` now only has
+- Store generated tests as compact data in the registry. This covers
+  [static tests](docs/adr/0001-static-test-plan.md) and the settings of tests with
+  [runtime data sources](docs/adr/0003-runtime-source-plan.md). Test assemblies shrink and large suites start
+  faster. UIDs and display names stay the same. `NextUnitCompactRepeats` now only has
   an effect with an older `NextUnit.Core`.
 - Reduce temporary allocations when combining [row categories and tags](docs/GETTING_STARTED.md#typed-data-rows)
   and avoid repeated full-list searches when a row supplies many distinct labels.

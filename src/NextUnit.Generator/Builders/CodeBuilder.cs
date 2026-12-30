@@ -70,7 +70,22 @@ internal static class CodeBuilder
         return ($"{target}({argsBuilder})", locals?.ToString());
     }
 
-    public static string BuildRuntimeParameterizedTestMethodDelegate(TestMethodDescriptor test)
+    public static string BuildRuntimeParameterizedTestMethodDelegate(TestMethodDescriptor test) =>
+        BuildMethodDelegate(
+            "instance, arguments, ct",
+            BuildRuntimeInvocation(test),
+            test.ReturnKind,
+            test.FullyQualifiedTypeName,
+            test.MethodName);
+
+    public static string BuildRuntimeTestStatements(TestMethodDescriptor test)
+    {
+        var (statements, result) = BuildMethodBody(
+            BuildRuntimeInvocation(test), test.ReturnKind, test.FullyQualifiedTypeName, test.MethodName, locals: null);
+        return $"{statements}return {result};";
+    }
+
+    private static string BuildRuntimeInvocation(TestMethodDescriptor test)
     {
         var arguments = new StringBuilder();
         var runtimeArgumentIndex = 0;
@@ -102,14 +117,7 @@ internal static class CodeBuilder
         var target = test.IsStatic
             ? $"{test.FullyQualifiedTypeName}.{Identifier(test.MethodName)}"
             : $"(({test.FullyQualifiedTypeName})instance).{Identifier(test.MethodName)}";
-        var invocation = $"{target}({arguments})";
-
-        return BuildMethodDelegate(
-            "instance, arguments, ct",
-            invocation,
-            test.ReturnKind,
-            test.FullyQualifiedTypeName,
-            test.MethodName);
+        return $"{target}({arguments})";
     }
 
     public static string BuildTestClassFactory(
@@ -154,30 +162,38 @@ internal static class CodeBuilder
         AttributeHelper.ToLiteral(message) +
         ")";
 
-    public static string BuildDataSourceProvider(
-        string typeName,
-        string memberName,
-        DataSourceMemberKind memberKind) =>
-        memberKind == DataSourceMemberKind.Unknown
-            ? "null"
-            : $"static () => (object?){BuildMemberAccess(typeName, memberName, memberKind)}";
+    public static string? BuildParameterSourceExpression(ParameterDataSourceDescriptor source, string testClassName) =>
+        source.UnreachableMemberTypeName is { } unreachableTypeName
+            ? BuildUnreachableDataSource(unreachableTypeName, source.MemberName!)
+            : BuildMemberExpression(
+                source.DeclaringTypeName ?? source.MemberTypeName ?? testClassName, source.MemberName!, source.MemberKind);
 
-    public static string BuildTestDataSourceProvider(
-        string typeName,
-        string memberName,
-        DataSourceMemberKind memberKind,
-        DataSourceShape shape,
-        string? rowTypeName)
+    private static string? BuildMemberExpression(string typeName, string memberName, DataSourceMemberKind memberKind) =>
+        memberKind == DataSourceMemberKind.Unknown
+            ? null
+            : $"(object?){BuildMemberAccess(typeName, memberName, memberKind)}";
+
+    // Only the declaring type binds an inherited source. Row IDs keep the type named by the attribute.
+    private static string GetAccessType(TestDataSource source, string testClassName) =>
+        source.DeclaringTypeName ?? source.MemberTypeName ?? testClassName;
+
+    public static string? BuildTestDataSourceExpression(TestDataSource source, string testClassName)
     {
-        if (shape != DataSourceShape.Sync || memberKind == DataSourceMemberKind.Unknown)
+        if (source.UnreachableMemberTypeName is { } unreachableTypeName)
         {
-            return "null";
+            return BuildUnreachableDataSource(unreachableTypeName, source.MemberName);
         }
 
-        return rowTypeName is null
-            ? BuildDataSourceProvider(typeName, memberName, memberKind)
-            : "static () => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
-                $"<{rowTypeName}>({BuildMemberAccess(typeName, memberName, memberKind)})";
+        if (source.Shape != DataSourceShape.Sync || source.MemberKind == DataSourceMemberKind.Unknown)
+        {
+            return null;
+        }
+
+        var typeName = GetAccessType(source, testClassName);
+        return source.RowTypeName is { } rowTypeName
+            ? "global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
+                $"<{rowTypeName}>({BuildMemberAccess(typeName, source.MemberName, source.MemberKind)})"
+            : BuildMemberExpression(typeName, source.MemberName, source.MemberKind);
     }
 
     private static string BuildMemberAccess(
@@ -188,32 +204,26 @@ internal static class CodeBuilder
             ? $"{typeName}.{Identifier(memberName)}()"
             : $"{typeName}.{Identifier(memberName)}";
 
-    public static string? BuildAsyncTestDataSourceProvider(
-        string typeName,
-        string memberName,
-        DataSourceMemberKind memberKind,
-        DataSourceShape shape,
-        string? rowTypeName,
-        bool acceptsCancellationToken)
+    public static string? BuildAsyncTestDataSourceExpression(TestDataSource source, string testClassName)
     {
-        if (memberKind == DataSourceMemberKind.Unknown)
+        if (source.MemberKind == DataSourceMemberKind.Unknown)
         {
             return null;
         }
 
-        var arguments = acceptsCancellationToken ? "ct" : "";
-        var access = memberKind == DataSourceMemberKind.Method
-            ? $"{typeName}.{Identifier(memberName)}({arguments})"
-            : $"{typeName}.{Identifier(memberName)}";
+        var rowTypeName = source.RowTypeName;
+        var arguments = source.AcceptsCancellationToken ? "ct" : "";
+        var access = $"{GetAccessType(source, testClassName)}.{Identifier(source.MemberName)}" +
+            (source.MemberKind == DataSourceMemberKind.Method ? $"({arguments})" : "");
 
-        return shape switch
+        return source.Shape switch
         {
             DataSourceShape.AsyncEnumerable =>
-                $"static ct => global::NextUnit.Internal.AsyncDataSourceAdapter.FromAsyncEnumerableAsync{FormatRowTypeArgument(rowTypeName)}({access}, ct)",
+                $"global::NextUnit.Internal.AsyncDataSourceAdapter.FromAsyncEnumerableAsync{FormatRowTypeArgument(rowTypeName)}({access}, ct)",
             DataSourceShape.TaskOfCollection =>
-                $"static ct => global::NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync({access},{FormatRowReaderArgument(rowTypeName)} ct)",
+                $"global::NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync({access},{FormatRowReaderArgument(rowTypeName)} ct)",
             DataSourceShape.ValueTaskOfCollection =>
-                $"static ct => global::NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync(({access}).AsTask(),{FormatRowReaderArgument(rowTypeName)} ct)",
+                $"global::NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync(({access}).AsTask(),{FormatRowReaderArgument(rowTypeName)} ct)",
             _ => null
         };
     }
@@ -229,21 +239,18 @@ internal static class CodeBuilder
         rowTypeName is null ? "" : $"<{rowTypeName}>";
 
     // Without a provider, the runtime would read a same-named member of the test class instead.
-    public static string BuildUnreachableDataSourceProvider(string typeName, string memberName) =>
-        "static () => throw new global::System.InvalidOperationException(" +
+    private static string BuildUnreachableDataSource(string typeName, string memberName) =>
+        "throw new global::System.InvalidOperationException(" +
         AttributeHelper.ToLiteral(
             $"Data source '{memberName}' on '{typeName}' is not accessible from " +
             "the generated test registry. Make it public, or internal in the test assembly. See NU0020.") +
         ")";
 
-    public static string BuildDataSourceFactory(string typeName) =>
-        $"static () => new {typeName}()";
-
     // The shared store disposes what its factory returns, so only the read may be wrapped.
-    public static string? BuildClassDataSourceRowReader(string? rowTypeName) =>
+    public static string? BuildRowReaderExpression(string? rowTypeName) =>
         rowTypeName is null
             ? null
-            : "static source => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
+            : "global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
                 $"<{rowTypeName}>((global::System.Collections.Generic.IEnumerable<{rowTypeName}>)source)";
 
     public static string BuildLifecycleMethodDelegate(

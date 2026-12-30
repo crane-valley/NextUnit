@@ -59,7 +59,7 @@ public sealed class MethodBindingTests
         Xunit.Assert.Empty(result.Diagnostics);
         var registry = RegistryText(result);
         Xunit.Assert.Contains(GeneratorDriverHarness.ReadPlan(registry), test => test.Id.Value == "T.switch[0]");
-        Xunit.Assert.Contains("\"T.class\"", registry);
+        Assert.Equal("T.class", GeneratorDriverHarness.ReadSources(registry).TestData.Single().BaseId);
         Xunit.Assert.Contains(".@event()", registry);
         Xunit.Assert.Contains(".@return()", registry);
         Xunit.Assert.Contains(".@class(", registry);

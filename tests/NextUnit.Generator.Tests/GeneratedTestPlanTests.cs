@@ -36,9 +36,20 @@ public sealed class GeneratedTestPlanTests
         Assert.Contains("from the same release", error.Message);
     }
 
-    private sealed class Calls() : GeneratedTestClass(typeof(object))
+    [Theory]
+    [InlineData("T\t\tAdd", "'T'")]
+    [InlineData("D\t0\t\tAdd\tUnknown", "'Unknown'")]
+    [InlineData("D\t0\t\tAdd\nF\t0\tUnknown=1", "'Unknown'")]
+    public void ReadSources_WithContentFromAnotherRelease_NamesItAndTheRemedy(string records, string item)
     {
-        public override Task InvokeAsync(int call, object instance, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        var plan = Encoding.UTF8.GetBytes($"{TestPlanText.Version}\nC\tCalc\n{records}\n");
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => GeneratedTestPlan.ReadSources(plan, static _ => new Calls(), [[]], methods: null));
+
+        Assert.Contains(item, error.Message);
+        Assert.Contains("from the same release", error.Message);
     }
+
+    private sealed class Calls() : GeneratedTestClass(typeof(object));
 }

@@ -82,10 +82,9 @@ public sealed class KeywordIdentifierEmissionTests
             .Single(static test => test.Id.Value == "TestProject.class.FromArguments[0]");
         Assert.Equal("FromArguments(int.0)", planned.DisplayName);
         Xunit.Assert.Contains(
-            """BaseId = "TestProject.class.FromMemberSource",""",
-            registry,
-            StringComparison.Ordinal);
-        Xunit.Assert.DoesNotContain("\"TestProject.@class", registry, StringComparison.Ordinal);
+            GeneratorDriverHarness.ReadSources(registry).TestData,
+            static source => source.BaseId == "TestProject.class.FromMemberSource");
+        Xunit.Assert.DoesNotContain("\tTestProject.@class", registry, StringComparison.Ordinal);
     }
 
     [Fact]

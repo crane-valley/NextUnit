@@ -65,26 +65,34 @@ internal static class GeneratorDriverHarness
 
     public static TestCaseDescriptor[] ReadPlan(string registry)
     {
-        const string start = "ReadOnlySpan<byte> Plan =>\n";
-        var text = registry[(registry.IndexOf(start, StringComparison.Ordinal) + start.Length)..];
-        text = text[..text.IndexOf($"\n{text[..text.IndexOf('\n')]}u8;\n", StringComparison.Ordinal)];
-        var lines = text.Split('\n').Select(static line => line.TrimStart(' ')).ToArray();
-        var plan = Encoding.UTF8.GetBytes(string.Join('\n', lines[1..]));
+        var plan = PlanBytes(registry, "Plan");
         var count = int.Parse(
             Regex.Match(registry, @"ReadCases\(Plan, (\d+),").Groups[1].Value, CultureInfo.InvariantCulture);
 
         return GeneratedTestPlan.ReadCases(plan, count, static _ => new PlannedClass(), new TestMethodMetadata[256]);
     }
 
+    public static GeneratedTestSources ReadSources(string registry) => GeneratedTestPlan.ReadSources(
+        PlanBytes(registry, "SourcePlan"), static _ => new PlannedClass(),
+        Enumerable.Repeat(Type.EmptyTypes, 256).ToArray(), new TestMethodMetadata[256]);
+
+    private static byte[] PlanBytes(string registry, string name)
+    {
+        var start = $"ReadOnlySpan<byte> {name} =>\n";
+        var text = registry[(registry.IndexOf(start, StringComparison.Ordinal) + start.Length)..];
+        text = text[..text.IndexOf($"\n{text[..text.IndexOf('\n')]}u8;\n", StringComparison.Ordinal)];
+        var lines = text.Split('\n').Select(static line => line.TrimStart(' ')).ToArray();
+        return Encoding.UTF8.GetBytes(string.Join('\n', lines[1..]));
+    }
+
     private sealed class PlannedClass() : GeneratedTestClass(typeof(object))
     {
-        public override Task InvokeAsync(int call, object instance, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
         public override RetryPolicyFactoryDelegate GetRetryPolicyFactory(int method) =>
             static () => throw new NotSupportedException();
 
         public override Type GetDisplayNameFormatter(int method) => typeof(object);
+
+        public override Type GetSourceType(int index) => typeof(string);
     }
 
     public static GeneratorDriver CreateDriver(

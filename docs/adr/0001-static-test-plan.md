@@ -31,8 +31,8 @@ names, trimming and Native AOT support stay the same?
 
 Chosen option: store the settings as data and emit only typed calls as C#.
 
-This applies to plain tests and to tests with `[Arguments]`, `[KeyedData]` or `[Matrix]`. Tests with
-runtime data sources keep their own descriptors.
+This applies to plain tests and to tests with `[Arguments]`, `[KeyedData]` or `[Matrix]`.
+[ADR 0003](0003-runtime-source-plan.md) covers tests with runtime data sources.
 
 The generator writes one UTF-8 literal. `GeneratedTestPlan.ReadCases` in `NextUnit.Core` turns it into
 the same `TestCaseDescriptor` objects as before. For each test class the generator also writes a class

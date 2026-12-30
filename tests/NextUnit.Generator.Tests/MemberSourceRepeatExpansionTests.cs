@@ -42,7 +42,7 @@ public class MemberSourceRepeatExpansionTests
             }
             """);
 
-        Assert.Contains("RepeatCount = 5,", registry);
+        Assert.Equal(5, GeneratorDriverHarness.ReadSources(registry).TestData.Single().RepeatCount);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class MemberSourceRepeatExpansionTests
             }
             """);
 
-        Assert.Contains("RepeatCount = 4,", registry);
+        Assert.Equal(4, GeneratorDriverHarness.ReadSources(registry).ClassData.Single().RepeatCount);
     }
 
     [Fact]
@@ -120,9 +120,9 @@ public class MemberSourceRepeatExpansionTests
             }
             """);
 
-        Assert.False(
-            registry.Contains("RepeatCount", StringComparison.Ordinal),
-            "A member source without [Repeat] must not emit a repeat count.");
+        var sources = GeneratorDriverHarness.ReadSources(registry);
+        Assert.Null(sources.TestData.Single().RepeatCount);
+        Assert.Null(sources.ClassData.Single().RepeatCount);
     }
 
     [Fact]

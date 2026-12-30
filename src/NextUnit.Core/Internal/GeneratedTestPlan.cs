@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using NextUnit.Shared;
@@ -8,6 +9,8 @@ namespace NextUnit.Internal;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedTestPlan
 {
+    private const int MaxKeyLength = 32;
+
     private static readonly TestClassFactoryDelegate _noInstance = static (_, _) => null!;
 
     public static TestCaseDescriptor[] ReadCases(
@@ -42,23 +45,10 @@ public static class GeneratedTestPlan
 
                 case TestPlanText.Test:
                 case TestPlanText.Method:
-                    var metadata = Take(ref line, '\t');
-                    var name = ReadText(Take(ref line, '\t'));
-                    id = prefix + name;
-                    repeat = null;
-                    var basic = new TestCaseDescriptor
-                    {
-                        Id = new(id),
-                        DisplayName = name,
-                        TestClass = target.TestClass,
-                        MethodName = name,
-                        MethodMetadata = metadata.IsEmpty ? null : methods![ReadNumber(metadata)],
-                        TestMethod = record == TestPlanText.Test ? new Call(target, call).InvokeAsync : null,
-                        TestClassFactory = factory,
-                        Lifecycle = target.Lifecycle,
-                    };
-                    current = line.IsEmpty ? basic : ReadSettings(line, basic, target, method, out repeat);
-                    method++;
+                    current = ReadMethod(
+                        line, prefix, target, factory, method++, methods,
+                        record == TestPlanText.Test ? new Call(target, call).InvokeAsync : null, out repeat);
+                    id = current.Id.Value;
 
                     if (record == TestPlanText.Test)
                     {
@@ -121,6 +111,234 @@ public static class GeneratedTestPlan
         }
     }
 
+    public static GeneratedTestSources ReadSources(
+        ReadOnlySpan<byte> plan,
+        Func<int, GeneratedTestClass> createClass,
+        Type[][] parameterTypes,
+        TestMethodMetadata[]? methods)
+    {
+        ArgumentNullException.ThrowIfNull(createClass);
+        ArgumentNullException.ThrowIfNull(parameterTypes);
+        ReadVersion(ref plan);
+
+        var sources = new GeneratedTestSources();
+        int classes = 0, method = 0;
+        var prefix = "";
+        GeneratedTestClass target = null!;
+        TestClassFactoryDelegate factory = null!;
+        var described = new List<SourceDescription>();
+
+        while (!plan.IsEmpty)
+        {
+            var line = Take(ref plan, '\n');
+            var record = ReadRecord(ref line);
+            switch (record)
+            {
+                case TestPlanText.Class:
+                    target = createClass(classes++);
+                    factory = target.CreateInstance;
+                    prefix = ReadText(line) + ".";
+                    method = 0;
+                    break;
+
+                case TestPlanText.TestData:
+                case TestPlanText.ClassData:
+                case TestPlanText.Combined:
+                    var types = parameterTypes[ReadNumber(Take(ref line, '\t'))];
+                    TestMethodWithArgumentsDelegate invoke = new Call(target, method).InvokeAsync;
+                    var settings = ReadMethod(line, prefix, target, factory, method++, methods, testMethod: null, out var repeat);
+                    described.Clear();
+                    while (!plan.IsEmpty && plan[0] == TestPlanText.Source)
+                    {
+                        line = Take(ref plan, '\n');
+                        ReadRecord(ref line);
+                        described.Add(ReadSource(line, target));
+                    }
+
+                    if (record == TestPlanText.TestData)
+                    {
+                        foreach (var source in described)
+                        {
+                            sources.TestDataList.Add(CreateTestData(settings, target, invoke, types, repeat, source));
+                        }
+                    }
+                    else if (record == TestPlanText.ClassData)
+                    {
+                        sources.ClassDataList.Add(CreateClassData(settings, invoke, types, repeat, described));
+                    }
+                    else
+                    {
+                        sources.CombinedList.Add(CreateCombined(settings, target, invoke, types, repeat, described));
+                    }
+
+                    break;
+
+                default:
+                    throw Unsupported(record.ToString());
+            }
+        }
+
+        return sources;
+    }
+
+    private static TestDataDescriptor CreateTestData(
+        TestCaseDescriptor settings,
+        GeneratedTestClass target,
+        TestMethodWithArgumentsDelegate invoke,
+        Type[] parameterTypes,
+        int? repeat,
+        SourceDescription source) => new()
+        {
+            BaseId = settings.Id.Value,
+            DisplayName = settings.DisplayName,
+            TestClass = target.TestClass,
+            MethodName = settings.MethodName,
+            MethodMetadata = settings.MethodMetadata,
+            TestClassFactory = settings.TestClassFactory,
+            TestMethodWithArguments = invoke,
+            DataSourceName = source.MemberName!,
+            DataSourceType = source.Type,
+            DataSourceProvider = source.Bound && !source.Async ? source.Read.Get : null,
+            AsyncDataSourceProvider = source.Async ? source.Read.GetAsync : null,
+            DeferredEnumeration = source.Deferred,
+            RepeatCount = repeat,
+            ParameterTypes = parameterTypes,
+            Lifecycle = settings.Lifecycle,
+            Parallel = settings.Parallel,
+            Dependencies = settings.Dependencies,
+            DependencyInfos = settings.DependencyInfos,
+            IsSkipped = settings.IsSkipped,
+            SkipReason = settings.SkipReason,
+            IsExplicit = settings.IsExplicit,
+            ExplicitReason = settings.ExplicitReason,
+            Categories = settings.Categories,
+            Tags = settings.Tags,
+            RequiresTestOutput = settings.RequiresTestOutput,
+            RequiresTestContext = settings.RequiresTestContext,
+            TimeoutMs = settings.TimeoutMs,
+            Retry = settings.Retry,
+            Culture = settings.Culture,
+            CustomDisplayNameTemplate = settings.CustomDisplayNameTemplate,
+            DisplayNameFormatterType = settings.DisplayNameFormatterType,
+            Priority = settings.Priority,
+        };
+
+    private static ClassDataSourceDescriptor CreateClassData(
+        TestCaseDescriptor settings,
+        TestMethodWithArgumentsDelegate invoke,
+        Type[] parameterTypes,
+        int? repeat,
+        List<SourceDescription> sources) => new()
+        {
+            BaseId = settings.Id.Value,
+            DisplayName = settings.DisplayName,
+            TestClass = settings.TestClass,
+            MethodName = settings.MethodName,
+            MethodMetadata = settings.MethodMetadata,
+            TestClassFactory = settings.TestClassFactory,
+            TestMethodWithArguments = invoke,
+            DataSourceTypes = sources.ConvertAll(static source => source.Type).ToArray(),
+            DataSourceFactories = sources.ConvertAll<DataSourceProviderDelegate?>(static source => source.Read.Get).ToArray(),
+            DataSourceRowReaders = sources.Exists(static source => source.RowReader)
+                ? sources.ConvertAll<DataSourceRowReaderDelegate?>(static source => source.RowReader ? source.Read.ReadRows : null).ToArray()
+                : [],
+            SharedType = sources[0].Shared,
+            SharedKey = sources[0].SharedKey,
+            RepeatCount = repeat,
+            ParameterTypes = parameterTypes,
+            Lifecycle = settings.Lifecycle,
+            Parallel = settings.Parallel,
+            Dependencies = settings.Dependencies,
+            DependencyInfos = settings.DependencyInfos,
+            IsSkipped = settings.IsSkipped,
+            SkipReason = settings.SkipReason,
+            IsExplicit = settings.IsExplicit,
+            ExplicitReason = settings.ExplicitReason,
+            Categories = settings.Categories,
+            Tags = settings.Tags,
+            RequiresTestOutput = settings.RequiresTestOutput,
+            RequiresTestContext = settings.RequiresTestContext,
+            TimeoutMs = settings.TimeoutMs,
+            Retry = settings.Retry,
+            Culture = settings.Culture,
+            CustomDisplayNameTemplate = settings.CustomDisplayNameTemplate,
+            DisplayNameFormatterType = settings.DisplayNameFormatterType,
+            Priority = settings.Priority,
+        };
+
+    private static CombinedDataSourceDescriptor CreateCombined(
+        TestCaseDescriptor settings,
+        GeneratedTestClass target,
+        TestMethodWithArgumentsDelegate invoke,
+        Type[] parameterTypes,
+        int? repeat,
+        List<SourceDescription> sources) => new()
+        {
+            BaseId = settings.Id.Value,
+            DisplayName = settings.DisplayName,
+            TestClass = target.TestClass,
+            MethodName = settings.MethodName,
+            MethodMetadata = settings.MethodMetadata,
+            TestClassFactory = settings.TestClassFactory,
+            TestMethodWithArguments = invoke,
+            ParameterSources = sources.ConvertAll(CreateParameterSource).ToArray(),
+            RepeatCount = repeat,
+            ParameterTypes = parameterTypes,
+            Lifecycle = settings.Lifecycle,
+            Parallel = settings.Parallel,
+            Dependencies = settings.Dependencies,
+            DependencyInfos = settings.DependencyInfos,
+            IsSkipped = settings.IsSkipped,
+            SkipReason = settings.SkipReason,
+            IsExplicit = settings.IsExplicit,
+            ExplicitReason = settings.ExplicitReason,
+            Categories = settings.Categories,
+            Tags = settings.Tags,
+            RequiresTestOutput = settings.RequiresTestOutput,
+            RequiresTestContext = settings.RequiresTestContext,
+            TimeoutMs = settings.TimeoutMs,
+            Retry = settings.Retry,
+            Culture = settings.Culture,
+            CustomDisplayNameTemplate = settings.CustomDisplayNameTemplate,
+            DisplayNameFormatterType = settings.DisplayNameFormatterType,
+            Priority = settings.Priority,
+        };
+
+    private static ParameterDataSource CreateParameterSource(SourceDescription source)
+    {
+        if (source.Inline)
+        {
+            return new ParameterDataSource
+            {
+                ParameterIndex = source.Parameter,
+                ParameterName = source.ParameterName!,
+                Kind = ParameterDataSourceKind.Inline,
+                InlineValues = (object?[]?)source.Read.Get(),
+            };
+        }
+
+        return source.MemberName is { } memberName
+            ? new ParameterDataSource
+            {
+                ParameterIndex = source.Parameter,
+                ParameterName = source.ParameterName!,
+                Kind = ParameterDataSourceKind.Member,
+                MemberName = memberName,
+                MemberType = source.Type,
+                MemberProvider = source.Bound ? source.Read.Get : null,
+            }
+            : new ParameterDataSource
+            {
+                ParameterIndex = source.Parameter,
+                ParameterName = source.ParameterName!,
+                Kind = ParameterDataSourceKind.Class,
+                ClassDataSourceType = source.Type,
+                ClassDataSourceFactory = source.Read.Get,
+                SharedType = source.Shared,
+                SharedKey = source.SharedKey,
+            };
+    }
+
     public static TestMethodMetadata[] ReadMethods(ReadOnlySpan<byte> plan, int count)
     {
         ReadVersion(ref plan);
@@ -165,6 +383,97 @@ public static class GeneratedTestPlan
         return methods;
     }
 
+    private static TestCaseDescriptor ReadMethod(
+        ReadOnlySpan<byte> cells,
+        string prefix,
+        GeneratedTestClass target,
+        TestClassFactoryDelegate factory,
+        int method,
+        TestMethodMetadata[]? methods,
+        TestMethodDelegate? testMethod,
+        out int? repeat)
+    {
+        repeat = null;
+        var metadata = Take(ref cells, '\t');
+        var name = ReadText(Take(ref cells, '\t'));
+        var basic = new TestCaseDescriptor
+        {
+            Id = new(prefix + name),
+            DisplayName = name,
+            TestClass = target.TestClass,
+            MethodName = name,
+            MethodMetadata = metadata.IsEmpty ? null : methods![ReadNumber(metadata)],
+            TestMethod = testMethod,
+            TestClassFactory = factory,
+            Lifecycle = target.Lifecycle,
+        };
+        return cells.IsEmpty ? basic : ReadSettings(cells, basic, target, method, out repeat);
+    }
+
+    private static SourceDescription ReadSource(ReadOnlySpan<byte> cells, GeneratedTestClass target)
+    {
+        var index = ReadNumber(Take(ref cells, '\t'));
+        var source = new SourceDescription { Read = new Source(target, index) };
+        var otherType = false;
+        Span<char> keyBuffer = stackalloc char[MaxKeyLength];
+        while (!cells.IsEmpty)
+        {
+            var keyLength = ReadSetting(ref cells, keyBuffer, out var value);
+            var key = keyBuffer[..keyLength];
+            switch (key)
+            {
+                case TestPlanText.MemberName:
+                    source.MemberName = ReadText(value);
+                    break;
+                case TestPlanText.OtherType:
+                    otherType = true;
+                    break;
+                case TestPlanText.Unbound:
+                    source.Bound = false;
+                    break;
+                case TestPlanText.Async:
+                    source.Async = true;
+                    break;
+                case TestPlanText.Deferred:
+                    source.Deferred = true;
+                    break;
+                case TestPlanText.RowReader:
+                    source.RowReader = true;
+                    break;
+                case TestPlanText.Shared:
+                    source.Shared = (SharedType)ReadNumber(value);
+                    break;
+                case TestPlanText.SharedKey:
+                    source.SharedKey = ReadText(value);
+                    break;
+                case TestPlanText.Parameter:
+                    source.Parameter = ReadNumber(value);
+                    break;
+                case TestPlanText.ParameterName:
+                    source.ParameterName = ReadText(value);
+                    break;
+                case TestPlanText.Inline:
+                    source.Inline = true;
+                    break;
+                default:
+                    throw Unsupported(key.ToString());
+            }
+        }
+
+        source.Type = otherType ? target.GetSourceType(index) : target.TestClass;
+        return source;
+    }
+
+    private static int ReadSetting(
+        ref ReadOnlySpan<byte> cells, scoped Span<char> keyBuffer, out ReadOnlySpan<byte> value)
+    {
+        value = Take(ref cells, '\t');
+        var name = Take(ref value, '=');
+        return Encoding.UTF8.TryGetChars(name, keyBuffer, out var keyLength)
+            ? keyLength
+            : throw Unsupported(Encoding.UTF8.GetString(name));
+    }
+
     private static TestCaseDescriptor ReadSettings(
         ReadOnlySpan<byte> cells,
         TestCaseDescriptor basic,
@@ -181,17 +490,11 @@ public static class GeneratedTestPlan
         int retryDelay = 0, priority = 0;
         List<string>? constraintKeys = null, categories = null, tags = null;
         List<DependencyInfo>? dependencies = null;
-        Span<char> keyBuffer = stackalloc char[32];
+        Span<char> keyBuffer = stackalloc char[MaxKeyLength];
 
         while (!cells.IsEmpty)
         {
-            var value = Take(ref cells, '\t');
-            var name = Take(ref value, '=');
-            if (!Encoding.UTF8.TryGetChars(name, keyBuffer, out var keyLength))
-            {
-                throw Unsupported(Encoding.UTF8.GetString(name));
-            }
-
+            var keyLength = ReadSetting(ref cells, keyBuffer, out var value);
             var key = keyBuffer[..keyLength];
             switch (key)
             {
@@ -370,5 +673,37 @@ public static class GeneratedTestPlan
     {
         public Task InvokeAsync(object instance, CancellationToken cancellationToken) =>
             target.InvokeAsync(index, instance, cancellationToken);
+
+        public Task InvokeAsync(object instance, object?[] arguments, CancellationToken cancellationToken) =>
+            target.InvokeAsync(index, instance, arguments, cancellationToken);
+    }
+
+    private sealed class Source(GeneratedTestClass target, int index)
+    {
+        public object? Get() => target.GetSource(index);
+
+        public IAsyncEnumerable<object?> GetAsync(CancellationToken cancellationToken) =>
+            target.GetAsyncSource(index, cancellationToken);
+
+        public IEnumerable<object?>? ReadRows(object source) => target.ReadRows(index, source);
+    }
+
+    private struct SourceDescription()
+    {
+        public required Source Read { get; init; }
+        public string? MemberName { get; set; }
+
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | GeneratedTestClass.DataSourceMembers)]
+        public Type Type { get; set; } = typeof(object);
+
+        public bool Bound { get; set; } = true;
+        public bool Async { get; set; }
+        public bool Deferred { get; set; }
+        public bool RowReader { get; set; }
+        public SharedType Shared { get; set; }
+        public string? SharedKey { get; set; }
+        public int Parameter { get; set; }
+        public string? ParameterName { get; set; }
+        public bool Inline { get; set; }
     }
 }

@@ -34,7 +34,7 @@ public class CombinedRepeatExpansionTests
             }
             """);
 
-        Assert.Contains("RepeatCount = 5,", registry);
+        Assert.Equal(5, GeneratorDriverHarness.ReadSources(registry).Combined.Single().RepeatCount);
     }
 
     [Fact]
@@ -54,9 +54,7 @@ public class CombinedRepeatExpansionTests
             }
             """);
 
-        Assert.False(
-            registry.Contains("RepeatCount", StringComparison.Ordinal),
-            "A combined test without [Repeat] must not emit a repeat count.");
+        Assert.Null(GeneratorDriverHarness.ReadSources(registry).Combined.Single().RepeatCount);
     }
 
     [Fact]

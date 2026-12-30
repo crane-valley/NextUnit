@@ -19,32 +19,53 @@ internal static class GeneratedTestRegistry
         {
         };
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors { get; } =
-        new global::NextUnit.Internal.TestDataDescriptor[]
-        {
-        };
+    private static global::NextUnit.Internal.GeneratedTestSources Sources { get; } =
+        global::NextUnit.Internal.GeneratedTestPlan.ReadSources(
+            SourcePlan, CreateSourceClass,
+            new global::System.Type[][] { new global::System.Type[] { typeof(int), typeof(string) } }, null);
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.ClassDataSourceDescriptor> ClassDataSourceDescriptors { get; } =
-        new global::NextUnit.Internal.ClassDataSourceDescriptor[]
-        {
-        };
+    private static global::System.ReadOnlySpan<byte> SourcePlan =>
+        """
+        1
+        C	TestProject.CombinedTests
+        P	0		Combine	Repeat=3
+        F	0	Parameter=0	ParameterName=number	MemberName=Numbers
+        F	1	Parameter=1	ParameterName=label	Inline
+        """u8;
 
-    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.CombinedDataSourceDescriptor> CombinedDataSourceDescriptors { get; } =
-        new global::NextUnit.Internal.CombinedDataSourceDescriptor[]
+    private static global::NextUnit.Internal.GeneratedTestClass CreateSourceClass(int index) => index switch
+    {
+        0 => new SourceClass0(),
+        _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    private sealed class SourceClass0() : global::NextUnit.Internal.GeneratedTestClass(typeof(global::TestProject.CombinedTests))
+    {
+        public override object CreateInstance(global::NextUnit.Core.ITestOutput output, global::NextUnit.Core.ITestContext context) =>
+            new global::TestProject.CombinedTests();
+
+        public override global::System.Threading.Tasks.Task InvokeAsync(int call, object instance, object?[] arguments, global::System.Threading.CancellationToken ct)
         {
-            new global::NextUnit.Internal.CombinedDataSourceDescriptor
+            switch (call)
             {
-                BaseId = "TestProject.CombinedTests.Combine",
-                DisplayName = "Combine",
-                TestClass = typeof(global::TestProject.CombinedTests),
-                MethodName = "Combine",
-                TestClassFactory = static (output, context) => new global::TestProject.CombinedTests(),
-                TestMethodWithArguments = static (instance, arguments, ct) => { ((global::TestProject.CombinedTests)instance).Combine(global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[0], "number", "Combine"), global::NextUnit.Internal.ArgumentConverter.Convert<string>(arguments[1], "label", "Combine")); return global::System.Threading.Tasks.Task.CompletedTask; },
-                ParameterSources = new global::NextUnit.Internal.ParameterDataSource[] { new global::NextUnit.Internal.ParameterDataSource { ParameterIndex = 0, ParameterName = "number", Kind = global::NextUnit.Internal.ParameterDataSourceKind.Member, InlineValues = null, MemberName = "Numbers", MemberType = typeof(global::TestProject.CombinedTests), MemberProvider = static () => (object?)global::TestProject.CombinedTests.Numbers(), ClassDataSourceType = null, ClassDataSourceFactory = null, SharedType = global::NextUnit.SharedType.None, SharedKey = null }, new global::NextUnit.Internal.ParameterDataSource { ParameterIndex = 1, ParameterName = "label", Kind = global::NextUnit.Internal.ParameterDataSourceKind.Inline, InlineValues = new object?[] { "a", "b" }, MemberName = null, MemberType = null, MemberProvider = null, ClassDataSourceType = null, ClassDataSourceFactory = null, SharedType = global::NextUnit.SharedType.None, SharedKey = null } },
-                ParameterTypes = new global::System.Type[] { typeof(int), typeof(string) },
-                RepeatCount = 3,
-            },
+                case 0: { ((global::TestProject.CombinedTests)instance).Combine(global::NextUnit.Internal.ArgumentConverter.Convert<int>(arguments[0], "number", "Combine"), global::NextUnit.Internal.ArgumentConverter.Convert<string>(arguments[1], "label", "Combine")); return global::System.Threading.Tasks.Task.CompletedTask; }
+                default: throw new global::System.ArgumentOutOfRangeException(nameof(call));
+            }
+        }
+
+        public override object? GetSource(int index) => index switch
+        {
+            0 => (object?)global::TestProject.CombinedTests.Numbers(),
+            1 => new object?[] { "a", "b" },
+            _ => throw new global::System.ArgumentOutOfRangeException(nameof(index)),
         };
+    }
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.TestDataDescriptor> TestDataDescriptors => Sources.TestData;
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.ClassDataSourceDescriptor> ClassDataSourceDescriptors => Sources.ClassData;
+
+    public static global::System.Collections.Generic.IReadOnlyList<global::NextUnit.Internal.CombinedDataSourceDescriptor> CombinedDataSourceDescriptors => Sources.Combined;
 
     public static global::NextUnit.Internal.LifecycleMethodDelegate[] GlobalBeforeAssemblyMethods { get; } = EmptyLifecycleMethods;
 

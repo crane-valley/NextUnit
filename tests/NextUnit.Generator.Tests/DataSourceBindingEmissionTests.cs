@@ -107,7 +107,7 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("DataSourceProvider = static () => (object?)global::TestProject.DataTests.Rows", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTests.Rows,", registry);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("DataSourceProvider = static () => (object?)global::TestProject.DataTests.Rows", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTests.Rows,", registry);
     }
 
     [Fact]
@@ -155,8 +155,9 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("DataSourceName = \"Rows\",", registry);
-        Assert.Contains("DataSourceProvider = null,", registry);
+        var source = GeneratorDriverHarness.ReadSources(registry).TestData.Single();
+        Assert.Equal("Rows", source.DataSourceName);
+        Assert.Null(source.DataSourceProvider);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
     }
 
@@ -179,7 +180,7 @@ public class DataSourceBindingEmissionTests
             """;
 
         var registry = await GenerateRegistryAsync(source);
-        Assert.Contains("DataSourceProvider = static () => throw new global::System.InvalidOperationException(", registry);
+        Assert.Contains("0 => throw new global::System.InvalidOperationException(", registry);
         Assert.Contains("NU0020", registry);
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -204,7 +205,7 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("MemberProvider = null,", registry);
+        Assert.Null(GeneratorDriverHarness.ReadSources(registry).Combined.Single().ParameterSources.Single().MemberProvider);
         Xunit.Assert.DoesNotContain("DataTests.Values", registry, StringComparison.Ordinal);
     }
 
@@ -239,7 +240,7 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("DataSourceProvider = null,", registry);
+        Assert.Null(GeneratorDriverHarness.ReadSources(registry).TestData.Single().DataSourceProvider);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
     }
 
@@ -269,12 +270,13 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("DataSourceName = \"Rows\",", registry);
+        var planned = GeneratorDriverHarness.ReadSources(registry).TestData.Single();
+        Assert.Equal("Rows", planned.DataSourceName);
 
         Xunit.Assert.DoesNotContain("typeof(global::TestProject.DataTests.Fixtures)", registry, StringComparison.Ordinal);
-        Assert.Contains("DataSourceType = typeof(global::TestProject.DataTests),", registry);
+        Assert.Equal(typeof(object), planned.DataSourceType);
 
-        Assert.Contains("DataSourceProvider = static () => throw new global::System.InvalidOperationException(", registry);
+        Assert.Contains("0 => throw new global::System.InvalidOperationException(", registry);
         Assert.Contains("is not accessible from the generated test registry", registry);
 
         await AssertGeneratedOutputCompilesAsync(source);
@@ -306,8 +308,9 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("new global::NextUnit.Internal.CombinedDataSourceDescriptor", registry);
-        Xunit.Assert.DoesNotContain("DataSourceName = \"Rows\",", registry, StringComparison.Ordinal);
+        var sources = GeneratorDriverHarness.ReadSources(registry);
+        Assert.Equal(1, sources.Combined.Count);
+        Assert.Empty(sources.TestData);
         Xunit.Assert.DoesNotContain("Fixtures", registry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("is not accessible from the generated test registry", registry, StringComparison.Ordinal);
 
@@ -340,8 +343,8 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source);
 
         Xunit.Assert.DoesNotContain("typeof(global::TestProject.DataTests.Fixtures)", registry, StringComparison.Ordinal);
-        Assert.Contains("MemberType = typeof(global::TestProject.DataTests), ", registry);
-        Assert.Contains("MemberProvider = static () => throw new global::System.InvalidOperationException(", registry);
+        Assert.Equal(typeof(object), GeneratorDriverHarness.ReadSources(registry).Combined.Single().ParameterSources.Single().MemberType);
+        Assert.Contains("0 => throw new global::System.InvalidOperationException(", registry);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -385,8 +388,7 @@ public class DataSourceBindingEmissionTests
 
         Xunit.Assert.DoesNotContain("global::TestProject.DataTests.Rows", registry, StringComparison.Ordinal);
         Xunit.Assert.DoesNotContain("global::TestProject.DataTests.Values", registry, StringComparison.Ordinal);
-        Assert.Contains("DataSourceProvider = static () => throw new global::System.InvalidOperationException(", registry);
-        Assert.Contains("MemberProvider = static () => throw new global::System.InvalidOperationException(", registry);
+        Assert.Equal(2, registry.Split("=> throw new global::System.InvalidOperationException(").Length - 1);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -417,8 +419,8 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("DataSourceType = typeof(global::TestProject.Fixtures),", registry);
-        Assert.Contains("DataSourceProvider = static () => (object?)global::TestProject.Fixtures.Rows", registry);
+        Assert.Contains("0 => typeof(global::TestProject.Fixtures),", registry);
+        Assert.Contains("0 => (object?)global::TestProject.Fixtures.Rows,", registry);
         Assert.Contains("typeof(global::TestProject.Fixtures))]", registry);
 
         await AssertGeneratedOutputCompilesAsync(source);
@@ -450,8 +452,8 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("DataSourceProvider = static () => (object?)global::TestProject.DataTestsBase.Rows", registry);
-        Assert.Contains("DataSourceType = typeof(global::TestProject.DataTests),", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTestsBase.Rows,", registry);
+        Assert.Equal(typeof(object), GeneratorDriverHarness.ReadSources(registry).TestData.Single().DataSourceType);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -481,8 +483,8 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("MemberProvider = static () => (object?)global::TestProject.DataTestsBase.Values", registry);
-        Assert.Contains("MemberType = typeof(global::TestProject.DataTests),", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTestsBase.Values,", registry);
+        Assert.Equal(typeof(object), GeneratorDriverHarness.ReadSources(registry).Combined.Single().ParameterSources.Single().MemberType);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -514,7 +516,7 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("DataSourceProvider = static () => (object?)global::TestProject.DataTestsBase.Rows", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTestsBase.Rows,", registry);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
 
         await AssertGeneratedOutputCompilesAsync(source, ConcurrentlyGeneratedRows);
@@ -545,7 +547,7 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("MemberProvider = static () => (object?)global::TestProject.DataTestsBase.Values", registry);
+        Assert.Contains("0 => (object?)global::TestProject.DataTestsBase.Values,", registry);
         Xunit.Assert.DoesNotContain("DataTests.Values", registry, StringComparison.Ordinal);
 
         await AssertGeneratedOutputCompilesAsync(source, ConcurrentlyGeneratedValues);
@@ -575,8 +577,9 @@ public class DataSourceBindingEmissionTests
             }
             """);
 
-        Assert.Contains("DataSourceName = \"Rows\",", registry);
-        Assert.Contains("DataSourceProvider = null,", registry);
+        var source = GeneratorDriverHarness.ReadSources(registry).TestData.Single();
+        Assert.Equal("Rows", source.DataSourceName);
+        Assert.Null(source.DataSourceProvider);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
     }
 
@@ -608,7 +611,7 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("DataSourceProvider = null,", registry);
+        Assert.Null(GeneratorDriverHarness.ReadSources(registry).TestData.Single().DataSourceProvider);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
 
         await AssertGeneratedOutputCompilesAsync(source);
@@ -647,7 +650,7 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains("AsyncDataSourceProvider = static ct =>", registry);
+        Assert.NotNull(GeneratorDriverHarness.ReadSources(registry).TestData.Single().AsyncDataSourceProvider);
         Assert.Contains("global::TestProject.DataTests.Rows(ct)", registry);
         Xunit.Assert.DoesNotContain("DataTests.Rows()", registry, StringComparison.Ordinal);
 
@@ -895,7 +898,7 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source, references);
 
         Assert.Contains(
-            "DataSourceProvider = static () => (object?)global::TestProject.DataTests.Rows()",
+            "0 => (object?)global::TestProject.DataTests.Rows(),",
             registry);
         Xunit.Assert.DoesNotContain("DataSourceAdapter.FromEnumerable", registry, StringComparison.Ordinal);
 
@@ -971,7 +974,7 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source);
 
         Assert.Contains(
-            "DataSourceProvider = static () => global::NextUnit.Internal.DataSourceAdapter" +
+            "0 => global::NextUnit.Internal.DataSourceAdapter" +
             ".FromEnumerable<global::NextUnit.TestDataRow<int>>(global::TestProject.DataTests.Rows())",
             registry);
 
@@ -1001,10 +1004,9 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source);
 
         Assert.Contains(
-            "DataSourceRowReaders = new global::NextUnit.Internal.DataSourceRowReaderDelegate?[] " +
-            "{ static source => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
+            "0 => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable" +
             "<global::NextUnit.TestDataRow<int>>" +
-            "((global::System.Collections.Generic.IEnumerable<global::NextUnit.TestDataRow<int>>)source) }",
+            "((global::System.Collections.Generic.IEnumerable<global::NextUnit.TestDataRow<int>>)source),",
             registry);
 
         await AssertGeneratedOutputCompilesAsync(source);
@@ -1040,18 +1042,17 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Xunit.Assert.DoesNotContain("DataSourceRowReaders", registry, StringComparison.Ordinal);
+        Assert.Empty(GeneratorDriverHarness.ReadSources(registry).ClassData.Single().DataSourceRowReaders);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
 
     [Theory]
-    [InlineData("DualRows, Rows", "{ static source => global::NextUnit", ")source), null }")]
-    [InlineData("Rows, DualRows", "{ null, static source => global::NextUnit", ")source) }")]
+    [InlineData("DualRows, Rows", 0)]
+    [InlineData("Rows, DualRows", 1)]
     public async Task ClassDataSourcesWithOneAmbiguousArm_AlignTheReadersWithTheTypesAsync(
         string typeArguments,
-        string expectedPrefix,
-        string expectedSuffix)
+        int dualIndex)
     {
         var source = $$"""
             using NextUnit;
@@ -1082,8 +1083,11 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source);
 
-        Assert.Contains($"DataSourceRowReaders = new global::NextUnit.Internal.DataSourceRowReaderDelegate?[] {expectedPrefix}", registry);
-        Assert.Contains(expectedSuffix, registry);
+        var readers = GeneratorDriverHarness.ReadSources(registry).ClassData.Single().DataSourceRowReaders;
+        Assert.Equal(2, readers.Length);
+        Assert.NotNull(readers[dualIndex]);
+        Assert.Null(readers[1 - dualIndex]);
+        Assert.Contains($"{dualIndex} => global::NextUnit.Internal.DataSourceAdapter.FromEnumerable<", registry);
 
         await AssertGeneratedOutputCompilesAsync(source);
     }
@@ -1129,7 +1133,7 @@ public class DataSourceBindingEmissionTests
 
         var registry = await GenerateRegistryAsync(source, references);
 
-        Xunit.Assert.DoesNotContain("DataSourceRowReaders", registry, StringComparison.Ordinal);
+        Assert.Empty(GeneratorDriverHarness.ReadSources(registry).ClassData.Single().DataSourceRowReaders);
 
         await AssertGeneratedOutputCompilesAsync(source, extraReferences: references);
     }
@@ -1158,7 +1162,7 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source);
 
         Assert.Contains(
-            "DataSourceProvider = static () => (object?)global::TestProject.DataTests.Rows()",
+            "0 => (object?)global::TestProject.DataTests.Rows(),",
             registry);
         Xunit.Assert.DoesNotContain("DataSourceAdapter.FromEnumerable", registry, StringComparison.Ordinal);
 
@@ -1191,7 +1195,7 @@ public class DataSourceBindingEmissionTests
         var registry = await GenerateRegistryAsync(source, references);
 
         Assert.Contains(
-            "DataSourceProvider = static () => (object?)global::TestProject.DataTests.Rows()",
+            "0 => (object?)global::TestProject.DataTests.Rows(),",
             registry);
         Xunit.Assert.DoesNotContain("DataSourceAdapter.FromEnumerable", registry, StringComparison.Ordinal);
 
