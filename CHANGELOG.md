@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Reduce temporary allocations when combining [row categories and tags](docs/GETTING_STARTED.md#typed-data-rows)
+  and avoid repeated full-list searches when a row supplies many distinct labels.
 - [Build fewer test cases during replay](docs/GETTING_STARTED.md#how-replay-reads-data-rows)
   for synchronous, asynchronous and class data sources. All rows still count toward source limits.
   Set `NextUnit.SkipUnselectedRowFormatting` to opt in to skipping custom formatting for other rows.

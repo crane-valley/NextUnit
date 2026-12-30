@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using NextUnit.Shared;
 
 namespace NextUnit;
@@ -133,7 +134,7 @@ internal static class TestDataRowMetadata
             return Array.Empty<string>();
         }
 
-        var result = new List<string>();
+        var result = new LabelBuilder();
         foreach (var value in values)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -143,12 +144,137 @@ internal static class TestDataRowMetadata
                     parameterName);
             }
 
-            if (!result.Contains(value, StringComparer.Ordinal))
+            result.Add(value);
+        }
+
+        return result.Finish();
+    }
+
+    public static IReadOnlyList<string> MergeLabels(
+        IReadOnlyList<string> testLabels,
+        IReadOnlyList<string> rowLabels)
+    {
+        if (rowLabels.Count == 0)
+        {
+            return testLabels;
+        }
+
+        // Custom lists can run user code. Preserve their enumeration and exception behavior.
+        if (testLabels is not string[] test || rowLabels is not string[] row)
+        {
+            return testLabels.Concat(rowLabels).Distinct(StringComparer.Ordinal).ToArray();
+        }
+
+        var result = new LabelBuilder();
+        foreach (var label in test)
+        {
+            result.Add(label);
+        }
+        foreach (var label in row)
+        {
+            result.Add(label);
+        }
+        return result.Finish();
+    }
+
+    private const int InlineCapacity = 8;
+
+    [InlineArray(InlineCapacity)]
+    private struct LabelBuffer
+    {
+        private string _first;
+    }
+
+    private struct LabelBuilder
+    {
+        private const int SmallSetLimit = 32;
+        private const int MaxCachedCapacity = 4096;
+        private const int MaxCapacityPerLabel = 4;
+        private static HashSet<string>? _smallIndex;
+        private static HashSet<string>? _largeIndex;
+
+        private LabelBuffer _buffer;
+        private int _count;
+        private HashSet<string>? _seen;
+        private List<string>? _ordered;
+
+        public void Add(string label)
+        {
+            if (_seen is null)
             {
-                result.Add(value);
+                if (_buffer[.._count].Contains(label))
+                {
+                    return;
+                }
+                if (_count < InlineCapacity)
+                {
+                    _buffer[_count++] = label;
+                    return;
+                }
+            }
+
+            AddIndexed(label);
+        }
+
+        private void AddIndexed(string label)
+        {
+            if (_seen is null)
+            {
+                _seen = Take(ref _smallIndex) ?? new HashSet<string>(InlineCapacity * 2, StringComparer.Ordinal);
+                _ordered = new List<string>(InlineCapacity * 2);
+                foreach (var item in _buffer)
+                {
+                    _seen.Add(item);
+                    _ordered.Add(item);
+                }
+            }
+
+            if (_seen.Add(label))
+            {
+                _ordered!.Add(label);
+
+                // Use the distinct count so small iterators and duplicate-heavy rows leave the large table alone.
+                if (_seen.Count == SmallSetLimit + 1 && Take(ref _largeIndex) is { } large)
+                {
+                    foreach (var item in _ordered)
+                    {
+                        large.Add(item);
+                    }
+                    var small = _seen;
+                    _seen = large;
+                    Return(ref _smallIndex, small);
+                }
             }
         }
 
-        return result.ToArray();
+        private static HashSet<string>? Take(ref HashSet<string>? slot) =>
+            Volatile.Read(ref slot) is null ? null : Interlocked.Exchange(ref slot, null);
+
+        private static void Return(ref HashSet<string>? slot, HashSet<string> index)
+        {
+            index.Clear();
+            Interlocked.CompareExchange(ref slot, index, null);
+        }
+
+        public string[] Finish()
+        {
+            if (_ordered is null)
+            {
+                return _buffer[.._count].ToArray();
+            }
+
+            var index = _seen!;
+            _seen = null;
+            if (index.Count <= SmallSetLimit)
+            {
+                Return(ref _smallIndex, index);
+            }
+            else if (index.Capacity <= MaxCachedCapacity && index.Capacity <= MaxCapacityPerLabel * index.Count)
+            {
+                // Clear touches every bucket, even if this row used only a few.
+                Return(ref _largeIndex, index);
+            }
+            return _ordered.ToArray();
+        }
     }
 }

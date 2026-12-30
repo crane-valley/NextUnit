@@ -107,21 +107,6 @@ internal static class TestDataRowResolver
             (typedRow as IKeyedTestDataRow)?.Key);
     }
 
-    public static IReadOnlyList<string> MergeLabels(
-        IReadOnlyList<string> testLabels,
-        IReadOnlyList<string> rowLabels)
-    {
-        if (rowLabels.Count == 0)
-        {
-            return testLabels;
-        }
-
-        return testLabels
-            .Concat(rowLabels)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-    }
-
     private static object?[] ConvertToObjectArray(object? data)
     {
         return data switch
