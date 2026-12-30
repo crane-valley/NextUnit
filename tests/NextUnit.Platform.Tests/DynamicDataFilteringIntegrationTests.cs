@@ -315,6 +315,116 @@ public sealed class DynamicDataFilteringIntegrationTests
         }
     }
 
+    [Test]
+    [Arguments("request", 1)]
+    [Arguments("filters", 1)]
+    [Arguments("batch", 2)]
+    [Arguments("old-version", 0)]
+    [Arguments("duplicate", 0)]
+    [Arguments("mixed-duplicate", 0)]
+    public async Task References_ValidateTheEntireIndexAndLoadOnlyTheSelectionAsync(string mode, int expected)
+    {
+        var original = GeneratedTestRegistryStore.Current!;
+        var closed = false;
+        var reads = new List<string>();
+        var bodies = 0;
+        async ValueTask<TestDataValue<int>?> LoadAsync(string key, string version, CancellationToken token)
+        {
+            Assert.True(closed);
+            reads.Add(key);
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            return new(key, version, key == "A" ? 1 : 2);
+        }
+
+        async IAsyncEnumerable<object?> IndexAsync()
+        {
+            try
+            {
+                yield return new TestDataReference<int>("A", "v1", LoadAsync, "first", categories: ["other"]);
+                await Task.Yield();
+                yield return new TestDataReference<int>("a", "v1", LoadAsync, "second", categories: ["fast"]);
+                yield return new TestDataReference<int>("skip", "v1", LoadAsync, "second", categories: ["fast"], skipReason: "disabled");
+                if (mode == "duplicate")
+                {
+                    yield return new TestDataReference<int>("A", "v2", LoadAsync);
+                }
+                if (mode == "mixed-duplicate")
+                {
+                    yield return new TestDataRow<int>(7) { Key = "A" };
+                }
+            }
+            finally
+            {
+                closed = true;
+            }
+        }
+
+        var source = new TestDataDescriptor
+        {
+            BaseId = "Probe.Rows",
+            TestClass = typeof(ProbeTarget),
+            MethodName = nameof(ProbeTarget.DangerousRows),
+            DataSourceName = "Index",
+            ParameterTypes = [typeof(int)],
+            AsyncDataSourceProvider = _ => IndexAsync(),
+            TestClassFactory = static (_, _) => new ProbeTarget(),
+            TestMethodWithArguments = (_, args, _) =>
+            {
+                Assert.True((int)args[0]! == 2 || mode == "batch");
+                Interlocked.Increment(ref bodies);
+                return Task.CompletedTask;
+            }
+        };
+        var prefix = TestDataExpander.BuildRowIdPrefix(source);
+        var second = prefix + "[ref-a.v1]";
+        IServiceProvider? options = mode switch
+        {
+            "request" or "filters" => null,
+            "batch" => new ReplayOptions(true, [second, prefix + "[ref-A.v1]"]),
+            "old-version" => new ReplayOptions(true, [second, prefix + "[ref-A.v0]"]),
+            _ => new ReplayOptions(false, [second])
+        };
+        try
+        {
+            GeneratedTestRegistryStore.Register(new ProbeRegistry(source));
+            using var framework = FilterEnvironmentConstraint.CreateFramework(
+                includeCategory: mode == "filters" ? "fast" : null,
+                namePattern: mode == "filters" ? "second" : null,
+                services: options);
+            var opened = await framework.CreateTestSessionAsync(CancellationToken.None);
+            Assert.True(closed);
+            Assert.Empty(reads);
+            if (expected == 0)
+            {
+                Assert.False(opened.IsSuccess);
+                Assert.Contains(mode == "old-version" ? "missing" : "Duplicate test data key", opened.ErrorMessage!);
+                return;
+            }
+            Assert.True(opened.IsSuccess, opened.ErrorMessage);
+            var session = new SessionUid("index");
+            var discovery = new RecordingMessageBus();
+            await framework.DiscoverAsync(session, discovery, default);
+            Assert.Empty(reads);
+            var uid = Assert.Single(discovery.TestNodeUpdates.Where(node => node.TestNode.Uid.Value == second)).TestNode.Uid;
+            var bus = new RecordingMessageBus();
+            await framework.RunAsync(session, bus, default, mode == "request" ? new TestNodeUidListFilter([uid]) : new NopFilter());
+            Assert.Equal(expected, bodies);
+            Assert.Equal(mode == "batch" ? new[] { "A", "a" } : ["a"], reads.Order(StringComparer.Ordinal).ToArray());
+            Assert.Equal(expected, bus.TestNodeUpdates.Count(node => node.TestNode.Properties.OfType<PassedTestNodeStateProperty>().Any()));
+            if (mode == "filters")
+            {
+                var skip = Assert.Single(bus.TestNodeUpdates.Where(node => node.TestNode.Uid.Value.EndsWith("[ref-skip.v1]", StringComparison.Ordinal)));
+                Assert.Single(skip.TestNode.Properties.OfType<SkippedTestNodeStateProperty>());
+            }
+            Assert.True((await framework.CloseTestSessionAsync(CancellationToken.None)).IsSuccess);
+        }
+        finally
+        {
+            GeneratedTestRegistryStore.Register(original);
+        }
+    }
+
     private sealed class CountingArgument(Func<int> next)
     {
         public override string ToString() => $"value-{next()}";

@@ -878,6 +878,30 @@ public class TestDataMemberAnalyzerTests
     }
 
     [Fact]
+    public async Task AsyncReferences_ValidateTheLoadedTupleAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Collections.Generic;
+
+            public class Tests
+            {
+                public static IAsyncEnumerable<TestDataReference<(int, string)>> Rows => throw new System.NotImplementedException();
+
+                [Test, TestData(nameof(Rows))]
+                public void Valid(int number, string text) { }
+
+                [Test, {|#0:TestData(nameof(Rows))|}]
+                public void Invalid(int number, int text) { }
+            }
+            """;
+
+        var expected = CSharpAnalyzerVerifier<TestDataMemberAnalyzer>
+            .Diagnostic("NU0009").WithLocation(0).WithArguments("Rows", "(int, string)", "Invalid");
+        await CSharpAnalyzerVerifier<TestDataMemberAnalyzer>.VerifyAnalyzerAsync(source, expected);
+    }
+
+    [Fact]
     public async Task TestDataWithNestedTupleConversion_ReportsDiagnosticAsync()
     {
         const string source = """

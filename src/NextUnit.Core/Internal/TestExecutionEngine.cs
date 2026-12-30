@@ -60,6 +60,7 @@ internal sealed class TestExecutionEngine
     private int _runInProgress;
     // A run owns the engine until cleanup completes. All attempts use the same snapshot.
     private int _outputLimit;
+    private Dictionary<ITestDataReference, object?[]>? _loadedArguments;
     private string? _assemblySkipReason;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
@@ -121,6 +122,7 @@ internal sealed class TestExecutionEngine
         }
         finally
         {
+            _loadedArguments = null;
             // Released here rather than in the run body's own finally, so that everything the claim
             // covers - argument enumeration, graph building, the run, and cleanup - is inside it.
             Interlocked.Exchange(ref _runInProgress, 0);
@@ -152,6 +154,13 @@ internal sealed class TestExecutionEngine
         // This ensures global lifecycle methods from all test classes are properly collected.
 
         var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
+        // Request filtering and graph validation must finish before any load. A stale batch must
+        // fail before any of its tests can run, including those whose inputs were read first.
+        if (testCasesList.Exists(static test => test.DataRequest is not null && !test.IsSkipped) &&
+            !await PrepareTestDataAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
         var trackingSink = plan.Tracker is null ? sink : new OutcomeTrackingSink(sink, plan.Tracker);
 
         // Capture the run-body exception rather than letting it propagate directly, so cleanup failures
@@ -279,6 +288,45 @@ internal sealed class TestExecutionEngine
 
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
         RunCancellationClassifier.IsRunCancellation(exception, cancellationToken);
+
+    private async ValueTask<bool> PrepareTestDataAsync(
+        List<TestCaseDescriptor> cases, ITestExecutionSink sink, CancellationToken token)
+    {
+        // Never attach loaded values to a cached discovery descriptor. Repeats and retries within
+        // this run share one read, while a later request must verify the current revision again.
+        var loaded = new Dictionary<ITestDataReference, object?[]>(ReferenceEqualityComparer.Instance);
+        foreach (var test in cases)
+        {
+            if (test.IsSkipped || test.DataRequest is not { } request)
+            {
+                continue;
+            }
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await request.PrepareAsync(loaded, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
+            {
+                // A loader can finish with a storage error after cancellation has won the run.
+                token.ThrowIfCancellationRequested();
+                await ReportFinalExceptionAsync(test, sink, ex, token, forceError: true).ConfigureAwait(false);
+                foreach (var other in cases)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!ReferenceEquals(other, test))
+                    {
+                        await sink.ReportSkippedAsync(other.IsSkipped ? other :
+                            other.WithSkipReason("A selected test data reference could not be loaded.")).ConfigureAwait(false);
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                return false;
+            }
+        }
+        _loadedArguments = loaded;
+        return true;
+    }
 
     /// <summary>
     /// Replaces every deferred data source placeholder with the rows it stands for.
@@ -748,12 +796,13 @@ internal sealed class TestExecutionEngine
     /// <summary>
     /// Creates a new test context for the specified test case.
     /// </summary>
-    private static TestContextCapture CreateTestContext(
+    private TestContextCapture CreateTestContext(
         TestCaseDescriptor testCase,
         CancellationToken effectiveToken,
         TestOutputCapture testOutput,
         int retryAttempt)
     {
+        var arguments = testCase.DataRequest is { } request ? _loadedArguments![request.Reference] : testCase.Arguments;
         return new TestContextCapture(
             testName: testCase.MethodName,
             className: testCase.TestClass.Name,
@@ -763,7 +812,7 @@ internal sealed class TestExecutionEngine
             fullyQualifiedName: testCase.Id.Value,
             categories: testCase.Categories,
             tags: testCase.Tags,
-            arguments: testCase.Arguments is { Length: > 0 } args ? [.. args] : testCase.Arguments,
+            arguments: arguments is { Length: > 0 } ? [.. arguments] : arguments,
             timeoutMs: testCase.TimeoutMs,
             repeatIndex: testCase.RepeatIndex,
             retryAttempt: retryAttempt,

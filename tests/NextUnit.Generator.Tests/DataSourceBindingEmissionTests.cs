@@ -22,6 +22,87 @@ namespace NextUnit.Generator.Tests;
 public class DataSourceBindingEmissionTests
 {
     [Fact]
+    public async Task ClassReferenceIndexWithBothProtocols_NamesTheSynchronousReaderAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Threading;
+
+            namespace TestProject;
+
+            public class Index : IEnumerable<TestDataReference<int>>, IAsyncEnumerable<TestDataReference<int>>
+            {
+                public IEnumerator<TestDataReference<int>> GetEnumerator() => throw new System.NotImplementedException();
+                IEnumerator IEnumerable.GetEnumerator() => throw new System.NotSupportedException();
+                public IAsyncEnumerator<TestDataReference<int>> GetAsyncEnumerator(CancellationToken token = default) =>
+                    throw new System.NotSupportedException();
+            }
+
+            public class DataTests
+            {
+                [Test, ClassDataSource<Index>]
+                public void Consumes(int value) { }
+            }
+            """;
+        var registry = await GenerateRegistryAsync(source);
+        Assert.Contains("DataSourceAdapter.FromEnumerable<global::NextUnit.TestDataReference<int>>", registry);
+        await AssertGeneratedOutputCompilesAsync(source);
+    }
+
+    [Fact]
+    public async Task ReferenceIndexWithAnAliasOnlyInput_RejectsUntypedFallbackAsync()
+    {
+        const string source = """
+            extern alias Aliased;
+            using NextUnit;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using Entry = NextUnit.TestDataReference<Aliased::Fixtures.AliasedRow>;
+
+            namespace TestProject;
+
+            public sealed class Index : IEnumerable<Entry>
+            {
+                public IEnumerator<Entry> GetEnumerator() => throw new System.NotImplementedException();
+                IEnumerator IEnumerable.GetEnumerator() => throw new System.NotSupportedException();
+            }
+
+            public class DataTests
+            {
+                public static Index Rows => new();
+                public static Task<Index> Load() => Task.FromResult(Rows);
+
+                [Test, TestData(nameof(Rows))]
+                public void Member(object value) { }
+
+                [Test, TestData(nameof(Load))]
+                public void Wrapped(object value) { }
+
+                [Test, ClassDataSource<Index>]
+                public void FromClass(object value) { }
+            }
+            """;
+
+        var token = TestContext.Current.CancellationToken;
+        MetadataReference[] references = [Reference(await CompileDualRowsAssemblyAsync(), "Aliased")];
+        var compilation = await GeneratorDriverHarness.CreateCompilationAsync(
+            source, OutputKind.DynamicallyLinkedLibrary, token, references);
+        var result = GeneratorDriverHarness.CreateDriver(trackIncrementalGeneratorSteps: false)
+            .RunGenerators(compilation, token).GetRunResult();
+        var errors = result.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.Equal(3, errors.Length);
+        Assert.All(errors, diagnostic =>
+        {
+            Assert.Equal("NEXTUNIT016", diagnostic.Id);
+            Assert.Contains("AliasedRow", diagnostic.GetMessage());
+        });
+        await AssertGeneratedOutputCompilesAsync(source, extraReferences: references);
+    }
+
+    [Fact]
     public async Task PublicMember_EmitsDirectAccessAsync()
     {
         var registry = await GenerateRegistryAsync("""
@@ -99,6 +180,30 @@ public class DataSourceBindingEmissionTests
         Assert.Contains("DataSourceName = \"Rows\",", registry);
         Assert.Contains("DataSourceProvider = null,", registry);
         Xunit.Assert.DoesNotContain("DataTests.Rows", registry, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PrivateReferenceIndex_BlocksReflectionEvenWithoutAnalyzersAsync()
+    {
+        const string source = """
+            using NextUnit;
+            using System.Collections.Generic;
+
+            namespace TestProject;
+
+            public class DataTests
+            {
+                private static IEnumerable<TestDataReference<int>> Rows => [];
+
+                [Test, TestData(nameof(Rows))]
+                public void Consumes(int value) { }
+            }
+            """;
+
+        var registry = await GenerateRegistryAsync(source);
+        Assert.Contains("DataSourceProvider = static () => throw new global::System.InvalidOperationException(", registry);
+        Assert.Contains("NU0020", registry);
+        await AssertGeneratedOutputCompilesAsync(source);
     }
 
     [Fact]

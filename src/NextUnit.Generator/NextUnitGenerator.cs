@@ -178,8 +178,9 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         var (isSkipped, skipReason) = AttributeHelper.GetSkipInfo(methodSymbol);
         var (isExplicit, explicitReason) = AttributeHelper.GetExplicitInfo(sources);
         var (argumentSets, keyedSignature) = DataSourceAttributeReader.GetArgumentSets(methodSymbol);
-        var testDataSources = DataSourceAttributeReader.GetTestDataSources(methodSymbol, knownDataSourceTypes);
-        var classDataSources = DataSourceAttributeReader.GetClassDataSources(methodSymbol, knownDataSourceTypes);
+        var unreachableType = AttributeHelper.GetUnreachableEmittedTypeName(sources, semanticModel);
+        var testDataSources = DataSourceAttributeReader.GetTestDataSources(methodSymbol, knownDataSourceTypes, ref unreachableType);
+        var classDataSources = DataSourceAttributeReader.GetClassDataSources(methodSymbol, knownDataSourceTypes, ref unreachableType);
         var parameters = AttributeHelper.GetParameters(methodSymbol);
         var categories = AttributeHelper.GetCategories(sources);
         var tags = AttributeHelper.GetTags(sources);
@@ -194,7 +195,6 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         var (cultureName, uiCultureName) = AttributeHelper.GetCultureNames(sources);
         var inheritedLifecycleMethods = LifecycleMethodFactory.CollectInherited(
             typeSymbol, knownTypes, semanticModel);
-        var unreachableInheritedTypeName = AttributeHelper.GetUnreachableEmittedTypeName(sources, semanticModel);
 
         return new TestMethodDescriptor(
             id,
@@ -241,7 +241,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             cultureName,
             uiCultureName,
             inheritedLifecycleMethods,
-            unreachableInheritedTypeName);
+            unreachableType);
     }
 
     /// <summary>

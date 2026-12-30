@@ -106,5 +106,6 @@ internal static class NextUnitAttributeNames
     public static class MetadataNames
     {
         public const string TestDataRow = "TestDataRow`1";
+        public const string TestDataReference = "TestDataReference`1";
     }
 }

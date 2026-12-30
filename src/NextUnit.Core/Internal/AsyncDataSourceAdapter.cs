@@ -45,6 +45,10 @@ public static class AsyncDataSourceAdapter
                     }
                     cancellationToken.ThrowIfCancellationRequested();
                     row = iterator.Current;
+                    if (row is null && iterator is IAsyncEnumerator<ITestDataReference>)
+                    {
+                        throw TestDataRowResolver.NullReferenceRow();
+                    }
                 }
                 catch (Exception ex)
                 {

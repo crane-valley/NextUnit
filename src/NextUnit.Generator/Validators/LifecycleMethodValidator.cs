@@ -64,13 +64,13 @@ internal static class LifecycleMethodValidator
                 ReportUnreachableSelection(context, lifecycle, isBefore: false, scope, reported);
             }
 
-            if (test.UnreachableInheritedTypeName is not null)
+            if (test.UnreachableTypeName is not null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     GeneratorDiagnosticDescriptors.InheritedTypeNotAccessible,
                     Location.None,
                     test.Id,
-                    test.UnreachableInheritedTypeName));
+                    test.UnreachableTypeName));
             }
         }
     }

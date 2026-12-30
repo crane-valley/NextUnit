@@ -7,7 +7,7 @@ using NextUnit.CodeAnalysis.Shared;
 namespace NextUnit.Analyzers.Analyzers;
 
 /// <summary>
-/// Validates constant metadata supplied to <c>TestDataRow&lt;T&gt;</c>.
+/// Validates constant metadata supplied to typed rows and references.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestDataRowAnalyzer : DiagnosticAnalyzer
@@ -27,14 +27,9 @@ public sealed class TestDataRowAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeObjectCreation(SyntaxNodeAnalysisContext context)
     {
-        if (context.Node is not BaseObjectCreationExpressionSyntax creation ||
-            context.SemanticModel.GetTypeInfo(creation, context.CancellationToken).Type is not INamedTypeSymbol
-            {
-                IsGenericType: true,
-                MetadataName: NextUnitAttributeNames.MetadataNames.TestDataRow
-            } type ||
-            type.ContainingNamespace.ToDisplayString() != "NextUnit" ||
-            creation.ArgumentList is null)
+        if (context.Node is not BaseObjectCreationExpressionSyntax { ArgumentList: not null } creation ||
+            context.SemanticModel.GetSymbolInfo(creation, context.CancellationToken).Symbol is not IMethodSymbol constructor ||
+            !KnownDataSourceTypes.IsTestDataRow(constructor.ContainingType))
         {
             return;
         }
@@ -43,7 +38,7 @@ public sealed class TestDataRowAnalyzer : DiagnosticAnalyzer
         {
             var argument = creation.ArgumentList.Arguments[index];
             var parameterName = argument.NameColon?.Name.Identifier.ValueText ??
-                GetPositionalParameterName(index);
+                (index < constructor.Parameters.Length ? constructor.Parameters[index].Name : null);
 
             switch (parameterName)
             {
@@ -70,15 +65,6 @@ public sealed class TestDataRowAnalyzer : DiagnosticAnalyzer
             }
         }
     }
-
-    private static string? GetPositionalParameterName(int index) => index switch
-    {
-        1 => "displayName",
-        2 => "categories",
-        3 => "tags",
-        4 => "skipReason",
-        _ => null
-    };
 
     private static IEnumerable<ExpressionSyntax> GetCollectionElements(ExpressionSyntax expression)
     {

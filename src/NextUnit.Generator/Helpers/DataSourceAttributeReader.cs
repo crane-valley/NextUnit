@@ -50,7 +50,8 @@ internal static class DataSourceAttributeReader
 
     public static EquatableArray<TestDataSource> GetTestDataSources(
         IMethodSymbol methodSymbol,
-        KnownDataSourceTypes knownDataSourceTypes)
+        KnownDataSourceTypes knownDataSourceTypes,
+        ref string? unreachableType)
     {
         var builder = ImmutableArray.CreateBuilder<TestDataSource>();
 
@@ -86,7 +87,14 @@ internal static class DataSourceAttributeReader
             var deferredEnumeration = attribute.NamedArguments
                 .Any(arg => arg.Key == "DeferredEnumeration" && arg.Value.Value is true);
 
-            var member = ResolveTestDataMember(memberType, memberName, knownDataSourceTypes);
+            var binding = DataSourceMemberResolver.Resolve(memberType, memberName, knownDataSourceTypes);
+            if (binding.Issue == DataSourceBindingIssue.MemberNotAccessible &&
+                KnownDataSourceTypes.IsTestDataReference(knownDataSourceTypes.Classify(binding.MemberType).RowType))
+            {
+                // NU0020 may be disabled. Reflection cannot select the typed index enumerator.
+                unreachableMemberTypeName ??= memberType.ToDisplayString(AttributeHelper.FullyQualifiedTypeFormat);
+            }
+            var member = ResolveTestDataMember(binding, knownDataSourceTypes, ref unreachableType);
 
             builder.Add(new TestDataSource(
                 memberName: memberName,
@@ -105,7 +113,8 @@ internal static class DataSourceAttributeReader
 
     public static EquatableArray<ClassDataSource> GetClassDataSources(
         IMethodSymbol methodSymbol,
-        KnownDataSourceTypes knownDataSourceTypes)
+        KnownDataSourceTypes knownDataSourceTypes,
+        ref string? unreachableType)
     {
         var builder = ImmutableArray.CreateBuilder<ClassDataSource>();
 
@@ -136,15 +145,8 @@ internal static class DataSourceAttributeReader
             {
                 var typeName = typeArg.ToDisplayString(AttributeHelper.TypeExpressionFormat);
 
-                // Named only for a source offering more than one row type, exactly as a [TestData]
-                // member is: the runtime reads the instance as a non-generic IEnumerable, so a
-                // second arm makes the rows a property of the source type's interface map rather
-                // than of what NU0009 validated. A class data source compiles today, so a name the
-                // generated file cannot write is given up on rather than emitted.
                 var classification = knownDataSourceTypes.Classify(typeArg);
-                var rowTypeName = classification.RowTypeIsAmbiguous
-                    ? GetRowTypeName(classification.RowType, requireWritableName: true, knownDataSourceTypes)
-                    : null;
+                var rowTypeName = GetRowTypeName(classification, knownDataSourceTypes, ref unreachableType);
 
                 builder.Add(new ClassDataSource(typeName, typeArg.MetadataName, sharedType, key, rowTypeName));
             }
@@ -427,18 +429,13 @@ internal static class DataSourceAttributeReader
     /// </summary>
     /// <remarks>
     /// Member selection itself lives in <see cref="DataSourceMemberResolver"/> so the analyzers
-    /// validate exactly the member this emits. A member the resolver refused to bind is reported as
-    /// unknown, which emits no provider at all: the emitted forms are direct member access, so a
-    /// member the registry cannot name, or one whose cancellation token the synchronous provider has
-    /// no way to pass, would produce generated code that does not compile.
+    /// validate exactly the member this emits. Unknown members cannot use direct member access.
     /// </remarks>
     private static (DataSourceMemberKind Kind, string? DeclaringTypeName, DataSourceShape Shape, string? RowTypeName, bool AcceptsCancellationToken) ResolveTestDataMember(
-        INamedTypeSymbol? typeSymbol,
-        string memberName,
-        KnownDataSourceTypes knownDataSourceTypes)
+        ResolvedDataSourceMember resolved,
+        KnownDataSourceTypes knownDataSourceTypes,
+        ref string? unreachableType)
     {
-        var resolved = DataSourceMemberResolver.Resolve(typeSymbol, memberName, knownDataSourceTypes);
-
         var kind = resolved.Issue == DataSourceBindingIssue.None
             ? resolved.Symbol switch
             {
@@ -458,12 +455,7 @@ internal static class DataSourceAttributeReader
         // implements, and the row type has to be the one this shape was decided from.
         var classification = knownDataSourceTypes.Classify(resolved.MemberType);
 
-        // Named only when the source offers more than one, which is the only case inference answers
-        // differently -- or not at all. Naming an unambiguous row type would change nothing except
-        // to add a way for the emitted call to fail on a type inference resolves without a name.
-        var rowTypeName = classification.RowTypeIsAmbiguous
-            ? GetRowTypeName(classification, knownDataSourceTypes)
-            : null;
+        var rowTypeName = GetRowTypeName(classification, knownDataSourceTypes, ref unreachableType);
 
         return (
             kind,
@@ -473,40 +465,24 @@ internal static class DataSourceAttributeReader
             resolved.AcceptsCancellationToken);
     }
 
-    /// <summary>
-    /// Names the selected row type for the emitted adapter call, or <c>null</c> to emit no name.
-    /// </summary>
-    /// <remarks>
-    /// Every shape but <see cref="DataSourceShape.AsyncEnumerable"/> has to prove the generated file
-    /// can write the name first, and gives it up when it cannot: those sources compile today and
-    /// only read the wrong arm, so a name the file cannot resolve -- an <c>extern alias</c> hiding
-    /// the assembly is the case that shows up first -- or one that spells a type retired as an error
-    /// would trade a wrong row for a build the user cannot fix, and the wrong row is the lesser of
-    /// the two. An <c>IAsyncEnumerable</c> source is not asked, because without the name it does not
-    /// compile at all: inference reports <c>CS0411</c> against the generated file, so there is no
-    /// working build for an unwritable name to cost.
-    /// </remarks>
     private static string? GetRowTypeName(
         DataSourceClassification classification,
-        KnownDataSourceTypes knownDataSourceTypes) =>
-        GetRowTypeName(
-            classification.RowType,
-            requireWritableName: classification.Shape != DataSourceShape.AsyncEnumerable,
-            knownDataSourceTypes);
-
-    private static string? GetRowTypeName(
-        ITypeSymbol? rowType,
-        bool requireWritableName,
-        KnownDataSourceTypes knownDataSourceTypes)
+        KnownDataSourceTypes knownDataSourceTypes,
+        ref string? unreachableType)
     {
-        if (rowType is null)
+        // A reference source's non-generic enumerator can read values instead of the index.
+        // Async streams already infer TRow unless the source offers more than one arm.
+        var stream = classification.Shape == DataSourceShape.AsyncEnumerable;
+        var reference = KnownDataSourceTypes.IsTestDataReference(classification.RowType);
+        if (classification.RowType is not { } rowType ||
+            (!classification.RowTypeIsAmbiguous && (stream || !reference)))
         {
             return null;
         }
 
         var typeExpression = rowType.ToDisplayString(AttributeHelper.TypeExpressionFormat);
 
-        if (!requireWritableName)
+        if (stream && !reference)
         {
             return typeExpression;
         }
@@ -514,11 +490,20 @@ internal static class DataSourceAttributeReader
         // The obsolete check is separate from binding on purpose: a speculative model returns no
         // diagnostics for the expression that reports CS0619 once bound in a real tree, and CS0619
         // is an error the file's blanket pragma cannot suppress.
-        return GeneratedRegistryAccess.CanReachType(rowType, knownDataSourceTypes.CompilingAssembly) &&
+        if (GeneratedRegistryAccess.CanReachType(rowType, knownDataSourceTypes.CompilingAssembly) &&
             GeneratedRegistryAccess.NameBindsToType(typeExpression, rowType, knownDataSourceTypes.SemanticModel) &&
-            !GeneratedRegistryAccess.NameSpellsAnErrorObsoleteType(rowType)
-            ? typeExpression
-            : null;
+            !GeneratedRegistryAccess.NameSpellsAnErrorObsoleteType(rowType))
+        {
+            return typeExpression;
+        }
+
+        // Preserve the original binding for legacy rows. Reference indexes require the typed
+        // reader, so report NEXTUNIT016 instead of allowing a fallback to whole-value reads.
+        if (reference)
+        {
+            unreachableType ??= typeExpression;
+        }
+        return null;
     }
 
     /// <summary>

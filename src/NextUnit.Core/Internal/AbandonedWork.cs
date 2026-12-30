@@ -1,7 +1,7 @@
 namespace NextUnit.Internal;
 
 /// <summary>
-/// Observes work that discovery walked away from, so it cannot resurface as an unobserved fault.
+/// Observes abandoned data source work so it cannot resurface as an unobserved fault.
 /// </summary>
 internal static class AbandonedWork
 {
@@ -9,9 +9,8 @@ internal static class AbandonedWork
     /// Reads the exception of a task nothing is left to await.
     /// </summary>
     /// <remarks>
-    /// Discovery abandons work deliberately in three places: a <c>MoveNextAsync</c> that lost its
-    /// race against the cancellation token, the matching <c>DisposeAsync</c>, and the task a
-    /// task-wrapped data source member returned. Awaiting any of them would reintroduce the hang the
+    /// Cancellation can abandon a <c>MoveNextAsync</c>, the matching <c>DisposeAsync</c>,
+    /// a task-wrapped data source or a reference loader. Awaiting any of them would reintroduce the hang the
     /// race exists to prevent, so each is left running -- and a source that faults afterwards then
     /// leaves a faulted task with no owner. Its finalizer raises
     /// <see cref="TaskScheduler.UnobservedTaskException"/>, which a host is free to treat as fatal,

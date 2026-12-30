@@ -18,7 +18,7 @@ public sealed class VSTestCaseFactoryTests
         };
         selected.Traits.Add("Category", "private group");
 
-        var result = VSTestCaseFactory.ForMissingRegistry(selected);
+        var result = VSTestCaseFactory.ForUnresolvedSelection(selected);
 
         Assert.Equal(selected.Id, result.Id);
         Assert.Equal(selected.FullyQualifiedName, result.FullyQualifiedName);

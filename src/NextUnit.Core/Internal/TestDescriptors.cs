@@ -383,6 +383,7 @@ public sealed class TestCaseDescriptor
         IsExplicit = other.IsExplicit;
         ExplicitReason = other.ExplicitReason;
         Arguments = other.Arguments;
+        DataRequest = other.DataRequest;
         IsKeyedRow = other.IsKeyedRow;
         Categories = other.Categories;
         Tags = other.Tags;
@@ -411,7 +412,7 @@ public sealed class TestCaseDescriptor
     public string DisplayName
     {
         // Generated argument cases carry a preformatted literal and bypass TestCaseSeed.
-        get => DiagnosticPolicy.Structural && Arguments is { Length: > 0 }
+        get => DiagnosticPolicy.Structural && (Arguments is { Length: > 0 } || DataRequest is not null)
             ? Id is { Value.Length: > 0 } ? Id.Value : MethodName
             : field;
         init;
@@ -497,9 +498,12 @@ public sealed class TestCaseDescriptor
     /// Gets or initializes the arguments to pass to the test method for parameterized tests.
     /// </summary>
     /// <remarks>
-    /// This will be <c>null</c> for non-parameterized tests, or an array of arguments for parameterized tests.
+    /// Non-parameterized tests and references have no discovery-time arguments. A reference's
+    /// values are available on the test context during execution only.
     /// </remarks>
     public object?[]? Arguments { get; init; }
+
+    internal TestDataRequest? DataRequest { get; init; }
 
     /// <summary>
     /// Gets whether the source assigned a stable public key rather than a row position.

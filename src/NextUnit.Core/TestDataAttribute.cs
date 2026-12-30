@@ -6,7 +6,8 @@ namespace NextUnit;
 /// <remarks>
 /// This attribute specifies a method or property that returns test data for parameterized tests.
 /// The data source must be a static member that returns <see cref="System.Collections.Generic.IEnumerable{T}"/>
-/// where T is <see cref="object"/>[] or a compatible type.
+/// where T is <see cref="object"/>[], <see cref="TestDataRow{T}"/>, <see cref="TestDataReference{T}"/>
+/// or a compatible type. A reference defers reading its value while keeping row metadata selectable.
 /// <para>
 /// Rows may also be produced asynchronously, by returning
 /// <see cref="System.Collections.Generic.IAsyncEnumerable{T}"/>, <c>Task&lt;TCollection&gt;</c>, or

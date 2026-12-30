@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Use [versioned test data references](docs/GETTING_STARTED.md#load-only-selected-values) to
+  discover public row metadata and load only selected values. Replay checks both key and version.
+  Synchronous, asynchronous and class sources support this opt-in path, including Native AOT.
 - Replay [a batch of stable UIDs](docs/GETTING_STARTED.md#replay-all-selected-tests-together)
   with `--nextunit-replay-batch`. An incomplete selection stops before setup. Runtime skips fail the batch.
 - Show a `dotnet run` command when the SDK selects VSTest in either template variant.
