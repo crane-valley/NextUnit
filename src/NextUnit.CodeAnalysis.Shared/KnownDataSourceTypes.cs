@@ -316,7 +316,7 @@ internal readonly struct KnownDataSourceTypes
     }
 
     /// <summary>
-    /// Reports whether the type is <c>NextUnit.TestDataRow&lt;T&gt;</c>.
+    /// Reports whether the type is a typed row or a typed reference to one.
     /// </summary>
     /// <remarks>
     /// The namespace is matched by walking to the global namespace rather than by comparing
@@ -325,17 +325,20 @@ internal readonly struct KnownDataSourceTypes
     /// <c>CancellationToken</c> the same way for the same reason. The metadata name carries the
     /// generic arity, so <c>TestDataRow</c> with any other arity does not match.
     /// </remarks>
-    public static bool IsTestDataRow(ITypeSymbol type) =>
+    public static bool IsTestDataRow(ITypeSymbol? type) =>
         type is INamedTypeSymbol
         {
             IsGenericType: true,
-            MetadataName: NextUnitAttributeNames.MetadataNames.TestDataRow,
+            MetadataName: NextUnitAttributeNames.MetadataNames.TestDataRow or NextUnitAttributeNames.MetadataNames.TestDataReference,
             ContainingNamespace:
             {
                 Name: NextUnitAttributeNames.Namespace,
                 ContainingNamespace.IsGlobalNamespace: true
             }
         };
+
+    public static bool IsTestDataReference(ITypeSymbol? type) =>
+        type?.MetadataName == NextUnitAttributeNames.MetadataNames.TestDataReference && IsTestDataRow(type);
 
     /// <summary>
     /// Picks between two element types when a source type implements the same element interface
@@ -349,9 +352,8 @@ internal readonly struct KnownDataSourceTypes
     /// the source, and <c>NU0009</c> could accept or reject the same code between compilations.
     /// </para>
     /// <para>
-    /// The rule is: <c>TestDataRow&lt;T&gt;</c> wins, because it is the more specific contract -- it
-    /// carries the row's metadata as well as its values, and a source that offers it declared the
-    /// typed shape deliberately. Remaining ties are broken by ordinal comparison of the fully
+    /// Typed rows and references carry metadata and take precedence over raw values.
+    /// Remaining ties are broken by ordinal comparison of the fully
     /// qualified element type name, and then of the declaring assembly's identity, since two
     /// assemblies reached through <c>extern alias</c> can contribute the same qualified name. Both
     /// keys depend on nothing but the types themselves. The comparison only runs once a second

@@ -334,8 +334,8 @@ public void Add_TypedRows(int a, int b, int expected)
 
 `TestDataRow<T>` works with both `[TestData]` members and `[ClassDataSource<T>]` enumerables.
 Method- and class-level categories or tags are combined with row metadata. A row display name and
-skip reason apply only to that generated test case. Tuple values expand across parameters; other
-values, including `null` and collections, remain a single argument.
+skip reason apply only to that generated test case. Tuples and values assignable to `object[]`
+expand across parameters. Other values, including `null`, remain a single argument.
 
 Eager data sources are enumerated before filters are evaluated against row metadata, so a provider
 can run even when none of its rows are selected. For `[TestData]`, use `DeferredEnumeration = true`
@@ -345,8 +345,8 @@ test assembly.
 A source type may offer more than one row type, for instance by implementing both
 `IEnumerable<object[]>` and `IEnumerable<TestDataRow<T>>`. Build-time row validation reads it through
 the `TestDataRow<T>` arm, because that is the more specific contract: it carries each row's metadata
-as well as its values. If a source offers several row types and none of them is a `TestDataRow<T>`,
-the one whose fully qualified type name sorts first ordinally is used. The rule depends only on the
+as well as its values. In development builds, `TestDataReference<T>` has the same priority as
+`TestDataRow<T>`. Ties use the first fully qualified type name in ordinal order. The rule depends only on the
 types themselves, so the row type a source is checked against does not change between builds. The
 selection governs what `NU0009` validates, and since 4.0.0 it governs what the run reads as well: the
 generated provider names the selected row type, so a source with several arms yields the rows that
@@ -357,7 +357,81 @@ spell the row type -- one reached through an `extern alias`, or retired with
 `[Obsolete(..., error: true)]`. A multi-arm `IAsyncEnumerable<T>` source has no such fallback,
 because the adapter call has nothing else to infer the row type from: the name is always emitted, and
 an unwritable one fails the build rather than reading the unchecked arm. A source that offers one row
-type avoids the question entirely and is still the simplest thing to write.
+type is still the simplest thing to write.
+
+### Load only selected values
+
+In development builds after 4.2.0, return `TestDataReference<T>` when listing rows is cheap and
+reading the inputs is expensive. Each reference supplies public metadata and a typed loader.
+Discovery reads the index, checks all keys and counts all repeats toward the source limit.
+Listing tests and filtering by public metadata need no calls to the loader. Expose the typed
+sequence directly on a public or accessible internal member. Private reference sources cannot
+use the reflection fallback. If the generated reader needs to name an inaccessible reference type
+(for example, a type hidden behind an `extern alias`), the build fails with `NEXTUNIT016`
+to prevent an untyped enumerator from fetching values during discovery.
+
+```csharp
+using NextUnit;
+
+public sealed class Prices
+{
+    public static IEnumerable<TestDataReference<int>> Cases()
+    {
+        yield return new("small", "v1", ReadAsync, categories: ["Smoke"]);
+        yield return new("large", "v3", ReadAsync, displayName: "Bulk order");
+    }
+
+    private static ValueTask<TestDataValue<int>?> ReadAsync(
+        string key, string version, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        TestDataValue<int>? row = (key, version) switch
+        {
+            ("small", "v1") => new("small", "v1", 120),
+            ("large", "v3") => new("large", "v3", 900),
+            _ => null
+        };
+        return ValueTask.FromResult(row);
+    }
+
+    [Test, TestData(nameof(Cases))]
+    public void Positive(int price) => Assert.True(price > 0);
+}
+```
+
+```sh
+dotnet run --no-build -- --nextunit-replay 'Prices.Positive:Prices.Cases[ref-large.v3]'
+```
+
+The UID pins both key and version. Each uses 1 to 64 ASCII letters, digits, underscores or
+hyphens. Comparisons are case-sensitive. Keys must be unique within a source, even across
+versions and ordinary keyed rows. Change the version whenever the meaning of a row changes.
+Switching an existing row to a reference changes its UID. Rediscover before saving a new selection.
+If VSTest cannot find a selected versioned UID, it fails that selection and reports the other
+matching tests in the same assembly as skipped. It does not retry with a different version.
+
+Have the store authorize the read and return the **actual** key and version alongside the value.
+Echoing the requested identity would hide stale or misdirected reads. A null result means the
+row is missing. A matching `TestDataValue<string?>` containing null is a valid row. Keep keys,
+versions, names, labels and skip reasons public. Avoid putting private inputs in exceptions.
+
+NextUnit loads selected, statically runnable references in sequence before assembly setup or
+any test body. Microsoft.Testing.Platform session setup can already have run. Missing data,
+different keys or versions, and loader failures stop that run request. NextUnit reports the
+error and skips the remaining tests, including any whose inputs were already read. It never
+substitutes the latest version or expands a stale reference into a whole deferred group.
+Runtime skips and unsatisfied dependencies can still prevent a loaded value from being used.
+
+Loaders receive the run token and must remain usable after the index enumerator is disposed.
+Honor cancellation and set a storage timeout. The test timeout and retry policy cover the test
+attempt, outside the load step. A reference object is read once per run request. Repeats and
+retries share its value, so use immutable or thread-safe inputs. A later run reads it again.
+
+Use a public display name (the key by default) for name filters. For names computed from
+the input, keep using `TestDataRow<T>`. It is also a good fit for cheap rows and full runs,
+where an index adds a read and the selected inputs must still fit in memory. Existing row
+types and UIDs are unchanged. `DeferredEnumeration = true` still selects the whole group.
+See the [async, task-wrapped and class source examples](../samples/NextUnit.SampleTests/ReferenceDataSourceTests.cs).
 
 ### Data source member accessibility
 

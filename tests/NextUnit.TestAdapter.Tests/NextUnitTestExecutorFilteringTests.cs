@@ -80,11 +80,13 @@ namespace NextUnit.TestAdapter.Tests
         }
 
         [Theory]
-        [InlineData(false, false)]
-        [InlineData(false, true)]
-        [InlineData(true, false)]
-        [InlineData(true, true)]
-        public async Task CancelKeepsTheTokenAliveThroughLateProviderCleanupAsync(bool deferred, bool stream)
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(true, false, true)]
+        public async Task CancelKeepsTheTokenAliveThroughLateProviderCleanupAsync(bool deferred, bool stream, bool reference)
         {
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -125,6 +127,13 @@ namespace NextUnit.TestAdapter.Tests
                 }
             }
 
+            async ValueTask<TestDataValue<int>?> LoadAsync(string key, string version, CancellationToken token)
+            {
+                entered.TrySetResult();
+                await FinishAsync(token);
+                return new(key, version, 42);
+            }
+
             var previous = Generated.GeneratedTestRegistry.TestDataDescriptors;
             Generated.GeneratedTestRegistry.TestDataDescriptors =
             [
@@ -135,7 +144,8 @@ namespace NextUnit.TestAdapter.Tests
                     MethodName = "Dynamic",
                     DataSourceName = "FirstRows",
                     DeferredEnumeration = deferred,
-                    AsyncDataSourceProvider = token => stream
+                    DataSourceProvider = reference ? () => new[] { new TestDataReference<int>("A", "v1", LoadAsync) } : null,
+                    AsyncDataSourceProvider = reference ? null : token => stream
                         ? AsyncDataSourceAdapter.FromAsyncEnumerableAsync(StreamAsync(token), token)
                         : AsyncDataSourceAdapter.FromTaskAsync(RowsAsync(token), token),
                     TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
@@ -644,6 +654,74 @@ namespace NextUnit.TestAdapter.Tests
             Assert.Equal(includeRow ? 1 : 0, Generated.GeneratedTestRegistry.FirstProviderCalls);
             Assert.Equal(0, Generated.GeneratedTestRegistry.SecondProviderCalls);
             Assert.Empty(((InvestigationFrameworkHandle)handle).Messages);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void SelectedReference_NeverFallsBackToAnotherVersionOrADeferredGroup(bool stale, bool deferred)
+        {
+            var reads = new List<string>();
+            var calls = 0;
+            var version = "v1";
+            ValueTask<TestDataValue<int>?> Load(string key, string revision, CancellationToken token)
+            {
+                reads.Add(key);
+                return new(new TestDataValue<int>(key, revision, 42));
+            }
+            TestDataDescriptor SourceDescriptor(bool defer) => new()
+            {
+                BaseId = "Investigation.Dynamic",
+                TestClass = typeof(InvestigationTarget),
+                MethodName = "Dynamic",
+                DataSourceName = "FirstRows",
+                RepeatCount = 2,
+                DeferredEnumeration = defer,
+                TestClassFactory = static (_, _) => new InvestigationTarget(),
+                DataSourceProvider = () => new[] { new TestDataReference<int>("A", "v1", Load), new("B", version, Load) },
+                TestMethodWithArguments = (_, _, _) =>
+                {
+                    Interlocked.Increment(ref calls);
+                    return Task.CompletedTask;
+                }
+            };
+
+            Generated.GeneratedTestRegistry.Reset(false);
+            Generated.GeneratedTestRegistry.TestDataDescriptors = [SourceDescriptor(false)];
+            var discovery = new DiscoverySink();
+            var logger = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            new NextUnitTestDiscoverer().DiscoverTests([Source], null!, logger, discovery);
+            Assert.Empty(reads);
+            var chosen = Assert.Single(discovery.Cases, test => test.FullyQualifiedName.EndsWith("[ref-B.v1]#1", StringComparison.Ordinal));
+            var ordinary = Assert.Single(discovery.Cases, test => test.FullyQualifiedName == "Investigation.Ordinary");
+            version = stale ? "v2" : "v1";
+            Generated.GeneratedTestRegistry.TestDataDescriptors = [SourceDescriptor(deferred)];
+            var handle = DispatchProxy.Create<IFrameworkHandle, InvestigationFrameworkHandle>();
+            new NextUnitTestExecutor().RunTests([ordinary, chosen], null, handle);
+            var state = (InvestigationFrameworkHandle)handle;
+            if (stale || deferred)
+            {
+                Assert.Equal(2, state.Results.Count);
+                var skipped = Assert.Single(state.Results, result => result.Outcome == VsOutcome.Skipped);
+                Assert.Equal(ordinary.Id, skipped.TestCase.Id);
+                Assert.Contains("reference is missing", skipped.ErrorMessage!);
+                var failed = Assert.Single(state.Results, result => result.Outcome == VsOutcome.Failed);
+                Assert.Equal(chosen.Id, failed.TestCase.Id);
+                Assert.Contains("Refresh test discovery", failed.ErrorMessage!);
+                Assert.Empty(reads);
+                Assert.Equal(0, calls);
+                var message = Assert.Single(state.Messages);
+                Assert.Equal(TestMessageLevel.Error, message.Level);
+                Assert.Equal(message.Message, failed.ErrorMessage);
+            }
+            else
+            {
+                Assert.Empty(state.Messages);
+                Assert.Equal("B", Assert.Single(reads));
+                Assert.Equal(1, calls);
+                Assert.Equal(2, state.Results.Count);
+            }
         }
 
         [Fact]

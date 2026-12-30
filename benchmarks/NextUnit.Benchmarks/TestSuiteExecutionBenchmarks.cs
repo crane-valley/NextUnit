@@ -115,7 +115,7 @@ public class TestSuiteExecutionBenchmarks
         {
             var skipped = 10 + (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() ? 1 : 0)
                 + (Environment.Is64BitProcess ? 0 : 2);
-            var summary = TestRunSummary.Verify(output, 410, skipped);
+            var summary = TestRunSummary.Verify(output, 415, skipped);
             if (logSummary)
             {
                 Console.WriteLine(summary);

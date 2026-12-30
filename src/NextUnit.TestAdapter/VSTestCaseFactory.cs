@@ -55,7 +55,7 @@ internal static class VSTestCaseFactory
     public static TestCase Create(TestCaseDescriptor descriptor, string source, bool includeTraits = true) =>
         Create(descriptor, source, includeTraits, DiagnosticPolicy.Shared);
 
-    internal static TestCase ForMissingRegistry(TestCase selected) =>
+    internal static TestCase ForUnresolvedSelection(TestCase selected) =>
         new(selected.FullyQualifiedName, new Uri(NextUnitTestExecutor.ExecutorUri), selected.Source)
         {
             Id = selected.Id,

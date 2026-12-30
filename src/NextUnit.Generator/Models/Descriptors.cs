@@ -52,7 +52,7 @@ internal sealed record TestMethodDescriptor
         string? cultureName,
         string? uiCultureName,
         EquatableArray<LifecycleMethodDescriptor> inheritedLifecycleMethods,
-        string? unreachableInheritedTypeName)
+        string? unreachableTypeName)
     {
         Id = id;
         DisplayName = displayName;
@@ -98,7 +98,7 @@ internal sealed record TestMethodDescriptor
         CultureName = cultureName;
         UICultureName = uiCultureName;
         InheritedLifecycleMethods = inheritedLifecycleMethods;
-        UnreachableInheritedTypeName = unreachableInheritedTypeName;
+        UnreachableTypeName = unreachableTypeName;
     }
 
     public string Id { get; }
@@ -165,16 +165,10 @@ internal sealed record TestMethodDescriptor
     public EquatableArray<LifecycleMethodDescriptor> InheritedLifecycleMethods { get; }
 
     /// <summary>
-    /// Gets an inherited <c>[Retry&lt;TPolicy&gt;]</c> or <c>[DisplayNameFormatter]</c> type the
-    /// generated registry cannot name, or <c>null</c> when nothing was dropped.
+    /// Gets a required type the registry cannot name, including an inherited retry policy,
+    /// display name formatter or reference index entry.
     /// </summary>
-    /// <remarks>
-    /// Kept as a string so it reaches the reported message without being emitted as a
-    /// <c>typeof</c> or a <c>new</c>. A directly applied declaration is left to <c>NU0016</c> and
-    /// <c>NU0022</c>, which see it in the compilation that wrote it; only an inherited one can carry
-    /// a type that was reachable where it was declared and is not reachable here.
-    /// </remarks>
-    public string? UnreachableInheritedTypeName { get; }
+    public string? UnreachableTypeName { get; }
 }
 
 /// <summary>
@@ -357,8 +351,8 @@ internal sealed record TestDataSource
     public DataSourceMemberKind MemberKind { get; }
 
     /// <summary>
-    /// Gets the explicit <c>MemberType</c> that was dropped from <see cref="MemberTypeName"/>
-    /// because the generated registry cannot name it, or <c>null</c> when nothing was dropped.
+    /// Gets the name for the error provider when an explicit <c>MemberType</c> or a required
+    /// reference index member is inaccessible, or <c>null</c> for a normal provider.
     /// </summary>
     /// <remarks>
     /// Kept as a string so that it reaches the emitted message without being emitted as a
@@ -378,15 +372,8 @@ internal sealed record TestDataSource
     /// Gets the row type to name in the emitted adapter call, or <c>null</c> to emit no name.
     /// </summary>
     /// <remarks>
-    /// Only a source offering more than one element type carries a value here, and it is what pins
-    /// the arm the call reads to the one <c>KnownDataSourceTypes.SelectRowType</c> chose and
-    /// <c>NU0009</c> validated against. An asynchronous source also needs it to compile at all,
-    /// since inference reports <c>CS0411</c> in a file the user did not write; a synchronous one
-    /// compiles either way, and the name is what routes it through
-    /// <c>DataSourceAdapter.FromEnumerable&lt;TRow&gt;</c> rather than through the non-generic
-    /// <c>IEnumerable</c> the runtime would otherwise read. A source implementing the interface once
-    /// is left unnamed because the name buys nothing there and can still fail: a written type
-    /// reaches nothing an <c>extern alias</c> hides.
+    /// Pins ambiguous sources and synchronous collections of references to the arm validated by
+    /// <c>NU0009</c>. Ordinary single-interface members keep their original binding.
     /// <para>
     /// It comes from the same <c>KnownDataSourceTypes.Classify</c> result <see cref="Shape"/> does.
     /// Recomputing it at the emitter was rejected: a second walk over the interfaces would be a
@@ -493,9 +480,8 @@ internal sealed record ClassDataSource
     /// runtime on its non-generic read.
     /// </summary>
     /// <remarks>
-    /// Set only for a source offering more than one row type whose name the generated file can
-    /// write. It pins the arm to the one <c>KnownDataSourceTypes.SelectRowType</c> chose, which is
-    /// the arm <c>NU0009</c> validated against the test method.
+    /// Pins ambiguous sources and reference indexes to the row type validated by <c>NU0009</c>
+    /// when the generated file can name it.
     /// </remarks>
     public string? RowTypeName { get; }
 }

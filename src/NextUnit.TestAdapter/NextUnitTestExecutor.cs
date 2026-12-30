@@ -269,18 +269,7 @@ public sealed class NextUnitTestExecutor : ITestExecutor
                     ? "NextUnit: Cannot load the registry for selected tests. Refresh test discovery."
                     : $"NextUnit: Cannot load the registry for selected tests in '{source}'. Refresh test discovery.";
                 frameworkHandle.SendMessage(TestMessageLevel.Error, message);
-                foreach (var selected in selectedTests)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var missing = DiagnosticPolicy.Shared
-                        ? VSTestCaseFactory.ForMissingRegistry(selected)
-                        : selected;
-                    frameworkHandle.RecordResult(new TestResult(missing)
-                    {
-                        Outcome = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed,
-                        ErrorMessage = message
-                    });
-                }
+                ReportBlockedSelection(selectedTests, frameworkHandle, _ => message, cancellationToken);
             }
             return;
         }
@@ -349,15 +338,33 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             var matched = allTestCases.Select(test => test.Id.Value).ToHashSet(StringComparer.Ordinal);
             var deferred = allTestCases.Where(test => test.DeferredDataSource is not null)
                 .Select(test => test.Id.Value).ToHashSet(StringComparer.Ordinal);
+            var missingReference = false;
+            Dictionary<string, string>? missing = null;
             foreach (var id in testIdsToRun)
             {
-                if (!matched.Contains(id) && !(GetRowGroupId(id) is { } group && deferred.Contains(group)))
+                if (matched.Contains(id))
                 {
-                    frameworkHandle.SendMessage(TestMessageLevel.Error,
-                        DiagnosticPolicy.Shared
-                            ? "NextUnit: Selected test was not found. Refresh test discovery."
-                            : $"NextUnit: Selected test '{id}' was not found in '{source}'. Refresh test discovery.");
+                    continue;
                 }
+
+                // A pinned version can never be satisfied by running an entire deferred group.
+                var group = GetRowGroupId(id);
+                var versioned = group is not null && id.AsSpan(group.Length).StartsWith(TestDataRequest.SuffixStart, StringComparison.Ordinal);
+                if (versioned || group is null || !deferred.Contains(group))
+                {
+                    missingReference |= versioned;
+                    var message = DiagnosticPolicy.Shared
+                        ? "NextUnit: Selected test was not found. Refresh test discovery."
+                        : $"NextUnit: Selected test '{id}' was not found in '{source}'. Refresh test discovery.";
+                    (missing ??= new(StringComparer.Ordinal)).Add(id, message);
+                    frameworkHandle.SendMessage(TestMessageLevel.Error, message);
+                }
+            }
+            if (missingReference)
+            {
+                ReportBlockedSelection(selectedTests!, frameworkHandle,
+                    selected => missing!.GetValueOrDefault(selected.FullyQualifiedName), cancellationToken);
+                return;
             }
         }
         else
@@ -393,6 +400,25 @@ public sealed class NextUnitTestExecutor : ITestExecutor
             return;
         }
         engine.RunAsync(allTestCases, sink, cancellationToken).GetAwaiter().GetResult();
+    }
+
+    private static void ReportBlockedSelection(
+        IEnumerable<TestCase> selectedTests, IFrameworkHandle handle,
+        Func<TestCase, string?> getError, CancellationToken cancellationToken)
+    {
+        foreach (var selected in selectedTests)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var error = getError(selected);
+            var test = DiagnosticPolicy.Shared ? VSTestCaseFactory.ForUnresolvedSelection(selected) : selected;
+            handle.RecordResult(new TestResult(test)
+            {
+                Outcome = error is not null
+                    ? Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Failed
+                    : Microsoft.VisualStudio.TestPlatform.ObjectModel.TestOutcome.Skipped,
+                ErrorMessage = error ?? "A selected test data reference is missing. Refresh test discovery."
+            });
+        }
     }
 
     private static void AddExpandedTests<TDescriptor>(

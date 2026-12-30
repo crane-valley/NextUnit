@@ -9,7 +9,8 @@ internal readonly record struct ResolvedTestDataRow(
     IReadOnlyList<string> Categories,
     IReadOnlyList<string> Tags,
     string? SkipReason,
-    string? Key = null)
+    string? Key = null,
+    ITestDataReference? Reference = null)
 {
     internal RowCaseIds GetCaseIds(
         string prefix, int index, ref HashSet<string>? keys, int? repeatCount,
@@ -32,7 +33,9 @@ internal readonly record struct ResolvedTestDataRow(
             throw new InvalidOperationException($"Duplicate test data key '{Key}' in source '{prefix}'.");
         }
 
-        return $"{prefix}[key-{Key}]";
+        return Reference is null
+            ? $"{prefix}[key-{Key}]"
+            : $"{prefix}{TestDataRequest.SuffixStart}{Key}.{Reference.Version}]";
     }
 }
 
@@ -73,8 +76,18 @@ internal struct RowCaseIds(string rowId, int? repeatCount, ReplayRowSelection? r
 
 internal static class TestDataRowResolver
 {
+    internal static InvalidOperationException NullReferenceRow() =>
+        new("The test data index contains a null reference. Each entry requires a key and version.");
+
     public static ResolvedTestDataRow Resolve(object? dataRow)
     {
+        if (dataRow is ITestDataReference reference)
+        {
+            return new ResolvedTestDataRow(
+                [], reference.DisplayName, reference.Categories, reference.Tags,
+                reference.SkipReason, reference.Key, reference);
+        }
+
         if (dataRow is not ITestDataRow typedRow)
         {
             return new ResolvedTestDataRow(
@@ -122,7 +135,7 @@ internal static class TestDataRowResolver
         };
     }
 
-    private static object?[] ConvertTypedDataToObjectArray(object? data)
+    internal static object?[] ConvertTypedDataToObjectArray(object? data)
     {
         return data switch
         {

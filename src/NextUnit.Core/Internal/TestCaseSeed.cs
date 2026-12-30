@@ -196,7 +196,8 @@ internal sealed class TestCaseSeed
         ResolvedTestDataRow? row = null,
         int? repeatIndex = null)
     {
-        if (ExpectedArguments is int expected && arguments.Length != expected)
+        var reference = row?.Reference;
+        if (reference is null && ExpectedArguments is int expected && arguments.Length != expected)
         {
             var error = $"Test '{testId}' expects {expected} argument(s), but row {argumentSetIndex} provided {arguments.Length}.";
             testMethod = (_, _, _) => throw new ArgumentException(error);
@@ -239,7 +240,8 @@ internal sealed class TestCaseSeed
             SkipReason = SkipReason ?? row?.SkipReason,
             IsExplicit = IsExplicit,
             ExplicitReason = ExplicitReason,
-            Arguments = arguments,
+            Arguments = reference is null ? arguments : null,
+            DataRequest = reference is null ? null : new TestDataRequest(reference, ExpectedArguments),
             IsKeyedRow = row?.Key is not null,
             Categories = row is null ? Categories : TestDataRowResolver.MergeLabels(Categories, row.Value.Categories),
             Tags = row is null ? Tags : TestDataRowResolver.MergeLabels(Tags, row.Value.Tags),

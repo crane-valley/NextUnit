@@ -1,5 +1,18 @@
 #nullable enable
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.init -> void
+NextUnit.TestDataReference<T>
+NextUnit.TestDataReference<T>.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.TestDataReference<T>.DisplayName.get -> string!
+NextUnit.TestDataReference<T>.Key.get -> string!
+NextUnit.TestDataReference<T>.SkipReason.get -> string?
+NextUnit.TestDataReference<T>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.TestDataReference<T>.TestDataReference(string! key, string! version, System.Func<string!, string!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<NextUnit.TestDataValue<T>?>>! load, string? displayName = null, System.Collections.Generic.IEnumerable<string!>? categories = null, System.Collections.Generic.IEnumerable<string!>? tags = null, string? skipReason = null) -> void
+NextUnit.TestDataReference<T>.Version.get -> string!
 NextUnit.TestDataRow<T>.Key.get -> string?
 NextUnit.TestDataRow<T>.Key.init -> void
+NextUnit.TestDataValue<T>
+NextUnit.TestDataValue<T>.Data.get -> T
+NextUnit.TestDataValue<T>.Key.get -> string!
+NextUnit.TestDataValue<T>.TestDataValue(string! key, string! version, T data) -> void
+NextUnit.TestDataValue<T>.Version.get -> string!

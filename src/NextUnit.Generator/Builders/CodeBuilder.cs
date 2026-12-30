@@ -233,12 +233,8 @@ internal static class CodeBuilder
     /// runtime invoke the member twice.
     /// </summary>
     /// <remarks>
-    /// The member is handed to <c>DataSourceAdapter.FromEnumerable&lt;TRow&gt;</c> only when the
-    /// descriptor names a row type, which it does for a source offering more than one. That call is
-    /// where the arm gets chosen: the runtime holds the provider's result as <c>object</c> and reads
-    /// it back as a non-generic <c>IEnumerable</c>, so a cast there would select no implementation.
-    /// A source offering one row type is passed straight through, since the wrapper would only add a
-    /// layer between the runtime and the sole arm it was already reading.
+    /// Naming the row type pins ambiguous sources and reference indexes to their typed enumerator
+    /// before the runtime receives the result as a non-generic <c>IEnumerable</c>.
     /// </remarks>
     public static string BuildTestDataSourceProvider(
         string typeName,
@@ -322,11 +318,6 @@ internal static class CodeBuilder
     /// through the non-generic <c>IEnumerable</c> unless something names an arm. The converter is
     /// where the name goes, because the call site cannot write the row type without also writing
     /// the collection type: inference is all-or-nothing per call.
-    /// <para>
-    /// Emitted only for a source offering more than one row type, on the same terms as the
-    /// synchronous provider. A source with one arm is left on the two-argument call, which is what
-    /// it already compiled to.
-    /// </para>
     /// </remarks>
     private static string FormatRowReaderArgument(string? rowTypeName) =>
         rowTypeName is null
@@ -361,7 +352,7 @@ internal static class CodeBuilder
     public static string BuildUnreachableDataSourceProvider(string typeName, string memberName) =>
         "static () => throw new global::System.InvalidOperationException(" +
         AttributeHelper.ToLiteral(
-            $"Data source '{memberName}' is declared on '{typeName}', which is not accessible from " +
+            $"Data source '{memberName}' on '{typeName}' is not accessible from " +
             "the generated test registry. Make it public, or internal in the test assembly. See NU0020.") +
         ")";
 

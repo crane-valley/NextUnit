@@ -62,10 +62,10 @@ public sealed class TestDataRow<T> : ITestDataRow, IKeyedTestDataRow
         string? skipReason = null)
     {
         Data = data;
-        DisplayName = ValidateOptionalText(displayName, nameof(displayName));
-        Categories = ValidateLabels(categories, nameof(categories));
-        Tags = ValidateLabels(tags, nameof(tags));
-        SkipReason = ValidateOptionalText(skipReason, nameof(skipReason));
+        DisplayName = TestDataRowMetadata.ValidateOptionalText(displayName, nameof(displayName));
+        Categories = TestDataRowMetadata.ValidateLabels(categories, nameof(categories));
+        Tags = TestDataRowMetadata.ValidateLabels(tags, nameof(tags));
+        SkipReason = TestDataRowMetadata.ValidateOptionalText(skipReason, nameof(skipReason));
     }
 
     /// <summary>
@@ -84,15 +84,7 @@ public sealed class TestDataRow<T> : ITestDataRow, IKeyedTestDataRow
     public string? Key
     {
         get => _key;
-        init
-        {
-            if (value is not null && !TestDataKey.IsValid(value))
-            {
-                throw new ArgumentException("Use 1 to 64 ASCII letters, digits, underscores or hyphens.", nameof(value));
-            }
-
-            _key = value;
-        }
+        init => _key = value is null ? null : TestDataRowMetadata.ValidateIdentity(value, nameof(value));
     }
 
     /// <inheritdoc />
@@ -108,8 +100,21 @@ public sealed class TestDataRow<T> : ITestDataRow, IKeyedTestDataRow
     public string? SkipReason { get; }
 
     object? ITestDataRow.Data => Data;
+}
 
-    private static string? ValidateOptionalText(string? value, string parameterName)
+internal static class TestDataRowMetadata
+{
+    public static string ValidateIdentity(string value, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(value, parameterName);
+        if (!TestDataKey.IsValid(value))
+        {
+            throw new ArgumentException("Use 1 to 64 ASCII letters, digits, underscores or hyphens.", parameterName);
+        }
+        return value;
+    }
+
+    public static string? ValidateOptionalText(string? value, string parameterName)
     {
         if (value is not null && string.IsNullOrWhiteSpace(value))
         {
@@ -119,7 +124,7 @@ public sealed class TestDataRow<T> : ITestDataRow, IKeyedTestDataRow
         return value;
     }
 
-    private static IReadOnlyList<string> ValidateLabels(
+    public static IReadOnlyList<string> ValidateLabels(
         IEnumerable<string>? values,
         string parameterName)
     {

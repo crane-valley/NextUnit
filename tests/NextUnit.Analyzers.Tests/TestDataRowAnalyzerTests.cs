@@ -7,6 +7,24 @@ namespace NextUnit.Analyzers.Tests;
 public sealed class TestDataRowAnalyzerTests
 {
     [Fact]
+    public async Task Reference_ValidatesPositionalAndNamedMetadataAsync()
+    {
+        const string source = """
+            using NextUnit;
+
+            public static class Rows
+            {
+                public static TestDataReference<int> Row => new(
+                    "id", "v1", (_, _, _) => default, {|#0:" "|}, tags: [{|#1:""|}]);
+            }
+            """;
+
+        await CSharpAnalyzerVerifier<TestDataRowAnalyzer>.VerifyAnalyzerAsync(source,
+            CSharpAnalyzerVerifier<TestDataRowAnalyzer>.Diagnostic("NU0010").WithLocation(0).WithArguments("displayName"),
+            CSharpAnalyzerVerifier<TestDataRowAnalyzer>.Diagnostic("NU0010").WithLocation(1).WithArguments("tags"));
+    }
+
+    [Fact]
     public async Task ConstantValidMetadata_NoDiagnosticAsync()
     {
         var source = """

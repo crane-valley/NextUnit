@@ -14,9 +14,8 @@ namespace NextUnit.Internal;
 /// <see cref="object"/> and is re-read virtually. The arm has to be chosen where a type argument can
 /// still be written, which is the generated call site.
 /// <para>
-/// The generator emits this only for a source that offers more than one row type. Every other
-/// synchronous source is still handed over as it was, so nothing pays for the wrapper where there
-/// was never a choice to make.
+/// The generator uses this for ambiguous sources and reference indexes. The latter must use
+/// the typed enumerator even when only one generic interface is present.
 /// </para>
 /// </remarks>
 public static class DataSourceAdapter
@@ -53,7 +52,19 @@ public static class DataSourceAdapter
     private sealed class TypedEnumerator<TRow>(IEnumerator<TRow> iterator) : IEnumerator<object?>, ITypedEnumerator
     {
         public IEnumerator Inner => iterator;
-        public object? Current => iterator.Current;
+        public object? Current
+        {
+            get
+            {
+                var row = iterator.Current;
+                if (row is null && iterator is IEnumerator<ITestDataReference>)
+                {
+                    throw TestDataRowResolver.NullReferenceRow();
+                }
+                return row;
+            }
+        }
+
         public bool MoveNext() => iterator.MoveNext();
         public void Reset() => throw new NotSupportedException();
         public void Dispose() => iterator.Dispose();

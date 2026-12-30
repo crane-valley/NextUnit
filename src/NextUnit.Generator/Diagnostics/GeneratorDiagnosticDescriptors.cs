@@ -138,10 +138,9 @@ internal static class GeneratorDiagnosticDescriptors
     /// Reported for a type a test attribute names and the generated registry cannot.
     /// </summary>
     /// <remarks>
-    /// Covers a display name formatter wherever it is declared, since no analyzer checks formatter
-    /// accessibility, and a retry policy only when it is inherited, since <c>NU0016</c> reports a
-    /// directly applied one already. Not configurable and the declaration is dropped, for the same
-    /// reason as <see cref="LifecycleMethodNotAccessible"/>.
+    /// Covers a required reference row type, a display name formatter and an inherited retry policy.
+    /// <c>NU0016</c> already reports a directly applied retry policy. Like
+    /// <see cref="LifecycleMethodNotAccessible"/>, this error cannot be suppressed.
     /// </remarks>
     public static readonly DiagnosticDescriptor InheritedTypeNotAccessible = Create(
         "NEXTUNIT016",
