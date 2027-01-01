@@ -531,7 +531,7 @@ you and a green suite is not proof the migration was faithful.
 | `Assert.All` | Runs every element and aggregates the failures | Stops at the first failing element |
 | `Assert.Subset` | The superset comes first | The subset comes first |
 | `Assert.NotEqual` on a sequence | Structural, so two arrays holding the same values are equal and the assertion fails | `EqualityComparer<T>.Default`, which is reference equality for arrays and `List<T>`, so the assertion passes |
-| `Assert.Equal` on a nested sequence | Recurses into the inner sequences | Compares an inner array or `List<T>` by reference, so the assertion fails |
+| `Assert.Equal` on a nested sequence | Recurses into every inner sequence | Recurses into inner arrays and lists. Other inner sequences use their own equality, so the assertion can fail |
 | `Assert.Equal` on a `HashSet<T>` or `Dictionary<TKey, TValue>` | Compares members and key-value pairs, ignoring order | Compares in enumeration order, so the assertion can fail when the two enumerate differently |
 
 An `ArgumentNullException` satisfies `Assert.Throws<ArgumentException>` here. To preserve xUnit's
@@ -572,10 +572,10 @@ public class BasketTests
 }
 ```
 
-Nesting fails the other way, loudly rather than silently. `Assert.Equal` compares the elements
-themselves with `object.Equals`, so an inner array or `List<T>` is compared by reference: two equal
-`int[][]` values are reported as different. Compare the inner sequences individually when a test
-needs that shape.
+Nesting can fail the other way, loudly rather than silently. `Assert.Equal` compares inner arrays and
+lists by their elements, but an inner set, dictionary or query uses its own equality, which is normally
+by reference. Turn an inner query into an array or a list first. Up to 4.3.0, inner arrays and
+`List<T>` were compared by reference too, so two equal `int[][]` values were reported as different.
 
 Order is the last of it, and it decides `HashSet<T>` and `Dictionary<TKey, TValue>`. xUnit compares a
 set by its members and a dictionary by its key-value pairs, both without regard to order; NextUnit
