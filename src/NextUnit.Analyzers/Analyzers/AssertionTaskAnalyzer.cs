@@ -29,38 +29,40 @@ public sealed class AssertionTaskAnalyzer : DiagnosticAnalyzer
             {
                 var call = (IInvocationOperation)ctx.Operation;
                 var method = call.TargetMethod;
-                if (method.Name is not ("Throws" or "ThrowsExactly" or "DoesNotThrow"
-                    or "ThrowsAsync" or "ThrowsExactlyAsync" or "DoesNotThrowAsync") ||
+                if (method.Name is not ("Throws" or "ThrowsExactly" or "DoesNotThrow" or "RecordException" or "All" or "Collection"
+                    or "ThrowsAsync" or "ThrowsExactlyAsync" or "DoesNotThrowAsync" or "RecordExceptionAsync" or "AllAsync") ||
                     !SymbolEqualityComparer.Default.Equals(method.ContainingType, assertion))
                 {
                     return;
                 }
 
-                var argument = call.Arguments.FirstOrDefault(arg => arg.Parameter?.Ordinal == 0);
-                if (argument?.Value is not IDelegateCreationOperation creation)
+                var synchronous = !method.Name.EndsWith("Async", StringComparison.Ordinal);
+                foreach (var creation in call.Arguments.SelectMany(static argument => Delegates(argument.Value)))
                 {
-                    return;
-                }
+                    var discarded = creation.Target switch
+                    {
+                        IAnonymousFunctionOperation lambda => (synchronous && lambda.Symbol.IsAsync) ||
+                            HasLostTask(lambda.Body, types),
+                        IMethodReferenceOperation reference => synchronous
+                            ? reference.Method.IsAsync
+                            : IsNested(reference.Method.ReturnType, types),
+                        _ => false
+                    };
 
-                var synchronous = method.Name is "Throws" or "ThrowsExactly" or "DoesNotThrow";
-                var discarded = creation.Target switch
-                {
-                    IAnonymousFunctionOperation lambda => (synchronous && lambda.Symbol.IsAsync) ||
-                        HasLostTask(lambda.Body, types),
-                    IMethodReferenceOperation reference => synchronous
-                        ? reference.Method.IsAsync
-                        : IsNested(reference.Method.ReturnType, types),
-                    _ => false
-                };
-
-                if (discarded)
-                {
-                    ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnobservedAssertionTask,
-                        argument.Syntax.GetLocation(), method.Name));
+                    if (discarded)
+                    {
+                        ctx.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnobservedAssertionTask,
+                            creation.Syntax.GetLocation(), method.Name));
+                    }
                 }
             }, OperationKind.Invocation);
         });
     }
+
+    private static IEnumerable<IDelegateCreationOperation> Delegates(IOperation value) =>
+        value is IArrayCreationOperation { Initializer.ElementValues: var inspectors }
+            ? inspectors.OfType<IDelegateCreationOperation>()
+            : value is IDelegateCreationOperation creation ? [creation] : [];
 
     private static bool HasLostTask(IOperation operation, KnownReturnTypes types)
     {

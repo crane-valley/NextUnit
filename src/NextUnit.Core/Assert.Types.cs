@@ -42,6 +42,37 @@ public static partial class Assert
         return value;
     }
 
+    /// <summary>
+    /// Verifies that the runtime type of a value is not exactly <typeparamref name="T"/>. A null value passes.
+    /// </summary>
+    /// <typeparam name="T">The unexpected type.</typeparam>
+    /// <param name="actual">The value to check.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the value has exactly this type.</exception>
+    public static void IsNotType<T>(object? actual, string? message = null)
+    {
+        if (actual?.GetType() == typeof(T))
+        {
+            throw new AssertionFailedException(message ?? $"Did not expect type: {typeof(T)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a value cannot be assigned to <typeparamref name="T"/>. A null value passes.
+    /// </summary>
+    /// <typeparam name="T">The unexpected type, base type or interface.</typeparam>
+    /// <param name="actual">The value to check.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the value is assignable.</exception>
+    public static void IsNotAssignableFrom<T>(object? actual, string? message = null)
+    {
+        if (actual is T)
+        {
+            throw new AssertionFailedException(
+                message ?? $"Did not expect a value assignable to: {typeof(T)}\nActual type: {actual.GetType()}");
+        }
+    }
+
     private static string DescribeTypeMismatch(string heading, Type expected, object? actual) =>
         $"{heading}: {expected}\nActual type: {actual?.GetType().ToString() ?? "<null>"}";
 }

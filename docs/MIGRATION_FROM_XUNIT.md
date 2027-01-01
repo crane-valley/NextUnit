@@ -432,7 +432,17 @@ public static class AssertionsThatCompileUnchanged
         Assert.NotEmpty(collection);
         Assert.Single(collection);
         Assert.All(collection, element => { });
+        Assert.Collection(collection, first => { }, second => { });
+        Assert.Distinct(collection);
         Assert.Equal([1, 2], collection);
+        Assert.Equal([1, 2], collection, EqualityComparer<int>.Default);
+    }
+
+    // As in xUnit, Contains returns the value for the key
+    public static void Dictionaries(string key, Dictionary<string, int> dictionary)
+    {
+        int value = Assert.Contains(key, dictionary);
+        Assert.DoesNotContain(key + key, dictionary);
     }
 
     // String assertions
@@ -441,9 +451,14 @@ public static class AssertionsThatCompileUnchanged
         Assert.StartsWith(prefix, text);
         Assert.EndsWith(suffix, text);
         Assert.Contains(substring, text);
+        Assert.Contains(substring, text, StringComparison.OrdinalIgnoreCase);
         Assert.Matches(pattern, text);
         Assert.DoesNotMatch(pattern, text);
     }
+
+    // Dates within a tolerance
+    public static void Dates(DateTime expected, DateTime actual) =>
+        Assert.Equal(expected, actual, TimeSpan.FromSeconds(1));
 
     // Numeric assertions
     // As in xUnit, min and max are both inclusive: InRange passes when value equals
@@ -473,6 +488,7 @@ you and a green suite is not proof the migration was faithful.
 | `Assert.Throws<T>`, `Assert.ThrowsAsync<T>` | Exact exception type; `ThrowsAny<T>` is the assignable form | Matches `T` and its subtypes |
 | `Assert.StartsWith`, `EndsWith`, `Contains` (string) | `StringComparison.CurrentCulture` by default | Always `StringComparison.Ordinal` |
 | `Assert.All` | Runs every element and aggregates the failures | Stops at the first failing element |
+| `Assert.Subset` | The superset comes first | The subset comes first |
 | `Assert.NotEqual` on a sequence | Structural, so two arrays holding the same values are equal and the assertion fails | `EqualityComparer<T>.Default`, which is reference equality for arrays and `List<T>`, so the assertion passes |
 | `Assert.Equal` on a nested sequence | Recurses into the inner sequences | Compares an inner array or `List<T>` by reference, so the assertion fails |
 | `Assert.Equal` on a `HashSet<T>` or `Dictionary<TKey, TValue>` | Compares members and key-value pairs, ignoring order | Compares in enumeration order, so the assertion can fail when the two enumerate differently |
@@ -569,15 +585,17 @@ These xUnit calls have no NextUnit counterpart. Rewrite them:
 
 | xUnit | Rewrite as |
 | ----- | ---------- |
-| `Assert.Collection(items, i1, i2)` | Materialize the sequence, `Assert.Equal` on the count, then assert each index |
 | `Assert.ThrowsAny<T>(action)` | `Assert.Throws<T>(action)`, which accepts subtypes |
-| `Record.Exception(action)` | `Assert.Throws<Exception>(action)` when an exception is expected |
-| `Assert.Contains(part, text, comparison)` | `Assert.True(text.Contains(part, comparison))` |
-| `Assert.Matches(regex, text)` with a `Regex` | `Assert.Matches(pattern, text)`, with options inline as in `(?i)ready` |
-
-`Assert.Collection` also checks more than it looks like it does: it requires the element count to
-match the number of inspectors and runs a different inspector per position, so `Assert.All`, which
-applies one check to every element, is not equivalent on its own.
+| `Assert.DoesNotContain(part, text)` for two strings | `Assert.DoesNotContainSubstring(part, text)` |
+| `Record.Exception(action)`, `Record.ExceptionAsync(action)` | `Assert.RecordException(action)`, `await Assert.RecordExceptionAsync(action)` |
+| `Assert.Equal(a, b, ignoreCase: true)` | `Assert.Equal(a, b, StringComparer.OrdinalIgnoreCase)` |
+| `Assert.Equal(a, b, ignoreLineEndingDifferences: true)` | `Assert.Equal(a.ReplaceLineEndings(), b.ReplaceLineEndings())` |
+| `Assert.Equal(a, b, (x, y) => ...)` | `Assert.Equal(a, b, EqualityComparer<T>.Create((x, y) => ...))` |
+| `Assert.Superset(subset, actual)` | `Assert.Subset(subset, actual)` |
+| `Assert.StrictEqual(a, b)` | `Assert.True(EqualityComparer<T>.Default.Equals(a, b))` |
+| `Assert.Equivalent(a, b)` for two objects | Compare records, or assert on each property |
+| `Assert.Multiple(...)` | One assertion for each behavior, or compare a projection of the whole object |
+| `Assert.Raises<T>`, `Assert.PropertyChanged` | Subscribe a handler in the test and assert on what it received |
 
 ### Test Output
 

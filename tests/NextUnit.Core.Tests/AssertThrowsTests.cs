@@ -137,4 +137,40 @@ public class AssertThrowsTests
             () => Assert.ThrowsAsync<ArgumentException>(() => null!));
         Assert.Contains("null Task", ex.Message);
     }
+
+    [Test]
+    public async Task Throws_ChecksTheParameterNameAsync()
+    {
+        static void Fail() => throw new ArgumentNullException("value");
+        static Task FailAsync() => Task.FromException(new ArgumentNullException("value"));
+
+        Assert.Equal("value", Assert.Throws<ArgumentException>("value", Fail).ParamName);
+        Assert.Equal("value", Assert.ThrowsExactly<ArgumentNullException>("value", Fail).ParamName);
+        await Assert.ThrowsAsync<ArgumentException>("value", FailAsync);
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>("value", FailAsync);
+
+        var mismatch = Assert.Throws<AssertionFailedException>(() => Assert.Throws<ArgumentException>("other", Fail));
+        Assert.Equal("Expected ArgumentException for parameter \"other\" but it names \"value\".", mismatch.Message);
+        Assert.IsType<ArgumentNullException>(mismatch.InnerException);
+        Assert.Throws<AssertionFailedException>(() => Assert.ThrowsExactly<ArgumentException>("value", Fail));
+        await Assert.ThrowsAsync<AssertionFailedException>(() => Assert.ThrowsAsync<ArgumentException>("other", FailAsync));
+        await Assert.ThrowsAsync<AssertionFailedException>(() => Assert.ThrowsExactlyAsync<ArgumentException>("value", FailAsync));
+    }
+
+    [Test]
+    public async Task RecordException_ReturnsTheExceptionOrNullAsync()
+    {
+        Assert.Null(Assert.RecordException(static () => { }));
+        Assert.IsType<FormatException>(Assert.RecordException(static () => throw new FormatException()));
+        Assert.IsType<OperationCanceledException>(Assert.RecordException(static () => throw new OperationCanceledException()));
+
+        Assert.Null(await Assert.RecordExceptionAsync(static () => Task.CompletedTask));
+        Assert.IsType<FormatException>(await Assert.RecordExceptionAsync(static async () =>
+        {
+            await Task.Yield();
+            throw new FormatException();
+        }));
+        await Assert.ThrowsAsync<ArgumentException>(() => Assert.RecordExceptionAsync(static () => null!));
+        Assert.Throws<TestSkippedException>(() => Assert.RecordException(static () => Assert.Skip("later")));
+    }
 }

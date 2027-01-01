@@ -930,7 +930,18 @@ Assert.Empty(collection);                   // Collection is empty
 Assert.NotEmpty(collection);                // Collection has elements
 Assert.Single(collection);                  // Exactly one element
 Assert.All(collection, item => { ... });    // All items satisfy condition
+Assert.Distinct(collection);                // No element occurs twice
+Assert.Contains(key, dictionary);           // Key exists; returns its value
+
+// One check for each element, in order. A different count fails.
+Assert.Collection(collection, first => { ... }, second => { ... });
+
+// Awaits each check before the next one starts
+await Assert.AllAsync(collection, async item => { ... });
 ```
+
+`Equal`, `NotEqual`, `Contains` and `DoesNotContain` also take an `IEqualityComparer<T>`. For two
+sequences, `Equal` applies it to the elements.
 
 `Assert.Equal` accepts sequences of different types, so an array or a collection expression can be
 compared with a query: `Assert.Equal(["a", "b"], names.Order())`.
@@ -987,8 +998,11 @@ With 4.1.0 and a non-null string, use
 `Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
 
 `Assert.Matches("^[0-9a-f]{40}$", commit)` checks a regular expression, and `Assert.DoesNotMatch`
-checks that none of the text matches. A null string fails both. For regex options, write them inline
-as in `(?i)ready`.
+checks that none of the text matches. A null string fails both. Pass a `Regex` to set options.
+
+To use other comparison rules, add a `StringComparison`, as in
+`Assert.Contains("ready", text, StringComparison.OrdinalIgnoreCase)`. For whole strings, pass a
+comparer: `Assert.Equal("Ready", text, StringComparer.OrdinalIgnoreCase)`.
 
 ### Type Assertions
 
@@ -997,7 +1011,8 @@ var order = Assert.IsType<Order>(result);              // Exactly Order, returne
 var items = Assert.IsAssignableFrom<IEnumerable<int>>(result);  // Any assignable type
 ```
 
-Both return the value with the checked type. A null value fails both.
+Both return the value with the checked type. A null value fails both. `Assert.IsNotType<T>` and
+`Assert.IsNotAssignableFrom<T>` check the opposite, and a null value passes them.
 
 ### Structural diagnostics
 
@@ -1124,13 +1139,26 @@ public class ExceptionTests
 The optional message is shown when the assertion fails. Check the returned exception to verify
 its message. Always await `ThrowsAsync` so its failure reaches the test runner.
 Use `DoesNotThrowAsync` for asynchronous operations. The analyzer warns with `NU0024`
-when an assertion delegate discards a task or returns a nested task. Await both layers
+when an assertion delegate discards a task or returns a nested task. It covers `All` and
+`Collection` too, so use `AllAsync` for asynchronous checks. Await both layers
 inside the delegate, or call `Unwrap()` on a `Task<Task>` before returning it.
 
 `Throws<T>` and `ThrowsAsync<T>` accept subclasses. For example, an `ArgumentNullException`
 satisfies `Throws<ArgumentException>`. Use `ThrowsExactly<T>` and
 `ThrowsExactlyAsync<T>` to reject subclasses. On 4.1.0, check `error.GetType()` on the returned
 exception. Always await either asynchronous assertion.
+
+To check which argument was rejected, put the parameter name first:
+`Assert.Throws<ArgumentNullException>("path", () => Open(null!))`. When a test needs the exception
+only if there is one, `Assert.RecordException(action)` returns it or null.
+
+### Date and Time Assertions
+
+```csharp
+Assert.Equal(expected, actual, TimeSpan.FromSeconds(1));   // At most one second apart
+```
+
+This works for `DateTime`, whose `Kind` is ignored, and for `DateTimeOffset`.
 
 ### Approximate Equality Assertions (New in v1.6)
 

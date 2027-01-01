@@ -631,4 +631,41 @@ public class AssertEqualityTests
         Assert.Throws<AssertionFailedException>(() => Assert.Equal([1, 3], Numbers()));
         Assert.Equal(2, reads);
     }
+
+    [Test]
+    public void Equal_ComparesElementsWithAComparer()
+    {
+        string[] expected = ["a", "B"];
+        Assert.Equal(expected, new List<string> { "A", "b" }, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal((IEnumerable<string>?)null, null, StringComparer.Ordinal);
+
+        Assert.Equal("Sequences differ at index 1.\nExpected: \"B\"\nActual: \"c\"", Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal(expected, ["A", "c"], StringComparer.OrdinalIgnoreCase)).Message);
+        Assert.Equal("Sequences differ at index 2.\nExpected: <end of sequence>\nActual: \"c\"", Assert.Throws<AssertionFailedException>(
+            () => Assert.Equal(expected, ["a", "b", "c"], StringComparer.OrdinalIgnoreCase)).Message);
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(expected, (string[]?)null, StringComparer.Ordinal));
+    }
+
+    [Test]
+    public void Equal_ComparesTimesWithinATolerance()
+    {
+        var noon = new DateTime(2027, 1, 1, 12, 0, 0);
+        var second = TimeSpan.FromSeconds(1);
+        Assert.Equal(noon, noon.AddSeconds(1), second);
+        Assert.Equal(new DateTimeOffset(noon, TimeSpan.Zero), new DateTimeOffset(noon.AddHours(9), TimeSpan.FromHours(9)), TimeSpan.Zero);
+
+        Assert.Equal(
+            "Expected: 2027-01-01T12:00:00.0000000 (\u00b100:00:01); Actual: 2027-01-01T11:59:58.5000000; Difference: 00:00:01.5000000",
+            Assert.Throws<AssertionFailedException>(() => Assert.Equal(noon, noon.AddSeconds(-1.5), second)).Message);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Assert.Equal(noon, noon, -second));
+    }
+
+    [Test]
+    public void NotEqual_UsesAComparer()
+    {
+        Assert.NotEqual("a", "b", StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal("Did not expect: \"A\" (equal to \"a\" for the comparer)", Assert.Throws<AssertionFailedException>(
+            () => Assert.NotEqual("a", "A", StringComparer.OrdinalIgnoreCase)).Message);
+    }
 }

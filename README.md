@@ -165,11 +165,12 @@ check static test UIDs from a trusted build without starting the test applicatio
 | -------- | ------- |
 | Basic | `Equal`, `NotEqual`, `True`, `False`, `Null`, `NotNull` |
 | Identity | `Same`, `NotSame`, `Fail` |
-| Types | `IsType<T>`, `IsAssignableFrom<T>` |
-| Collections | `Contains`, `DoesNotContain`, `NotSequenceEqual`, `Empty`, `NotEmpty`, `Single`, `All` |
+| Types | `IsType<T>`, `IsNotType<T>`, `IsAssignableFrom<T>`, `IsNotAssignableFrom<T>` |
+| Collections | `Contains`, `DoesNotContain`, `NotSequenceEqual`, `Empty`, `NotEmpty`, `Single`, `All`, `AllAsync`, `Collection`, `Distinct` |
 | Strings | `StartsWith`, `EndsWith`, `Contains`, `DoesNotContainSubstring`, `Matches`, `DoesNotMatch` |
+| Dates | `Equal(expected, actual, precision)` with a `TimeSpan` |
 | Numeric | `InRange`, `NotInRange`, `Equal(expected, actual, precision)`, `Equal(expected, actual, tolerance)`, `NotEqual(expected, actual, tolerance)` |
-| Exceptions | `Throws<T>`, `ThrowsAsync<T>`, `ThrowsExactly<T>`, `ThrowsExactlyAsync<T>`, `DoesNotThrow`, `DoesNotThrowAsync` |
+| Exceptions | `Throws<T>`, `ThrowsAsync<T>`, `ThrowsExactly<T>`, `ThrowsExactlyAsync<T>`, `DoesNotThrow`, `DoesNotThrowAsync`, `RecordException`, `RecordExceptionAsync` |
 | Advanced | `Equivalent`, `Subset`, `Disjoint` |
 
 ## Lifecycle Hooks

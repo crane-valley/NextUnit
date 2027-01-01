@@ -5,6 +5,7 @@ namespace NextUnit;
 /// <summary>
 /// Provides assertion methods for verifying test conditions.
 /// </summary>
+[SuppressMessage("ApiDesign", "RS0026", Justification = "A required parameter or a lower priority keeps existing calls on their overload.")]
 public static partial class Assert
 {
     /// <summary>
@@ -27,7 +28,6 @@ public static partial class Assert
     /// <param name="condition">The condition to verify. A null value fails the assertion.</param>
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the condition is null or false.</exception>
-    [SuppressMessage("ApiDesign", "RS0026", Justification = "A bool argument still binds to the bool overload.")]
     public static void True([NotNull] bool? condition, string? message = null)
     {
         if (condition != true)
@@ -56,7 +56,6 @@ public static partial class Assert
     /// <param name="condition">The condition to verify. A null value fails the assertion.</param>
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the condition is null or true.</exception>
-    [SuppressMessage("ApiDesign", "RS0026", Justification = "A bool argument still binds to the bool overload.")]
     public static void False([NotNull] bool? condition, string? message = null)
     {
         if (condition != false)
@@ -92,6 +91,18 @@ public static partial class Assert
             throw new AssertionFailedException(message ?? "Expected non-null.");
         }
     }
+
+    /// <summary>
+    /// Verifies that a nullable value has a value and returns it.
+    /// </summary>
+    /// <typeparam name="T">The underlying type.</typeparam>
+    /// <param name="value">The value to verify.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>The value.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the value is null.</exception>
+    public static T NotNull<T>([NotNull] T? value, string? message = null)
+        where T : struct =>
+        value ?? throw new AssertionFailedException(message ?? "Expected non-null.");
 
     /// <summary>
     /// Verifies that two objects refer to the same instance using reference equality.

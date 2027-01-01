@@ -4,7 +4,7 @@ public static partial class Assert
 {
     /// <summary>
     /// Verifies that an action throws <typeparamref name="TException"/> or a derived type.
-    /// Use <see cref="ThrowsExactly{TException}"/> to require an exact match.
+    /// Use <see cref="ThrowsExactly{TException}(Action, string)"/> to require an exact match.
     /// </summary>
     /// <typeparam name="TException">The expected exception type.</typeparam>
     /// <param name="action">The action to execute.</param>
@@ -38,7 +38,7 @@ public static partial class Assert
 
     /// <summary>
     /// Verifies that an asynchronous action throws <typeparamref name="TException"/> or a derived type.
-    /// Use <see cref="ThrowsExactlyAsync{TException}"/> to require an exact match.
+    /// Use <see cref="ThrowsExactlyAsync{TException}(Func{Task}, string)"/> to require an exact match.
     /// </summary>
     /// <typeparam name="TException">The expected exception type.</typeparam>
     /// <param name="action">The asynchronous action to execute.</param>
@@ -111,6 +111,76 @@ public static partial class Assert
     public static async Task<TException> ThrowsExactlyAsync<TException>(Func<Task> action, string? message = null)
         where TException : Exception =>
         RequireExactException(await ThrowsAsync<TException>(action, message).ConfigureAwait(false), message);
+
+    /// <summary>
+    /// Verifies that an action throws <typeparamref name="TException"/> or a derived type
+    /// for the parameter with the given name.
+    /// </summary>
+    /// <typeparam name="TException">The expected exception type.</typeparam>
+    /// <param name="paramName">The expected <see cref="ArgumentException.ParamName"/>.</param>
+    /// <param name="action">The action to execute.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>The exception that was thrown.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the exception is missing, has another type or names another parameter.</exception>
+    public static TException Throws<TException>(string? paramName, Action action, string? message = null)
+        where TException : ArgumentException =>
+        RequireParamName(Throws<TException>(action, message), paramName, message);
+
+    /// <summary>
+    /// Verifies that an asynchronous action throws <typeparamref name="TException"/> or a derived type
+    /// for the parameter with the given name.
+    /// </summary>
+    /// <typeparam name="TException">The expected exception type.</typeparam>
+    /// <param name="paramName">The expected <see cref="ArgumentException.ParamName"/>.</param>
+    /// <param name="action">The action to execute.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>A task whose result is the exception that was thrown.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the exception is missing, has another type or names another parameter.</exception>
+    public static async Task<TException> ThrowsAsync<TException>(string? paramName, Func<Task> action, string? message = null)
+        where TException : ArgumentException =>
+        RequireParamName(await ThrowsAsync<TException>(action, message).ConfigureAwait(false), paramName, message);
+
+    /// <summary>
+    /// Verifies that an action throws exactly <typeparamref name="TException"/>
+    /// for the parameter with the given name.
+    /// </summary>
+    /// <typeparam name="TException">The expected exception type.</typeparam>
+    /// <param name="paramName">The expected <see cref="ArgumentException.ParamName"/>.</param>
+    /// <param name="action">The action to execute.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>The exception that was thrown.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the exception is missing, has another type or names another parameter.</exception>
+    public static TException ThrowsExactly<TException>(string? paramName, Action action, string? message = null)
+        where TException : ArgumentException =>
+        RequireParamName(ThrowsExactly<TException>(action, message), paramName, message);
+
+    /// <summary>
+    /// Verifies that an asynchronous action throws exactly <typeparamref name="TException"/>
+    /// for the parameter with the given name.
+    /// </summary>
+    /// <typeparam name="TException">The expected exception type.</typeparam>
+    /// <param name="paramName">The expected <see cref="ArgumentException.ParamName"/>.</param>
+    /// <param name="action">The action to execute.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>A task whose result is the exception that was thrown.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the exception is missing, has another type or names another parameter.</exception>
+    public static async Task<TException> ThrowsExactlyAsync<TException>(string? paramName, Func<Task> action, string? message = null)
+        where TException : ArgumentException =>
+        RequireParamName(await ThrowsExactlyAsync<TException>(action, message).ConfigureAwait(false), paramName, message);
+
+    private static TException RequireParamName<TException>(TException exception, string? paramName, string? message)
+        where TException : ArgumentException
+    {
+        if (exception.ParamName != paramName)
+        {
+            throw new AssertionFailedException(
+                message ?? $"Expected {typeof(TException).Name} for parameter {DescribeValue(paramName)} " +
+                    $"but it names {DescribeValue(exception.ParamName)}.",
+                exception);
+        }
+
+        return exception;
+    }
 
     private static TException RequireExactException<TException>(TException exception, string? message)
         where TException : Exception
@@ -210,6 +280,59 @@ public static partial class Assert
             throw new ArgumentException(NullTaskMessage, nameof(action));
         }
     }
+
+    /// <summary>
+    /// Runs an action and returns the exception it throws, or null when it completes.
+    /// Runtime skips and critical exceptions such as out-of-memory are not caught.
+    /// </summary>
+    /// <param name="action">The action to execute.</param>
+    /// <returns>The exception, or null.</returns>
+    public static Exception? RecordException(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        try
+        {
+            action();
+            return null;
+        }
+        catch (Exception ex) when (IsRecordable(ex))
+        {
+            return ex;
+        }
+    }
+
+    /// <summary>
+    /// Runs an asynchronous action and returns the exception it throws, or null when it completes.
+    /// Runtime skips and critical exceptions such as out-of-memory are not caught.
+    /// </summary>
+    /// <param name="action">The asynchronous action to execute.</param>
+    /// <returns>A task whose result is the exception, or null.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="action"/> returns a null task.</exception>
+    public static async Task<Exception?> RecordExceptionAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        Task? task;
+        try
+        {
+            task = action();
+            if (task is not null)
+            {
+                await task.ConfigureAwait(false);
+                return null;
+            }
+        }
+        catch (Exception ex) when (IsRecordable(ex))
+        {
+            return ex;
+        }
+
+        throw new ArgumentException(NullTaskMessage, nameof(action));
+    }
+
+    private static bool IsRecordable(Exception ex) =>
+        ex is not TestSkippedException && !Internal.ExceptionHelper.IsCriticalFailure(ex);
 
     private const string NullTaskMessage = "The action delegate returned a null Task.";
 
