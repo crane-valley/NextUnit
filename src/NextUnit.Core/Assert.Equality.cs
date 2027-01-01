@@ -1,5 +1,5 @@
 using System.Collections;
-using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace NextUnit;
@@ -120,7 +120,6 @@ public static partial class Assert
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the sequences are not equal.</exception>
     [OverloadResolutionPriority(-1)]
-    [SuppressMessage("ApiDesign", "RS0026", Justification = "The lower priority keeps existing calls on Equal<T>(T, T).")]
     public static void Equal<T>(IEnumerable<T>? expected, IEnumerable<T>? actual, string? message = null)
     {
         if (expected is string && actual is not (null or string))
@@ -133,6 +132,91 @@ public static partial class Assert
         }
 
         Equal<IEnumerable<T>?>(expected, actual, message);
+    }
+
+    /// <summary>
+    /// Verifies that two sequences contain equal elements in the same order, using a comparer for the elements.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the sequences.</typeparam>
+    /// <param name="expected">The expected sequence.</param>
+    /// <param name="actual">The actual sequence.</param>
+    /// <param name="comparer">The comparer for the elements.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the sequences are not equal.</exception>
+    [OverloadResolutionPriority(-1)]
+    public static void Equal<T>(
+        IEnumerable<T>? expected, IEnumerable<T>? actual, IEqualityComparer<T> comparer, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(comparer);
+
+        if (ReferenceEquals(expected, actual))
+        {
+            return;
+        }
+
+        if (expected is null || actual is null)
+        {
+            throw new AssertionFailedException(message ?? (expected is null
+                ? "Expected: <null>; Actual: a sequence"
+                : "Expected: a sequence; Actual: <null>"));
+        }
+
+        using var left = expected.GetEnumerator();
+        using var right = actual.GetEnumerator();
+        for (var index = 0; ; index++)
+        {
+            var hasLeft = left.MoveNext();
+            var hasRight = right.MoveNext();
+            if (!hasLeft && !hasRight)
+            {
+                return;
+            }
+
+            if (!hasLeft || !hasRight || !comparer.Equals(left.Current, right.Current))
+            {
+                throw new AssertionFailedException(message ??
+                    $"Sequences differ at index {index}.\n" +
+                    $"Expected: {(hasLeft ? DescribeValue(left.Current) : "<end of sequence>")}\n" +
+                    $"Actual: {(hasRight ? DescribeValue(right.Current) : "<end of sequence>")}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that two date and time values are equal within a tolerance. The <see cref="DateTime.Kind"/> is ignored.
+    /// </summary>
+    /// <param name="expected">The expected value.</param>
+    /// <param name="actual">The actual value.</param>
+    /// <param name="precision">The maximum allowed difference. Must be zero or positive.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the values differ by more than the tolerance.</exception>
+    public static void Equal(DateTime expected, DateTime actual, TimeSpan precision, string? message = null) =>
+        RequireWithin(expected, actual, (expected - actual).Duration(), precision, message);
+
+    /// <summary>
+    /// Verifies that two points in time are equal within a tolerance, whatever their offsets.
+    /// </summary>
+    /// <param name="expected">The expected value.</param>
+    /// <param name="actual">The actual value.</param>
+    /// <param name="precision">The maximum allowed difference. Must be zero or positive.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the values differ by more than the tolerance.</exception>
+    public static void Equal(DateTimeOffset expected, DateTimeOffset actual, TimeSpan precision, string? message = null) =>
+        RequireWithin(expected, actual, (expected - actual).Duration(), precision, message);
+
+    private static void RequireWithin<T>(T expected, T actual, TimeSpan difference, TimeSpan precision, string? message)
+        where T : IFormattable
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(precision, TimeSpan.Zero);
+
+        if (difference > precision)
+        {
+            throw new AssertionFailedException(message ?? Internal.AssertionMessageFormatter.OutsideTolerance(
+                expected.ToString("O", CultureInfo.InvariantCulture),
+                actual.ToString("O", CultureInfo.InvariantCulture),
+                precision.ToString(),
+                difference.ToString()));
+        }
     }
 
     // Quoting tells the text "<null>" apart from the null marker.
@@ -256,6 +340,27 @@ public static partial class Assert
             throw new AssertionFailedException(message ?? (actual is string text
                 ? Internal.AssertionMessageFormatter.QuoteString(text, prefix)
                 : prefix + DescribeValue(actual)));
+        }
+    }
+
+    /// <summary>
+    /// Verifies that two values are not equal using a custom comparer.
+    /// </summary>
+    /// <typeparam name="T">The type of values to compare.</typeparam>
+    /// <param name="notExpected">The value that should not match the actual value.</param>
+    /// <param name="actual">The actual value.</param>
+    /// <param name="comparer">The comparer to use for equality comparison.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the values are equal.</exception>
+    [OverloadResolutionPriority(-1)]
+    public static void NotEqual<T>(T notExpected, T actual, IEqualityComparer<T> comparer, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(comparer);
+
+        if (comparer.Equals(notExpected, actual))
+        {
+            throw new AssertionFailedException(
+                message ?? $"Did not expect: {DescribeValue(actual)} (equal to {DescribeValue(notExpected)} for the comparer)");
         }
     }
 

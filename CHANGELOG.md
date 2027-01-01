@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Assert.Matches` and `Assert.DoesNotMatch` for [regular expressions](docs/GETTING_STARTED.md#string-assertions).
 - Compare sequences of different types with `Assert.Equal`, such as a collection expression and a query.
 - Pass a `bool?` to `Assert.True` and `Assert.False`. A null value fails.
+- Cover more of the [xUnit assertions](docs/MIGRATION_FROM_XUNIT.md#assertions-that-compile-unchanged):
+  `Collection`, `AllAsync`, `Distinct`, `IsNotType<T>`, `IsNotAssignableFrom<T>`, `RecordException` and
+  `RecordExceptionAsync`. `Contains` and `DoesNotContain` look up dictionary keys, `NotNull` returns
+  the value of a nullable, and the exception assertions check a parameter name.
+- Choose the comparison in an assertion: a `StringComparison` or `Regex` for string checks, an
+  `IEqualityComparer<T>` for elements and a `TimeSpan` tolerance for dates.
 
 ### Performance
 
@@ -66,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original traits without adding them to a shared test case.
 - Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery, request-only
   MTP filters and other CLI selections retain their existing provider order.
+- Report `NU0024` for asynchronous delegates in `Assert.All`, whose failures were lost. Use `AllAsync`.
 - Pass one null argument for `[Arguments(null)]`. It used to supply no values and report `NU0004`.
 - Let the compiler know that a value is not null after `Assert.NotNull`, `Assert.True(x is not null)`
   and similar checks, so no `!` is needed.

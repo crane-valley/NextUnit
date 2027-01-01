@@ -57,4 +57,13 @@ public class AssertNullTests
         Assert.False(third is null);
         Assert.Equal(5, third.Length);
     }
+
+    [Test]
+    public void NotNull_ReturnsTheValueOfANullable()
+    {
+        int? value = 5;
+        int? none = null;
+        Assert.Equal(5, Assert.NotNull(value));
+        Assert.Equal("Expected non-null.", Assert.Throws<AssertionFailedException>(() => Assert.NotNull(none)).Message);
+    }
 }

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace NextUnit;
@@ -22,6 +23,50 @@ public static partial class Assert
             throw new AssertionFailedException(
                 message ?? $"Collection does not contain expected element: {DescribeValue(expected)}");
         }
+    }
+
+    /// <summary>
+    /// Verifies that a collection contains a specific element using a custom comparer.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the collection.</typeparam>
+    /// <param name="expected">The element expected to be in the collection.</param>
+    /// <param name="collection">The collection to search.</param>
+    /// <param name="comparer">The comparer for the elements.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the collection does not contain the expected element.</exception>
+    [OverloadResolutionPriority(-1)]
+    public static void Contains<T>(T expected, IEnumerable<T> collection, IEqualityComparer<T> comparer, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(comparer);
+
+        if (!collection.Contains(expected, comparer))
+        {
+            throw new AssertionFailedException(
+                message ?? $"Collection does not contain expected element: {DescribeValue(expected)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a dictionary contains a key and returns its value.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the keys.</typeparam>
+    /// <typeparam name="TValue">The type of the values.</typeparam>
+    /// <param name="expected">The key expected to be in the dictionary.</param>
+    /// <param name="dictionary">The dictionary to search.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <returns>The value for the key.</returns>
+    /// <exception cref="AssertionFailedException">Thrown when the dictionary does not contain the key.</exception>
+    public static TValue Contains<TKey, TValue>(
+        TKey expected, IReadOnlyDictionary<TKey, TValue> dictionary, string? message = null)
+        where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(dictionary);
+
+        return dictionary.TryGetValue(expected, out var value)
+            ? value
+            : throw new AssertionFailedException(
+                message ?? $"Dictionary does not contain expected key: {DescribeValue(expected)}");
     }
 
     /// <summary>
@@ -66,6 +111,73 @@ public static partial class Assert
         {
             throw new AssertionFailedException(
                 message ?? $"Collection should not contain element: {DescribeValue(notExpected)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a collection does not contain a specific element using a custom comparer.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the collection.</typeparam>
+    /// <param name="notExpected">The element that should not be in the collection.</param>
+    /// <param name="collection">The collection to search.</param>
+    /// <param name="comparer">The comparer for the elements.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the collection contains the element.</exception>
+    [OverloadResolutionPriority(-1)]
+    public static void DoesNotContain<T>(
+        T notExpected, IEnumerable<T> collection, IEqualityComparer<T> comparer, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(comparer);
+
+        if (collection.Contains(notExpected, comparer))
+        {
+            throw new AssertionFailedException(
+                message ?? $"Collection should not contain element: {DescribeValue(notExpected)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a dictionary does not contain a key.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the keys.</typeparam>
+    /// <typeparam name="TValue">The type of the values.</typeparam>
+    /// <param name="notExpected">The key that should not be in the dictionary.</param>
+    /// <param name="dictionary">The dictionary to search.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the dictionary contains the key.</exception>
+    public static void DoesNotContain<TKey, TValue>(
+        TKey notExpected, IReadOnlyDictionary<TKey, TValue> dictionary, string? message = null)
+        where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(dictionary);
+
+        if (dictionary.ContainsKey(notExpected))
+        {
+            throw new AssertionFailedException(
+                message ?? $"Dictionary should not contain key: {DescribeValue(notExpected)}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that no element occurs twice in a collection.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the collection.</typeparam>
+    /// <param name="collection">The collection to verify.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when an element occurs more than once.</exception>
+    public static void Distinct<T>(IEnumerable<T> collection, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+
+        var seen = new HashSet<T>();
+        foreach (var item in collection)
+        {
+            if (!seen.Add(item))
+            {
+                throw new AssertionFailedException(
+                    message ?? $"Collection contains a duplicate element: {DescribeValue(item)}");
+            }
         }
     }
 
@@ -118,6 +230,68 @@ public static partial class Assert
                     ex);
             }
             index++;
+        }
+    }
+
+    /// <summary>
+    /// Verifies that all elements in a collection satisfy an asynchronous condition. Elements are checked one at a time.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the collection.</typeparam>
+    /// <param name="collection">The collection to verify.</param>
+    /// <param name="action">The asynchronous action to perform on each element.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="action"/> returns a null task.</exception>
+    /// <exception cref="AssertionFailedException">Thrown when any element fails the condition.</exception>
+    public static async Task AllAsync<T>(IEnumerable<T> collection, Func<T, Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(action);
+
+        var index = 0;
+        foreach (var item in collection)
+        {
+            try
+            {
+                var task = action(item) ?? throw new ArgumentException(NullTaskMessage, nameof(action));
+                await task.ConfigureAwait(false);
+            }
+            catch (AssertionFailedException ex)
+            {
+                throw new AssertionFailedException($"Assert.AllAsync failed at index {index}: {ex.Message}", ex);
+            }
+            index++;
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a collection has one element for each inspector and that each element passes its inspector.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the collection.</typeparam>
+    /// <param name="collection">The collection to verify.</param>
+    /// <param name="elementInspectors">The checks, in the order of the elements.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the count differs or an element fails its check.</exception>
+    public static void Collection<T>(IEnumerable<T> collection, params Action<T>[] elementInspectors)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(elementInspectors);
+
+        var items = collection.ToArray();
+        if (items.Length != elementInspectors.Length)
+        {
+            throw new AssertionFailedException(
+                $"Collections have different counts. Expected: {elementInspectors.Length}; Actual: {items.Length}");
+        }
+
+        for (var index = 0; index < items.Length; index++)
+        {
+            try
+            {
+                elementInspectors[index](items[index]);
+            }
+            catch (AssertionFailedException ex)
+            {
+                throw new AssertionFailedException($"Assert.Collection failed at index {index}: {ex.Message}", ex);
+            }
         }
     }
 

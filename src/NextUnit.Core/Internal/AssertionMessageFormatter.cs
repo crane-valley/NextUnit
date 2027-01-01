@@ -451,7 +451,8 @@ internal static class AssertionMessageFormatter
         Pattern
     }
 
-    internal static string FormatStringCheck(StringCheck check, string expected, string? actual)
+    internal static string FormatStringCheck(
+        StringCheck check, string expected, string? actual, StringComparer? comparer = null)
     {
         if (DiagnosticPolicy.Structural)
         {
@@ -498,10 +499,11 @@ internal static class AssertionMessageFormatter
         AppendQuoted(sb, actual);
         string hint = check switch
         {
-            StringCheck.Suffix => SuffixDifferenceHint(expected, actual),
-            StringCheck.Pattern => string.Empty,
+            StringCheck.Suffix when comparer is null || ReferenceEquals(comparer, StringComparer.Ordinal) =>
+                SuffixDifferenceHint(expected, actual),
+            StringCheck.Suffix or StringCheck.Pattern => string.Empty,
             StringCheck.Substring when expected.Length != actual.Length => string.Empty,
-            _ => OrdinalDifferenceHint(expected, actual)
+            _ => OrdinalDifferenceHint(expected, actual, comparer)
         };
         return sb.Append(hint).ToString();
     }

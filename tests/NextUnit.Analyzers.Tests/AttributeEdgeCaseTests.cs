@@ -45,6 +45,36 @@ public sealed class AttributeEdgeCaseTests
     }
 
     [Fact]
+    public async Task AssertionTask_ChecksEveryDelegateArgumentAsync()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            using NextUnit;
+            public class T
+            {
+                public async Task Check(int[] items)
+                {
+                    Assert.All(items, {|#0:async item => await Task.Delay(item)|});
+                    Assert.Collection(items, item => { }, {|#1:async item => await Task.Delay(item)|});
+                    Assert.RecordException({|#2:() => Task.Delay(1)|});
+                    Assert.Throws<ArgumentException>("name", {|#3:async () => await Task.Delay(1)|});
+                    await Assert.AllAsync(items, {|#4:async item => { Task.Delay(item); await Task.Yield(); }|});
+                    await Assert.AllAsync(items, async item => await Task.Delay(item));
+                    await Assert.RecordExceptionAsync(() => Task.Delay(1));
+                    Assert.All(items, item => Console.WriteLine(item));
+                }
+            }
+            """;
+        await CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.VerifyAnalyzerAsync(source,
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(0).WithArguments("All"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(1).WithArguments("Collection"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(2).WithArguments("RecordException"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(3).WithArguments("Throws"),
+            CSharpAnalyzerVerifier<AssertionTaskAnalyzer>.Diagnostic("NU0024").WithLocation(4).WithArguments("AllAsync"));
+    }
+
+    [Fact]
     public async Task AssemblyTimeout_RejectsInvalidValuesAsync()
     {
         const string source = """

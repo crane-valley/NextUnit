@@ -25,4 +25,19 @@ public class AssertTypeTests
         Assert.Equal("Expected a value assignable to: System.IDisposable\nActual type: System.ArgumentNullException", mismatch.Message);
         Assert.Throws<AssertionFailedException>(() => Assert.IsAssignableFrom<string>(null));
     }
+
+    [Test]
+    public void NegativeTypeChecks_AcceptNullAndOtherTypes()
+    {
+        object error = new ArgumentNullException("name");
+        Assert.IsNotType<ArgumentException>(error);
+        Assert.IsNotType<string>(null);
+        Assert.IsNotAssignableFrom<IDisposable>(error);
+        Assert.IsNotAssignableFrom<string>(null);
+
+        Assert.Equal("Did not expect type: System.ArgumentNullException",
+            Assert.Throws<AssertionFailedException>(() => Assert.IsNotType<ArgumentNullException>(error)).Message);
+        Assert.Equal("Did not expect a value assignable to: System.ArgumentException\nActual type: System.ArgumentNullException",
+            Assert.Throws<AssertionFailedException>(() => Assert.IsNotAssignableFrom<ArgumentException>(error)).Message);
+    }
 }

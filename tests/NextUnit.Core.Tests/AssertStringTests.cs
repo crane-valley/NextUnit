@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace NextUnit.Core.Tests;
 
 public class AssertStringTests
@@ -357,7 +359,52 @@ public class AssertStringTests
         Assert.Equal("String matches the unexpected pattern at index 1 (UTF-16).",
             Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch("b", "abc")).Message);
         Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch("b", null));
-        Assert.Throws<ArgumentNullException>(() => Assert.Matches(null!, "a"));
+        Assert.Throws<ArgumentNullException>(() => Assert.Matches((string)null!, "a"));
         Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Matches("a", "b", "custom")).Message);
+    }
+
+    [Test]
+    public void StringChecks_UseTheGivenComparison()
+    {
+        const StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
+        Assert.StartsWith("READY", "ready now", IgnoreCase);
+        Assert.EndsWith("NOW", "ready now", IgnoreCase);
+        Assert.Contains("Y N", "ready now", IgnoreCase);
+        Assert.DoesNotContainSubstring("later", "ready now", IgnoreCase);
+
+        Assert.Throws<AssertionFailedException>(() => Assert.StartsWith("READY", "ready now", StringComparison.Ordinal));
+        Assert.Throws<AssertionFailedException>(() => Assert.EndsWith("ready", "ready now", IgnoreCase));
+        Assert.Throws<AssertionFailedException>(() => Assert.Contains("later", "ready now", IgnoreCase));
+        Assert.Equal("String contains the unexpected substring at index 6 (UTF-16).",
+            Assert.Throws<AssertionFailedException>(() => Assert.DoesNotContainSubstring("NOW", "ready now", IgnoreCase)).Message);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(
+            () => Assert.Contains("later", "ready now", IgnoreCase, "custom")).Message);
+    }
+
+    [Test]
+    public void StringCheckHints_IgnoreTheCaseLikeTheComparison()
+    {
+        var actual = new string('a', 150);
+
+        var prefix = Assert.Throws<AssertionFailedException>(
+            () => Assert.StartsWith(new string('A', 120) + "b", actual, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("[first case-insensitive ordinal difference at index 120 (UTF-16)]", prefix.Message);
+
+        var suffix = Assert.Throws<AssertionFailedException>(
+            () => Assert.EndsWith("b" + new string('A', 120), actual, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContainSubstring("suffix differs", suffix.Message);
+    }
+
+    [Test]
+    public void Matches_AcceptsARegexWithOptions()
+    {
+        var regex = new Regex("^ready$", RegexOptions.IgnoreCase);
+        Assert.Matches(regex, "READY");
+        Assert.DoesNotMatch(regex, "not ready");
+
+        Assert.Equal("String does not match expected pattern.\nExpected pattern: \"^ready$\"\nActual: \"no\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.Matches(regex, "no")).Message);
+        Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch(regex, "Ready"));
+        Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch(regex, null));
     }
 }

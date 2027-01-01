@@ -234,4 +234,71 @@ public class AssertCollectionTests
             () => Assert.Disjoint(new[] { 1, 2 }, new[] { 2, 3 }));
         Assert.Contains("common element", ex.Message);
     }
+
+    [Test]
+    public void Contains_UsesAComparer()
+    {
+        string[] names = ["a", "b"];
+        Assert.Contains("A", names, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("A", names, StringComparer.Ordinal);
+
+        Assert.Throws<AssertionFailedException>(() => Assert.Contains("c", names, StringComparer.OrdinalIgnoreCase));
+        Assert.Throws<AssertionFailedException>(() => Assert.DoesNotContain("B", names, StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Test]
+    public void Contains_FindsADictionaryKey()
+    {
+        var ages = new Dictionary<string, int> { ["ann"] = 30 };
+        Assert.Equal(30, Assert.Contains("ann", ages));
+        Assert.DoesNotContain("bob", ages);
+
+        Assert.Equal("Dictionary does not contain expected key: \"bob\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.Contains("bob", ages)).Message);
+        Assert.Equal("Dictionary should not contain key: \"ann\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.DoesNotContain("ann", ages)).Message);
+    }
+
+    [Test]
+    public void Distinct_ReportsTheFirstDuplicate()
+    {
+        Assert.Distinct([1, 2, 3]);
+        Assert.Distinct(Array.Empty<string>());
+
+        Assert.Equal("Collection contains a duplicate element: 2",
+            Assert.Throws<AssertionFailedException>(() => Assert.Distinct([1, 2, 2, 1])).Message);
+        Assert.Throws<AssertionFailedException>(() => Assert.Distinct(new string?[] { null, null }));
+    }
+
+    [Test]
+    public void Collection_ChecksTheCountAndEachElement()
+    {
+        Assert.Collection([1, 2], first => Assert.Equal(1, first), second => Assert.Equal(2, second));
+        Assert.Collection(Array.Empty<int>());
+
+        Assert.Equal("Collections have different counts. Expected: 1; Actual: 2",
+            Assert.Throws<AssertionFailedException>(() => Assert.Collection([1, 2], static _ => { })).Message);
+        Assert.Equal("Assert.Collection failed at index 1: Expected: 3; Actual: 2", Assert.Throws<AssertionFailedException>(
+            () => Assert.Collection([1, 2], static _ => { }, second => Assert.Equal(3, second))).Message);
+    }
+
+    [Test]
+    public async Task AllAsync_AwaitsEachCheckAsync()
+    {
+        var active = 0;
+        await Assert.AllAsync([1, 2, 3], async item =>
+        {
+            Assert.Equal(1, ++active);
+            await Task.Yield();
+            active--;
+        });
+
+        var error = await Assert.ThrowsAsync<AssertionFailedException>(() => Assert.AllAsync([1, 2], async item =>
+        {
+            await Task.Yield();
+            Assert.Equal(1, item);
+        }));
+        Assert.Equal("Assert.AllAsync failed at index 1: Expected: 1; Actual: 2", error.Message);
+        await Assert.ThrowsAsync<ArgumentException>(() => Assert.AllAsync([1], static _ => null!));
+    }
 }
