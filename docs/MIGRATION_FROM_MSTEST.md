@@ -36,6 +36,7 @@ every NextUnit block is compiled in CI, so what you see is what the compiler acc
 | `[Priority]` | `[Tag]` for filtering, `[ExecutionPriority]` for order | MSTest's `[Priority]` is metadata, not ordering |
 | `[Timeout]` | `[Timeout]` | |
 | `[Ignore]` | `[Skip]` | |
+| `[OSCondition]`, `[CICondition]`, `ConditionBaseAttribute` | An attribute derived from `SkipConditionAttribute` | See [Skip on a Condition](GETTING_STARTED.md#skip-on-a-condition) |
 | `Assert.Inconclusive` | `Assert.Skip` | Reported as skipped; there is no inconclusive outcome |
 | `[ExpectedException]` | `Assert.Throws<T>` | |
 | `[Retry]` | `[Retry]`, `[Retry<TPolicy>]` | The counts differ; see [Retry, repeat, timeout, and culture](#retry-repeat-timeout-and-culture) |

@@ -208,6 +208,31 @@ public class FeatureTests
 }
 ```
 
+A class derived from `FactAttribute` that sets `Skip` in its constructor becomes a
+[skip condition](GETTING_STARTED.md#skip-on-a-condition). Keep `[Test]` next to it:
+
+```csharp
+using NextUnit;
+
+public sealed class WindowsOnlyAttribute : SkipConditionAttribute
+{
+    public override string? GetSkipReason() =>
+        OperatingSystem.IsWindows() ? null : "Needs Windows";
+}
+
+public class RegistryTests
+{
+    [Test]
+    [WindowsOnly]
+    public void ReadsTheRegistry()
+    {
+        // ...
+    }
+}
+```
+
+It also replaces the `SkipWhen` and `SkipUnless` properties of xUnit v3.
+
 ### Test Categorization
 
 **xUnit**:
@@ -855,6 +880,7 @@ public class AsyncTests
 | Parameterized Tests | `[Theory]` + `[InlineData]` | `[Test]` + `[Arguments]` |
 | Data Sources | `[MemberData]`, `[ClassData]` | `[TestData]` |
 | Skip Tests | `[Fact(Skip="...")]` | `[Skip("...")]` |
+| Conditional Skip | `SkipWhen`, `SkipUnless`, custom `FactAttribute` | Custom `SkipConditionAttribute`, `Assert.SkipUnless` |
 | Test Setup | Constructor or `IAsyncLifetime.InitializeAsync` | `[Before(LifecycleScope.Test)]` |
 | Test Teardown | `IDisposable.Dispose` or `DisposeAsync` | `[After(LifecycleScope.Test)]` |
 | Class Setup | `IClassFixture<T>` | `[Before(LifecycleScope.Class)]` |

@@ -1,4 +1,5 @@
 #nullable enable
+abstract NextUnit.SkipConditionAttribute.GetSkipReason() -> string?
 NextUnit.Internal.GeneratedTestClass
 NextUnit.Internal.GeneratedTestClass.GeneratedTestClass(System.Type! testClass) -> void
 NextUnit.Internal.GeneratedTestPlan
@@ -8,6 +9,8 @@ NextUnit.Internal.GeneratedTestSources.Combined.get -> System.Collections.Generi
 NextUnit.Internal.GeneratedTestSources.TestData.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.TestDataDescriptor!>!
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.init -> void
+NextUnit.SkipConditionAttribute
+NextUnit.SkipConditionAttribute.SkipConditionAttribute() -> void
 NextUnit.TestDataReference<T>
 NextUnit.TestDataReference<T>.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
 NextUnit.TestDataReference<T>.DisplayName.get -> string!
@@ -64,6 +67,7 @@ virtual NextUnit.Internal.GeneratedTestClass.GetArguments(int call) -> object?[]
 virtual NextUnit.Internal.GeneratedTestClass.GetAsyncSource(int index, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 virtual NextUnit.Internal.GeneratedTestClass.GetDisplayNameFormatter(int method) -> System.Type?
 virtual NextUnit.Internal.GeneratedTestClass.GetRetryPolicyFactory(int method) -> NextUnit.Internal.RetryPolicyFactoryDelegate?
+virtual NextUnit.Internal.GeneratedTestClass.GetSkipCondition(int method) -> System.Func<string?>?
 virtual NextUnit.Internal.GeneratedTestClass.GetSource(int index) -> object?
 virtual NextUnit.Internal.GeneratedTestClass.GetSourceType(int index) -> System.Type!
 virtual NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, object?[]! arguments, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!

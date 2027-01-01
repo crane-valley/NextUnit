@@ -27,6 +27,7 @@ internal static class TestPlanText
     public const string DependsOnAnyOutcome = "DependsOnAnyOutcome";
     public const string Skipped = "Skipped";
     public const string SkipReason = "SkipReason";
+    public const string SkipCondition = "SkipCondition";
     public const string Explicit = "Explicit";
     public const string ExplicitReason = "ExplicitReason";
     public const string KeyedRow = "KeyedRow";

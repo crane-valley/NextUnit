@@ -9,7 +9,7 @@ namespace NextUnit.Generator.Builders;
 
 internal static class CodeBuilder
 {
-    private static string Identifier(string name) =>
+    internal static string EscapeIdentifier(string name) =>
         SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
     public static string BuildStaticTestDelegate(TestMethodDescriptor test, EquatableArray<ConstantValue>? arguments)
@@ -65,8 +65,8 @@ internal static class CodeBuilder
         }
 
         var target = test.IsStatic
-            ? $"{test.FullyQualifiedTypeName}.{Identifier(test.MethodName)}"
-            : $"(({test.FullyQualifiedTypeName})instance).{Identifier(test.MethodName)}";
+            ? $"{test.FullyQualifiedTypeName}.{EscapeIdentifier(test.MethodName)}"
+            : $"(({test.FullyQualifiedTypeName})instance).{EscapeIdentifier(test.MethodName)}";
         return ($"{target}({argsBuilder})", locals?.ToString());
     }
 
@@ -115,8 +115,8 @@ internal static class CodeBuilder
         }
 
         var target = test.IsStatic
-            ? $"{test.FullyQualifiedTypeName}.{Identifier(test.MethodName)}"
-            : $"(({test.FullyQualifiedTypeName})instance).{Identifier(test.MethodName)}";
+            ? $"{test.FullyQualifiedTypeName}.{EscapeIdentifier(test.MethodName)}"
+            : $"(({test.FullyQualifiedTypeName})instance).{EscapeIdentifier(test.MethodName)}";
         return $"{target}({arguments})";
     }
 
@@ -201,8 +201,8 @@ internal static class CodeBuilder
         string memberName,
         DataSourceMemberKind memberKind) =>
         memberKind == DataSourceMemberKind.Method
-            ? $"{typeName}.{Identifier(memberName)}()"
-            : $"{typeName}.{Identifier(memberName)}";
+            ? $"{typeName}.{EscapeIdentifier(memberName)}()"
+            : $"{typeName}.{EscapeIdentifier(memberName)}";
 
     public static string? BuildAsyncTestDataSourceExpression(TestDataSource source, string testClassName)
     {
@@ -213,7 +213,7 @@ internal static class CodeBuilder
 
         var rowTypeName = source.RowTypeName;
         var arguments = source.AcceptsCancellationToken ? "ct" : "";
-        var access = $"{GetAccessType(source, testClassName)}.{Identifier(source.MemberName)}" +
+        var access = $"{GetAccessType(source, testClassName)}.{EscapeIdentifier(source.MemberName)}" +
             (source.MemberKind == DataSourceMemberKind.Method ? $"({arguments})" : "");
 
         return source.Shape switch
@@ -261,8 +261,8 @@ internal static class CodeBuilder
         bool acceptsCancellationToken)
     {
         var target = isStatic
-            ? $"{typeName}.{Identifier(methodName)}"
-            : $"(({typeName})instance).{Identifier(methodName)}";
+            ? $"{typeName}.{EscapeIdentifier(methodName)}"
+            : $"(({typeName})instance).{EscapeIdentifier(methodName)}";
         var arguments = acceptsCancellationToken ? "ct" : "";
         var invocation = $"{target}({arguments})";
 

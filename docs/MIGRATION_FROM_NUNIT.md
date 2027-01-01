@@ -720,6 +720,9 @@ public class RegistryTests
 }
 ```
 
+To keep the condition in an attribute, for example on a whole class, derive one from
+`SkipConditionAttribute`. See [Skip on a Condition](GETTING_STARTED.md#skip-on-a-condition).
+
 ## Parallelism and ordering
 
 NUnit runs tests serially unless you opt in. NextUnit runs them in parallel unless you opt out, so

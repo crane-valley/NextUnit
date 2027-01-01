@@ -18,6 +18,7 @@ internal sealed record TestMethodDescriptor
         EquatableArray<DependencyDescriptor> dependencyInfos,
         bool isSkipped,
         string? skipReason,
+        string? skipCondition,
         bool isExplicit,
         string? explicitReason,
         EquatableArray<ArgumentSet> argumentSets,
@@ -64,6 +65,7 @@ internal sealed record TestMethodDescriptor
         DependencyInfos = dependencyInfos;
         IsSkipped = isSkipped;
         SkipReason = skipReason;
+        SkipCondition = skipCondition;
         IsExplicit = isExplicit;
         ExplicitReason = explicitReason;
         ArgumentSets = argumentSets;
@@ -116,6 +118,7 @@ internal sealed record TestMethodDescriptor
     public EquatableArray<DependencyDescriptor> DependencyInfos { get; }
     public bool IsSkipped { get; }
     public string? SkipReason { get; }
+    public string? SkipCondition { get; }
     public bool IsExplicit { get; }
     public string? ExplicitReason { get; }
     public EquatableArray<ArgumentSet> ArgumentSets { get; }

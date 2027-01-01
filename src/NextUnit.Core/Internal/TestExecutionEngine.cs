@@ -28,6 +28,7 @@ internal sealed class TestExecutionEngine
     private int _outputLimit;
     private Dictionary<ITestDataReference, object?[]>? _loadedArguments;
     private string? _assemblySkipReason;
+    private Dictionary<Func<string?>, Exception>? _skipConditionFailures;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
 
@@ -67,6 +68,7 @@ internal sealed class TestExecutionEngine
         finally
         {
             _loadedArguments = null;
+            _skipConditionFailures = null;
             Interlocked.Exchange(ref _runInProgress, 0);
         }
     }
@@ -77,7 +79,7 @@ internal sealed class TestExecutionEngine
         CancellationToken cancellationToken)
     {
         _outputLimit = TestOutputCapture.ResolveLimit();
-        var testCasesList = testCases.ToList();
+        var testCasesList = ApplySkipConditions(testCases, cancellationToken);
 
         // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
         HashSet<TestCaseId>? unsuccessfulMethods = null;
@@ -206,6 +208,43 @@ internal sealed class TestExecutionEngine
         {
             ThrowCombinedFailure(bodyFailure?.SourceException, cleanupCancellation, cleanupFailures ?? [], cancellationToken);
         }
+    }
+
+    private List<TestCaseDescriptor> ApplySkipConditions(IEnumerable<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
+    {
+        var tests = testCases.ToList();
+        Dictionary<Func<string?>, string?>? reasons = null;
+        for (var i = 0; i < tests.Count; i++)
+        {
+            if (tests[i] is not { IsSkipped: false, SkipCondition: { } condition } test)
+            {
+                continue;
+            }
+
+            if (!(reasons ??= []).TryGetValue(condition, out var reason))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    reason = condition();
+                }
+                catch (Exception ex) when (
+                    !ExceptionHelper.IsCriticalFailure(ex) &&
+                    !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
+                {
+                    (_skipConditionFailures ??= []).Add(condition, ex);
+                }
+
+                reasons.Add(condition, reason);
+            }
+
+            if (reason is not null)
+            {
+                tests[i] = test.WithSkipReason(reason);
+            }
+        }
+
+        return tests;
     }
 
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
@@ -560,6 +599,12 @@ internal sealed class TestExecutionEngine
             return SkipCheckResult.Skip;
         }
 
+        if (testCase.SkipCondition is { } condition && _skipConditionFailures?.TryGetValue(condition, out var conditionFailure) == true)
+        {
+            await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
+            return SkipCheckResult.Skip;
+        }
+
         if (testCase.TestMethod is null && testCase.TestMethodWithArguments is null)
         {
             await sink.ReportErrorAsync(
@@ -690,7 +735,6 @@ internal sealed class TestExecutionEngine
                     cancellationToken).ConfigureAwait(false);
                 policy = decision.Policy;
 
-                // The run can be cancelled while the policy decides.
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (decision.PolicyFailure is not null)

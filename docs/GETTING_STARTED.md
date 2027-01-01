@@ -734,7 +734,7 @@ execution order. Use a single run request without `--filter-uid`, `--nextunit-re
 `--nextunit-allow-positional` or `--list-tests`. A host that supplies a narrower UID filter
 in its run request is rejected before any test body runs, after session setup.
 
-A runtime skip fails the batch even when the other tests pass. On cancellation the report
+A runtime skip or a skip condition fails the batch even when the other tests pass. On cancellation the report
 can be incomplete or absent. For automation, require exit code zero, a fresh report with
 `completed: true` and exactly as many passes as requested UIDs. An assertion failure still
 reports its original outcome. The batch never rolls back tests that already ran.
@@ -1378,7 +1378,7 @@ allows one:
 | `[Timeout]`, `[Retry]`, `[Retry<TPolicy>]`, `[Flaky]` | `[Test]` |
 | `[ExecutionPriority]`, `[ParallelLimit]`, `[ParallelGroup]`, `[NotInParallel]` | `[Arguments]`, `[TestData]`, `[ClassDataSource<T>]` |
 | `[Culture]`, `[UICulture]`, `[InvariantCulture]` | `[Matrix]`, `[MatrixExclusion]`, `[Values]`, `[ValuesFrom<T>]`, `[ValuesFromMember]` |
-| `[Category]`, `[Tag]` (accumulated across every level) | `[Repeat]`, `[DependsOn]`, `[Skip]`, `[DisplayName]` |
+| `[Category]`, `[Tag]`, `SkipConditionAttribute` (accumulated across every level) | `[Repeat]`, `[DependsOn]`, `[Skip]`, `[DisplayName]` |
 | `[Explicit]`, `[DisplayNameFormatter]`, `[DisplayNameFormatter<T>]` | `[Before]`, `[After]` (see the hook rules above) |
 
 The line is that configuration is inherited and the test set is not: an attribute that decides
@@ -1507,6 +1507,39 @@ public class ModeratelyImportantTests
 public void PendingTest() { }
 ```
 
+### Skip on a Condition
+
+When the machine decides, derive your own attribute from `SkipConditionAttribute` and put it on
+methods or classes:
+
+```csharp
+public sealed class RequiresDatabaseAttribute : SkipConditionAttribute
+{
+    public override string? GetSkipReason() =>
+        Environment.GetEnvironmentVariable("DB_CONNECTION") is null
+            ? "DB_CONNECTION is not configured"
+            : null;
+}
+
+[Test]
+[RequiresDatabase]
+public void ListsOrders() { }
+```
+
+Null runs the test, and any other string skips it. All conditions apply together: those on the
+method, the methods it overrides, the class and its base classes. This holds even when your attribute
+sets `Inherited = false`.
+
+NextUnit asks once for each test method in a run, after session setup and before assembly setup.
+A skipped test creates no instance, runs no hooks and does not read a deferred data source.
+Discovery does not ask, so `--list-tests` still shows the test. If `GetSkipReason` throws, the test
+is reported as an error.
+
+The attribute type must be `public` or `internal`, and not nested in a private or protected scope.
+Otherwise the build fails with `NEXTUNIT016`.
+
+### Skip from a Running Test
+
 When only the running test can decide, skip from inside it. `Assert.Skip` always skips,
 `Assert.SkipWhen` skips when the condition holds, and `Assert.SkipUnless` skips when it does not:
 
@@ -1525,7 +1558,7 @@ public void ReadsFromTheDatabase()
 `Assert.SkipOnWindows`, `Assert.SkipOnLinux`, `Assert.SkipOnMacOS`, and `Assert.SkipOnFreeBSD` are
 shorthands for the platform case. Each takes an optional reason and falls back to a default message.
 
-The two forms differ in more than syntax. A runtime skip starts the test, so the constructor,
+This form differs in more than syntax. A runtime skip starts the test, so the constructor,
 the test-scoped `[Before]` hooks, and everything before the skip call have already run, and any
 artifacts collected up to that point are kept. The result is reported as skipped rather than failed,
 and it is never retried: `[Retry]` ends the sequence on a runtime skip the same way it ends on a
@@ -1628,7 +1661,7 @@ before answering. Rules worth knowing:
   reported as `NU0016`, or as `NEXTUNIT016` when the `[Retry<TPolicy>]` is inherited from a base
   class -- which since 3.0.0 it can be, and a policy reachable in the assembly that declared the base
   class is not necessarily reachable here. `NEXTUNIT016` covers a `[DisplayNameFormatter]` or
-  `[DisplayNameFormatter<T>]` type the same way, wherever it is declared.
+  `[DisplayNameFormatter<T>]` type and a skip condition the same way, wherever it is declared.
 - Applying both `[Retry]` and `[Retry<TPolicy>]` to the same method or class is reported as `NU0015`.
 
 ### Observing Attempts

@@ -171,6 +171,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
         var (isExplicit, explicitReason) = AttributeHelper.GetExplicitInfo(sources);
         var (argumentSets, keyedSignature) = DataSourceAttributeReader.GetArgumentSets(methodSymbol);
         var unreachableType = AttributeHelper.GetUnreachableEmittedTypeName(sources, semanticModel);
+        var skipCondition = SkipConditionReader.Read(sources, semanticModel, ref unreachableType);
         var testDataSources = DataSourceAttributeReader.GetTestDataSources(methodSymbol, knownDataSourceTypes, ref unreachableType);
         var classDataSources = DataSourceAttributeReader.GetClassDataSources(methodSymbol, knownDataSourceTypes, ref unreachableType);
         var parameters = AttributeHelper.GetParameters(methodSymbol);
@@ -202,6 +203,7 @@ public sealed class NextUnitGenerator : IIncrementalGenerator
             dependencyMetadata.DependencyInfos,
             isSkipped,
             skipReason,
+            skipCondition,
             isExplicit,
             explicitReason,
             argumentSets,
