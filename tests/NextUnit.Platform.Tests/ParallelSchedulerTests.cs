@@ -30,19 +30,20 @@ public sealed class ParallelSchedulerTests
                 Parallel = new ParallelInfo { ParallelGroup = name, ParallelLimit = limit, NotInParallel = serial }
             };
 
+        var wider = Environment.ProcessorCount + 1;
         List<TestCaseDescriptor> tests =
         [
             Named("first", "z", 5, 1),
             Named("next", "a", 3, 9),
             Named("earlier", "z", 2, 2),
             Named("onlySerial", "z", 1, 10, serial: true),
-            CreateTest("limited", parallelLimit: 4),
+            CreateTest("limited", parallelLimit: wider + 1),
             CreateTest("left", priority: 3, constraintKeys: ["a", "a"]),
             CreateTest("standalone", priority: 2, constraintKeys: ["A"]),
             CreateTest("right", priority: 3, constraintKeys: ["b", "c"]),
             CreateTest("bridge", priority: 1, constraintKeys: ["a", "b"]),
-            CreateTest("other", priority: 2, parallelLimit: 3),
-            CreateTest("tie", parallelLimit: 4)
+            CreateTest("other", priority: 2, parallelLimit: wider),
+            CreateTest("tie", parallelLimit: wider + 1)
         ];
 
         var independent = ParallelScheduler.Plan(tests, null, default);
@@ -53,7 +54,7 @@ public sealed class ParallelSchedulerTests
             var groups = await CollectBatchesAsync(batches);
             Assert.Equal(new[] { "earlier,first", "next", "onlySerial", "left,right,bridge,standalone", "other", "limited,tie" },
                 groups.Select(batch => string.Join(",", batch.Tests.Select(test => test.Id.Value))).ToArray());
-            Assert.Equal(new[] { 2, 3, 1, Environment.ProcessorCount, 3, 4 }, groups.Select(batch => batch.MaxDegreeOfParallelism).ToArray());
+            Assert.Equal(new[] { 2, 3, 1, Environment.ProcessorCount, wider, wider + 1 }, groups.Select(batch => batch.MaxDegreeOfParallelism).ToArray());
             Assert.Equal("z", groups[0].ParallelGroup);
             Assert.Equal("a", groups[1].ParallelGroup);
             Assert.Null(groups[2].ParallelGroup);
