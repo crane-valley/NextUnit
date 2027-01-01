@@ -97,7 +97,7 @@ After:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.3.0" />
+    <PackageReference Include="NextUnit" Version="4.4.0" />
   </ItemGroup>
 </Project>
 ```

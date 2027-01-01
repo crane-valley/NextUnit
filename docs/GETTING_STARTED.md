@@ -161,7 +161,7 @@ Update your `.csproj` file:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.3.0" />
+    <PackageReference Include="NextUnit" Version="4.4.0" />
   </ItemGroup>
 </Project>
 ```
@@ -186,8 +186,8 @@ Keep the two NextUnit versions in sync. The generator creates the entry point.
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NextUnit.Platform" Version="4.3.0" />
-    <PackageReference Include="NextUnit.Generator" Version="4.3.0" PrivateAssets="all" />
+    <PackageReference Include="NextUnit.Platform" Version="4.4.0" />
+    <PackageReference Include="NextUnit.Generator" Version="4.4.0" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
