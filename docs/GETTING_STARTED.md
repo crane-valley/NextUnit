@@ -43,7 +43,7 @@ Expect one passing test, `AddsTwoNumbers`. The minimum count prevents a run with
 looking successful. If you tried `dotnet test` and saw a VSTest error, use the last command above
 or [configure the test runner](#using-dotnet-test) for the repository.
 
-To save a [browser report or JSON summary](TEST_REPORTS.md) in a development build, add
+To save a [browser report or JSON summary](TEST_REPORTS.md), add
 `--nextunit-html run.html` or `--nextunit-json run.json` after the `--` separator. Use new file
 names for each run.
 
@@ -58,7 +58,7 @@ library, continue with [Add NextUnit Packages](#add-nextunit-packages).
 
 ### Standalone project with dotnet test
 
-In development builds after 4.2.0, add `--use-mtp` when creating a **standalone** project
+Add `--use-mtp` when creating a **standalone** project
 with a .NET 10 or later SDK. Run the commands from a new directory outside a repository
 that manages SDK versions centrally.
 
@@ -108,7 +108,7 @@ to the `dotnet run` command before the `--` separator. If the parent SDK cannot 
 the project, change to `Checkout.Tests` and use the
 [standalone commands](#standalone-project-with-dotnet-test).
 
-In development builds after 4.2.0, both template variants enable `NEXTUNIT-RUNNER`.
+Both template variants enable `NEXTUNIT-RUNNER`.
 When `dotnet test` selects VSTest for a single-target project, the warning shows a
 `dotnet run` command before the error. Set `NextUnitShowRunnerHint` to `false` to
 suppress it. MSBuild can show the warning as an error when warnings are treated as errors.
@@ -161,7 +161,7 @@ Update your `.csproj` file:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.2.0" />
+    <PackageReference Include="NextUnit" Version="4.3.0" />
   </ItemGroup>
 </Project>
 ```
@@ -186,8 +186,8 @@ Keep the two NextUnit versions in sync. The generator creates the entry point.
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NextUnit.Platform" Version="4.2.0" />
-    <PackageReference Include="NextUnit.Generator" Version="4.2.0" PrivateAssets="all" />
+    <PackageReference Include="NextUnit.Platform" Version="4.3.0" />
+    <PackageReference Include="NextUnit.Generator" Version="4.3.0" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -351,7 +351,7 @@ test assembly.
 A source type may offer more than one row type, for instance by implementing both
 `IEnumerable<object[]>` and `IEnumerable<TestDataRow<T>>`. Build-time row validation reads it through
 the `TestDataRow<T>` arm, because that is the more specific contract: it carries each row's metadata
-as well as its values. In development builds, `TestDataReference<T>` has the same priority as
+as well as its values. `TestDataReference<T>` has the same priority as
 `TestDataRow<T>`. Ties use the first fully qualified type name in ordinal order. The rule depends only on the
 types themselves, so the row type a source is checked against does not change between builds. The
 selection governs what `NU0009` validates, and since 4.0.0 it governs what the run reads as well: the
@@ -367,7 +367,7 @@ type is still the simplest thing to write.
 
 ### Load only selected values
 
-In development builds after 4.2.0, return `TestDataReference<T>` when listing rows is cheap and
+Return `TestDataReference<T>` when listing rows is cheap and
 reading the inputs is expensive. Each reference supplies public metadata and a typed loader.
 Discovery reads the index, checks all keys and counts all repeats toward the source limit.
 Listing tests and filtering by public metadata need no calls to the loader. Expose the typed
@@ -686,7 +686,7 @@ Run `dotnet test` from the solution directory. To check the new project alone, r
 
 ### Replay a stable row after reordering data
 
-In the development build, a member or class data source can give a `TestDataRow<T>` a public
+A member or class data source can give a `TestDataRow<T>` a public
 `Key`. Choose a stable label that identifies the same logical input every time. Never put secrets
 or customer data in a key. It appears in the UID even with structural diagnostics enabled.
 
@@ -723,7 +723,7 @@ replaying a saved selection. For a worked example, see
 
 #### Replay all selected tests together
 
-In development builds after 4.2.0, use `--nextunit-replay-batch` when every selected test must run.
+Use `--nextunit-replay-batch` when every selected test must run.
 Pass each UID from [the current discovery list](TEST_INDEX.md#check-replay-safety-during-discovery)
 as a separate argument. Choose entries with `replayable: true` from one test application.
 
@@ -753,7 +753,7 @@ still runs through the end, including row conversion, duplicate-key checks, clea
 limits. Classes combined into one source share a key space. Keep providers independent and
 put shared preparation in lifecycle hooks. Include prerequisites in the selection.
 
-In development builds after 4.2.0, `--nextunit-replay` and `--nextunit-replay-batch` can avoid
+`--nextunit-replay` and `--nextunit-replay-batch` can avoid
 building test cases for other rows and repetitions of the same source. This works with
 synchronous and asynchronous `[TestData]` and with `[ClassDataSource<T>]`. For example, selecting
 `Orders.Amount:Orders.Cases[key-small]#2` still reads all the rows and counts every repeat
@@ -782,7 +782,7 @@ Suppose row 2 fails for the input named `west`. After reordering, row 2 contains
 `--filter-uid` can now report one passing test even though `west` is still broken.
 A minimum count checks how many tests ran, not which input ran.
 
-In development builds after 4.2.0, the MTP command line rejects a positional row in a UID
+The MTP command line rejects a positional row in a UID
 selection before running tests when you request `--nextunit-json`, `--nextunit-html` or
 [shared diagnostics](#shared-diagnostics). Shared mode reports `NEXTUNIT-POSITIONAL-UID`
 with recovery steps and no UID or input, even without a report. Other discovery errors
@@ -804,7 +804,7 @@ allows plain tests, keyed rows and entire deferred groups. When you really want 
 rediscover, confirm the data order and use `--nextunit-allow-positional` with `--filter-uid`.
 If you cannot confirm the input, run the enclosing suite.
 
-In development builds after 4.2.0, a single CLI `--filter-uid` can skip unrelated data providers
+A single CLI `--filter-uid` can skip unrelated data providers
 when the generated registry identifies one eligible plain test or inline keyed row before setup.
 The UID must be unambiguous, with no prerequisites or static skip. This also works with
 `dotnet test` using Microsoft.Testing.Platform. Do not depend on a provider running to prepare
@@ -820,7 +820,7 @@ If discovery then fails, the session fails and its report is incomplete.
 If setup fails or skips the session, NextUnit reports the prepared selection without starting more providers.
 
 To save the run summary, source locations and replay selectors for tools, use
-[`--nextunit-json failures.json`](TEST_REPORTS.md) with a new file name (development builds after 4.2.0).
+[`--nextunit-json failures.json`](TEST_REPORTS.md) with a new file name.
 
 ### Discover tests and rerun a single case
 
@@ -863,7 +863,7 @@ if ($LASTEXITCODE) { throw "Rerun failed" }
 ```
 
 For automation, save [replay metadata](TEST_INDEX.md#check-replay-safety-during-discovery)
-with `--list-tests json --nextunit-list-json selection.json` in development builds after 4.2.0.
+with `--list-tests json --nextunit-list-json selection.json`.
 Choose a new JSON file for each assembly and invocation.
 Use `--nextunit-replay` for a single matching entry with `replayable: true`.
 Read the UID from the current build and pass it as one argument.
@@ -1061,7 +1061,7 @@ dotnet run --no-build -- --filter-uid '<uid>' --minimum-expected-tests 1
 ### Shared diagnostics
 
 Use this opt-in mode when NextUnit results will be read outside the development
-environment. It is available in development builds after 4.2.0. For a single
+environment. For a single
 Microsoft.Testing.Platform run in a POSIX shell, set the environment variable in the test process.
 
 ```sh

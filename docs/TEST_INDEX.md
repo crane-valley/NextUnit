@@ -1,6 +1,6 @@
 # Check test UIDs without starting the test application
 
-The 4.2.0 packages of `NextUnit` and `NextUnit.Generator` include a .NET 10 command-line tool.
+Since 4.2.0, the `NextUnit` and `NextUnit.Generator` packages include a .NET 10 command-line tool.
 Index generation is off by default. Enabling it embeds a compact constant in the managed registry.
 A separate export step creates a JSON file. No build target runs the tool automatically.
 
@@ -70,7 +70,7 @@ or malformed inputs and output path conflicts return 1. An error never means `ab
 
 ## Check replay safety during discovery
 
-Development builds after 4.2.0 can save selection metadata alongside the standard MTP
+You can save selection metadata alongside the standard MTP
 `--list-tests json` output. Use this on a trusted project when you need actual row UIDs
 or the static index returns `runtimeRequired`. Discovery loads the test assembly and can
 run setup hooks and eager data providers. It does not run the test bodies.
