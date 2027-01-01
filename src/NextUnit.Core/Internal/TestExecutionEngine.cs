@@ -80,6 +80,7 @@ internal sealed class TestExecutionEngine
     {
         _outputLimit = TestOutputCapture.ResolveLimit();
         var testCasesList = ApplySkipConditions(testCases, cancellationToken);
+        var hasConditions = testCasesList.Exists(static test => test.SkipCondition is not null);
 
         // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
         HashSet<TestCaseId>? unsuccessfulMethods = null;
@@ -107,9 +108,7 @@ internal sealed class TestExecutionEngine
         try
         {
             Exception? setupFailure = null;
-            var blockedByConditions = testCasesList.TrueForAll(IsBlocked) &&
-                testCasesList.Exists(static test => test.SkipCondition is not null);
-            if (testCasesList.Count != 0 && !blockedByConditions)
+            if (testCasesList.Count != 0 && !(hasConditions && testCasesList.TrueForAll(IsBlocked)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // An after-only scope still needs teardown, as does a setup that fails partway.

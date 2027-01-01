@@ -59,10 +59,13 @@ public sealed class SkipConditionTests
                 Case("broken", static () => throw new InvalidOperationException())
             ],
             sink, CancellationToken.None);
+        await engine.RunAsync(
+            [Case("static", null).WithSkipReason("disabled"), Deferred(static () => throw new InvalidOperationException())],
+            sink, CancellationToken.None);
 
         Assert.Equal(0, calls);
-        Assert.Equal(2, sink.Skipped.Count);
-        Assert.Single(sink.Errors);
+        Assert.Equal(3, sink.Skipped.Count);
+        Assert.Equal(2, sink.Errors.Count);
     }
 
     [Test]
