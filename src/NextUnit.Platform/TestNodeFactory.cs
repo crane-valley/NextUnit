@@ -113,7 +113,8 @@ internal static class TestNodeFactory
                 properties.Add(new TrxCategoriesProperty([.. descriptor.Categories]));
             }
 
-            var exception = properties.OfType<TestNodeStateProperty>().FirstOrDefault() switch
+            var state = properties.OfType<TestNodeStateProperty>().FirstOrDefault();
+            var exception = state switch
             {
                 FailedTestNodeStateProperty failed => failed.Exception,
                 ErrorTestNodeStateProperty error => error.Exception,
@@ -122,6 +123,10 @@ internal static class TestNodeFactory
             if (exception is not null)
             {
                 properties.Add(new TrxExceptionProperty(Diagnostics.Message(exception), Diagnostics.StackTrace(exception) ?? string.Empty));
+            }
+            else if (state is SkippedTestNodeStateProperty skipped)
+            {
+                properties.Add(new TrxExceptionProperty(skipped.Explanation, null));
             }
         }
 

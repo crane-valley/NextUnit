@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Derive an attribute from `SkipConditionAttribute` to
   [skip tests on a condition](docs/GETTING_STARTED.md#skip-on-a-condition), such as the operating system.
   It works on methods and classes, runs before assembly setup and supports Native AOT.
+- Select tests by class with [`--test-class`](docs/GETTING_STARTED.md#running-tests) or
+  `NEXTUNIT_TEST_CLASS`. The pattern matches the class name with or without its namespace.
 - Use [versioned test data references](docs/GETTING_STARTED.md#load-only-selected-values) to
   discover public row metadata and load only selected values. Replay checks both key and version.
   Synchronous, asynchronous and class sources support this opt-in path, including Native AOT.
@@ -77,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MTP filters and other CLI selections retain their existing provider order.
 - Run tests with [`[NotInParallel("key")]`](docs/GETTING_STARTED.md#parallel-execution) next to tests
   without that key, as documented. They used to run alone. `[NotInParallel]` without a key still does.
+- Write the reason of a skipped test to the [TRX report](docs/CI_CD_INTEGRATION.md#trx-reports).
 - Report `NU0024` for asynchronous delegates in `Assert.All`, whose failures were lost. Use `AllAsync`.
 - Pass one null argument for `[Arguments(null)]`. It used to supply no values and report `NU0004`.
 - Let the compiler know that a value is not null after `Assert.NotNull`, `Assert.True(x is not null)`

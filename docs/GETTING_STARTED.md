@@ -634,15 +634,22 @@ dotnet run
 # Run with no build
 dotnet run --no-build
 
+# Run the tests of one class
+dotnet run -- --test-class CalculatorTests
+
 # Run specific tests
 dotnet run -- --test-name "Add_*"
 ```
 
-`--test-name` matches the test's display name, which defaults to the method name. The class name is
-not part of it, so `"*CalculatorTests*"` selects nothing; filter by class through
-`[Category]` or `[Tag]` instead.
+`--test-class` matches the class name or the full name with its namespace, so `"MyApp.Orders.*"`
+selects a whole namespace. Write a nested class as `Outer.Inner`. An inherited test belongs to the class
+that runs it. Without another include filter, NextUnit does not read data sources of other classes.
 
-Wildcards match the entire display name, including line breaks. `*` matches any number of
+`--test-name` matches the test's display name, which defaults to the method name. The class name is
+not part of it. Include filters combine with OR, so adding `--test-name` to `--test-class` selects more
+tests, not fewer.
+
+Wildcards match the entire name, including line breaks. `*` matches any number of
 characters and `?` matches one. Name matching is case-insensitive and independent of the
 runner's culture. Use `--test-name-regex` for a regular expression. Each match has a two-second
 timeout. A timeout stops filtering with an error.

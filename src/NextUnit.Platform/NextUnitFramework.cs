@@ -553,7 +553,7 @@ internal sealed class NextUnitFramework :
 
         if (GeneratedTestRegistryStore.Current is not { } registry
             || TestSelection.FindStaticTarget(registry, uid) is not { } test
-            || !_filterConfig.ShouldIncludeTest(test.Categories, test.Tags, test.DisplayName, test.IsExplicit))
+            || !_filterConfig.ShouldIncludeTest(test.Categories, test.Tags, test.DisplayName, test.IsExplicit, test.TestClass))
         {
             return null;
         }
@@ -591,7 +591,7 @@ internal sealed class NextUnitFramework :
         var testDataDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
             td => !td.DeferredEnumeration && CanProvide(td.BaseId, td, TestSelection.CanProvide) &&
-                _filterConfig.ShouldExpandDynamicTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
+                _filterConfig.ShouldExpandDynamicTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit, td.TestClass));
         if (testDataDescriptors.Count > 0)
         {
             await TestDataExpander.AppendAsync(
@@ -603,23 +603,23 @@ internal sealed class NextUnitFramework :
         var deferredDescriptors = SelectDescriptorsToExpand(
             generatedRegistry.TestDataDescriptors,
             td => td.DeferredEnumeration && CanProvide(td.BaseId, td, TestSelection.CanProvide) &&
-                _filterConfig.ShouldIncludeTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit));
+                _filterConfig.ShouldIncludeTest(td.Categories, td.Tags, td.DisplayName, td.IsExplicit, td.TestClass));
 
         AddFilteredExpansion(
             generatedRegistry.ClassDataSourceDescriptors,
             cd => CanProvide(cd.BaseId, cd, TestSelection.CanProvide) &&
-                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
+                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit, cd.TestClass),
             descriptors => ClassDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store, replayRows),
             allTestCases);
 
         AddFilteredExpansion(
             generatedRegistry.CombinedDataSourceDescriptors,
             cd => CanProvide(cd.BaseId, cd, TestSelection.CanProvide) &&
-                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit),
+                _filterConfig.ShouldExpandDynamicTest(cd.Categories, cd.Tags, cd.DisplayName, cd.IsExplicit, cd.TestClass),
             descriptors => CombinedDataSourceExpander.Expand(descriptors, generatedRegistry.MaxTestCasesPerMethod, store),
             allTestCases);
 
-        allTestCases.RemoveAll(tc => !_filterConfig.ShouldIncludeTest(tc.Categories, tc.Tags, tc.DisplayName, tc.IsExplicit));
+        allTestCases.RemoveAll(tc => !_filterConfig.ShouldIncludeTest(tc.Categories, tc.Tags, tc.DisplayName, tc.IsExplicit, tc.TestClass));
         if (allTestCases.Count < allTestCases.Capacity / 2)
         {
             allTestCases.TrimExcess();

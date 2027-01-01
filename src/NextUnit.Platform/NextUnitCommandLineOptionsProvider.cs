@@ -10,6 +10,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
     public const string ExcludeCategoryOption = "exclude-category";
     public const string TagOption = "tag";
     public const string ExcludeTagOption = "exclude-tag";
+    public const string TestClassOption = "test-class";
     public const string TestNameOption = "test-name";
     public const string TestNameRegexOption = "test-name-regex";
     public const string ExplicitOption = "explicit";
@@ -26,7 +27,7 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
 
     public string DisplayName => "NextUnit Filter Options";
 
-    public string Description => "Command-line options for filtering tests by category, tag, and name";
+    public string Description => "Command-line options for filtering tests by category, tag, class, and name";
 
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);
 
@@ -55,6 +56,12 @@ internal sealed class NextUnitCommandLineOptionsProvider : ICommandLineOptionsPr
             new CommandLineOption(
                 ExcludeTagOption,
                 "Exclude tests with the specified tag (can be specified multiple times)",
+                ArgumentArity.OneOrMore,
+                isHidden: false),
+
+            new CommandLineOption(
+                TestClassOption,
+                "Include only tests of classes whose name or full name matches the pattern (supports * and ? wildcards, can be specified multiple times)",
                 ArgumentArity.OneOrMore,
                 isHidden: false),
 

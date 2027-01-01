@@ -159,11 +159,13 @@ steps:
 NextUnit supports command-line filters for direct project execution:
 
 ```bash
+dotnet run --project tests/MyProject.Tests -- --test-class CalculatorTests
 dotnet run --project tests/MyProject.Tests -- --test-name "Add_*"
 dotnet run --project tests/MyProject.Tests -- --category Integration
 dotnet run --project tests/MyProject.Tests -- --exclude-category Slow
 ```
 
+`--test-class` matches the class name with or without its namespace.
 `--test-name` matches the display name, which defaults to the method name. The `Add_*` example
 selects four cases from the [calculator example](GETTING_STARTED.md#writing-your-first-test).
 The category examples require tests with matching metadata.

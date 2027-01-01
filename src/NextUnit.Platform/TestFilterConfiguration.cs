@@ -7,6 +7,8 @@ internal sealed class TestFilterConfiguration
     internal static TimeSpan MatchTimeout { get; } = TimeSpan.FromSeconds(2);
     private IReadOnlyList<string> _testNamePatterns = Array.Empty<string>();
     private IReadOnlyList<Regex> _compiledWildcardPatterns = Array.Empty<Regex>();
+    private IReadOnlyList<string> _testClassPatterns = Array.Empty<string>();
+    private IReadOnlyList<Regex> _compiledClassPatterns = Array.Empty<Regex>();
 
     public IReadOnlyList<string> IncludeCategories { get; set; } = Array.Empty<string>();
 
@@ -27,11 +29,24 @@ internal sealed class TestFilterConfiguration
         }
     }
 
+    public IReadOnlyList<string> TestClassPatterns
+    {
+        get => _testClassPatterns;
+        set
+        {
+            var patterns = value.ToArray();
+            _compiledClassPatterns = CompileWildcardPatterns(patterns);
+            _testClassPatterns = patterns;
+        }
+    }
+
     public IReadOnlyList<Regex> TestNameRegexPatterns { get; set; } = Array.Empty<Regex>();
 
     public bool IncludeExplicitTests { get; set; }
 
-    public bool RequiresDynamicExpansion =>
+    public bool RequiresDynamicExpansion => HasRowIncludeFilter || _compiledClassPatterns.Count > 0;
+
+    private bool HasRowIncludeFilter =>
         IncludeCategories.Count > 0 ||
         IncludeTags.Count > 0 ||
         _compiledWildcardPatterns.Count > 0 ||
@@ -41,9 +56,25 @@ internal sealed class TestFilterConfiguration
         IReadOnlyList<string> categories,
         IReadOnlyList<string> tags,
         string testName,
-        bool isExplicit = false)
+        bool isExplicit = false,
+        Type? testClass = null)
     {
-        return !IsExcluded(categories, tags, isExplicit);
+        return !IsExcluded(categories, tags, isExplicit) &&
+            (HasRowIncludeFilter || _compiledClassPatterns.Count == 0 || MatchesClass(testClass));
+    }
+
+    private bool MatchesClass(Type? testClass)
+    {
+        if (testClass is null || _compiledClassPatterns.Count == 0)
+        {
+            return false;
+        }
+
+        var fullName = (testClass.FullName ?? testClass.Name).Replace('+', '.');
+        var path = testClass.Namespace is { } space ? fullName[(space.Length + 1)..] : fullName;
+        return Matches(_compiledClassPatterns, fullName, _testClassPatterns) ||
+            Matches(_compiledClassPatterns, path, _testClassPatterns) ||
+            (testClass.IsNested && Matches(_compiledClassPatterns, testClass.Name, _testClassPatterns));
     }
 
     private bool IsExcluded(IReadOnlyList<string> categories, IReadOnlyList<string> tags, bool isExplicit) =>
@@ -84,13 +115,13 @@ internal sealed class TestFilterConfiguration
             catch (RegexMatchTimeoutException ex)
             {
                 throw new InvalidOperationException(
-                    $"Test name filter '{wildcards?[i] ?? patterns[i].ToString()}' timed out after {ex.MatchTimeout} while matching '{name}'.", ex);
+                    $"Test filter '{wildcards?[i] ?? patterns[i].ToString()}' timed out after {ex.MatchTimeout} while matching '{name}'.", ex);
             }
         }
         return false;
     }
 
-    public bool ShouldIncludeTest(IReadOnlyList<string> categories, IReadOnlyList<string> tags, string testName, bool isExplicit = false)
+    public bool ShouldIncludeTest(IReadOnlyList<string> categories, IReadOnlyList<string> tags, string testName, bool isExplicit = false, Type? testClass = null)
     {
         if (IsExcluded(categories, tags, isExplicit))
         {
@@ -98,7 +129,8 @@ internal sealed class TestFilterConfiguration
         }
         return !RequiresDynamicExpansion ||
             Intersects(categories, IncludeCategories) || Intersects(tags, IncludeTags) ||
-            Matches(_compiledWildcardPatterns, testName, _testNamePatterns) || Matches(TestNameRegexPatterns, testName);
+            Matches(_compiledWildcardPatterns, testName, _testNamePatterns) || Matches(TestNameRegexPatterns, testName) ||
+            MatchesClass(testClass);
     }
 
     private static IReadOnlyList<Regex> CompileWildcardPatterns(IReadOnlyList<string> patterns)
