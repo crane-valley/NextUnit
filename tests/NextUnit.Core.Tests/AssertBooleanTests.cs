@@ -41,4 +41,18 @@ public class AssertBooleanTests
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.False(true, "custom false message"));
         Assert.Equal("custom false message", ex.Message);
     }
+
+    [Test]
+    public void NullableConditions_FailOnNullAndTheOtherValue()
+    {
+        bool? yes = true, no = false, none = null;
+        Assert.True(yes);
+        Assert.False(no);
+
+        Assert.Equal("Expected true but was null.", Assert.Throws<AssertionFailedException>(() => Assert.True(none)).Message);
+        Assert.Equal("Expected true but was false.", Assert.Throws<AssertionFailedException>(() => Assert.True(no)).Message);
+        Assert.Equal("Expected false but was null.", Assert.Throws<AssertionFailedException>(() => Assert.False(none)).Message);
+        Assert.Equal("Expected false but was true.", Assert.Throws<AssertionFailedException>(() => Assert.False(yes)).Message);
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.True(none, "custom")).Message);
+    }
 }

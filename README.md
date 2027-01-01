@@ -165,8 +165,9 @@ check static test UIDs from a trusted build without starting the test applicatio
 | -------- | ------- |
 | Basic | `Equal`, `NotEqual`, `True`, `False`, `Null`, `NotNull` |
 | Identity | `Same`, `NotSame`, `Fail` |
+| Types | `IsType<T>`, `IsAssignableFrom<T>` |
 | Collections | `Contains`, `DoesNotContain`, `NotSequenceEqual`, `Empty`, `NotEmpty`, `Single`, `All` |
-| Strings | `StartsWith`, `EndsWith`, `Contains`, `DoesNotContainSubstring` |
+| Strings | `StartsWith`, `EndsWith`, `Contains`, `DoesNotContainSubstring`, `Matches`, `DoesNotMatch` |
 | Numeric | `InRange`, `NotInRange`, `Equal(expected, actual, precision)`, `Equal(expected, actual, tolerance)`, `NotEqual(expected, actual, tolerance)` |
 | Exceptions | `Throws<T>`, `ThrowsAsync<T>`, `ThrowsExactly<T>`, `ThrowsExactlyAsync<T>`, `DoesNotThrow`, `DoesNotThrowAsync` |
 | Advanced | `Equivalent`, `Subset`, `Disjoint` |

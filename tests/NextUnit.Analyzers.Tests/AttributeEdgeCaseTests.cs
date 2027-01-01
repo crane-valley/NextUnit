@@ -83,13 +83,14 @@ public sealed class AttributeEdgeCaseTests
             {
                 [Test, Arguments(1)] public void A(int n, CancellationToken token) {}
                 [Test, {|#0:Arguments(1, 2)|}] public void B(int n, CancellationToken token) {}
-                [Test, {|#1:Arguments(null!)|}] public void C(object value) {}
+                [Test, Arguments(null)] public void C(object value) {}
+                [Test, {|#1:Arguments(null)|}] public void E(object first, object second) {}
                 [Test, Arguments((object)null!)] public void D(object value) {}
             }
             """;
         var extra = CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.Diagnostic("NU0004").WithLocation(0).WithArguments("B", 1, 2);
-        var empty = CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.Diagnostic("NU0004").WithLocation(1).WithArguments("C", 1, 0);
-        await CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.VerifyAnalyzerAsync(source, extra, empty);
+        var single = CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.Diagnostic("NU0004").WithLocation(1).WithArguments("E", 2, 1);
+        await CSharpAnalyzerVerifier<ArgumentsCountAnalyzer>.VerifyAnalyzerAsync(source, extra, single);
     }
 
     [Fact]

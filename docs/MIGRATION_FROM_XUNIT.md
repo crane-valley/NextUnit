@@ -416,6 +416,13 @@ public static class AssertionsThatCompileUnchanged
         Assert.NotNull(value);
     }
 
+    // Type assertions: IsType requires the exact type, IsAssignableFrom accepts derived types
+    public static void Types(object value)
+    {
+        string text = Assert.IsType<string>(value);
+        IEnumerable<char> characters = Assert.IsAssignableFrom<IEnumerable<char>>(value);
+    }
+
     // Collection assertions
     public static void Collections(int item, IEnumerable<int> collection)
     {
@@ -425,14 +432,17 @@ public static class AssertionsThatCompileUnchanged
         Assert.NotEmpty(collection);
         Assert.Single(collection);
         Assert.All(collection, element => { });
+        Assert.Equal([1, 2], collection);
     }
 
     // String assertions
-    public static void Strings(string prefix, string suffix, string substring, string text)
+    public static void Strings(string prefix, string suffix, string substring, string pattern, string text)
     {
         Assert.StartsWith(prefix, text);
         Assert.EndsWith(suffix, text);
         Assert.Contains(substring, text);
+        Assert.Matches(pattern, text);
+        Assert.DoesNotMatch(pattern, text);
     }
 
     // Numeric assertions
@@ -555,59 +565,35 @@ public class ParsingTests
 
 ### Assertions Without a NextUnit Equivalent
 
-As of 1.19.0, these xUnit assertions have no NextUnit counterpart. Rewrite them:
+These xUnit calls have no NextUnit counterpart. Rewrite them:
 
 | xUnit | Rewrite as |
 | ----- | ---------- |
 | `Assert.Collection(items, i1, i2)` | Materialize the sequence, `Assert.Equal` on the count, then assert each index |
-| `Assert.IsType<T>(obj)` | `Assert.Equal(typeof(T), obj.GetType())` |
-| `Assert.IsAssignableFrom<T>(obj)` | `Assert.True(obj is T)` |
-
-They are listed as a table rather than as code because there is nothing to compile: the calls do not
-exist on NextUnit's `Assert`, which is the point of the section.
-
-Mind the matching rule when rewriting the type assertions. `Assert.IsType<T>` is an exact-type check,
-so `obj is T` is not a replacement for it -- a subtype would satisfy the pattern and fail the original
-assertion. `Assert.IsAssignableFrom<T>` is the one that means "assignable", and `obj is T` matches it.
-
-Mind the result as well. Both xUnit calls return the value typed as `T`, so
-`var typed = Assert.IsType<Order>(result);` is the common shape, and the replacements above return
-nothing. Assert first, then cast, keeping whichever matching rule the original used:
-
-```csharp
-using NextUnit;
-
-public class OrderTests
-{
-    [Test]
-    public void ReturnsAnOrder()
-    {
-        object result = new Order(2);
-
-        // Assert.IsType<Order>: exact type, so compare the type itself
-        Assert.Equal(typeof(Order), result.GetType());
-        var typed = (Order)result;
-        Assert.Equal(2, typed.LineCount);
-    }
-
-    [Test]
-    public void ReturnsSomethingOrderLike()
-    {
-        object result = new Order(2);
-
-        // Assert.IsAssignableFrom<Order>: a subtype counts, so pattern match
-        Assert.True(result is Order, "Expected an Order.");
-        var typed = (Order)result;
-        Assert.Equal(2, typed.LineCount);
-    }
-}
-
-public record Order(int LineCount);
-```
+| `Assert.ThrowsAny<T>(action)` | `Assert.Throws<T>(action)`, which accepts subtypes |
+| `Record.Exception(action)` | `Assert.Throws<Exception>(action)` when an exception is expected |
+| `Assert.Contains(part, text, comparison)` | `Assert.True(text.Contains(part, comparison))` |
+| `Assert.Matches(regex, text)` with a `Regex` | `Assert.Matches(pattern, text)`, with options inline as in `(?i)ready` |
 
 `Assert.Collection` also checks more than it looks like it does: it requires the element count to
 match the number of inspectors and runs a different inspector per position, so `Assert.All`, which
 applies one check to every element, is not equivalent on its own.
+
+### Test Output
+
+Replace `ITestOutputHelper` with `ITestOutput` and add `using NextUnit.Core;`. NextUnit passes it to
+the constructor in the same way:
+
+```csharp
+using NextUnit;
+using NextUnit.Core;
+
+public class ImportTests(ITestOutput output)
+{
+    [Test]
+    public void ReportsProgress() => output.WriteLine("Imported 3 rows.");
+}
+```
 
 ## Step 5: Parallel Execution
 

@@ -35,8 +35,8 @@ public sealed class ArgumentsCountAnalyzer : DiagnosticAnalyzer
             }
 
             var argsValue = constructorArgs[0];
-            var argumentCount = argsValue.Kind == TypedConstantKind.Array
-                ? argsValue.IsNull ? 0 : argsValue.Values.Length
+            var argumentCount = argsValue is { Kind: TypedConstantKind.Array, IsNull: false }
+                ? argsValue.Values.Length
                 : 1;
 
             var parameterCount = method.Parameters.Length;

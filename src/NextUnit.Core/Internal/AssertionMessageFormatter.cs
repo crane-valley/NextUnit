@@ -447,7 +447,8 @@ internal static class AssertionMessageFormatter
     {
         Prefix,
         Suffix,
-        Substring
+        Substring,
+        Pattern
     }
 
     internal static string FormatStringCheck(StringCheck check, string expected, string? actual)
@@ -459,6 +460,7 @@ internal static class AssertionMessageFormatter
                 StringCheck.Prefix => actual is null ? "Prefix check failed on a null string." : "Expected prefix was missing.",
                 StringCheck.Suffix => actual is null ? "Suffix check failed on a null string." : "Expected suffix was missing.",
                 StringCheck.Substring => actual is null ? "Substring check failed on a null string." : "Expected substring was missing.",
+                StringCheck.Pattern => actual is null ? "Pattern check failed on a null string." : "Expected pattern did not match.",
                 _ => throw new ArgumentOutOfRangeException(nameof(check))
             };
         }
@@ -468,6 +470,7 @@ internal static class AssertionMessageFormatter
             StringCheck.Prefix => "String does not start with expected value.\nExpected start: ",
             StringCheck.Suffix => "String does not end with expected value.\nExpected end: ",
             StringCheck.Substring => "String does not contain expected substring.\nExpected substring: ",
+            StringCheck.Pattern => "String does not match expected pattern.\nExpected pattern: ",
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
 
@@ -496,6 +499,7 @@ internal static class AssertionMessageFormatter
         string hint = check switch
         {
             StringCheck.Suffix => SuffixDifferenceHint(expected, actual),
+            StringCheck.Pattern => string.Empty,
             StringCheck.Substring when expected.Length != actual.Length => string.Empty,
             _ => OrdinalDifferenceHint(expected, actual)
         };

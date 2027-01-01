@@ -251,8 +251,8 @@ public class CalculatorTests
 ```
 
 For `[Arguments]` and `[Matrix]` tests, leave a trailing `CancellationToken` out of the data.
-NextUnit supplies it when the test runs. To pass one null argument, use
-`[Arguments((object?)null)]`. A null `params` array supplies no values.
+NextUnit supplies it when the test runs. `[Arguments(null)]` passes one null argument.
+In 4.2.0 and earlier, write `[Arguments((object?)null)]`.
 
 Use `[DisplayName("Item {0}")]` to include the first argument in the test name.
 Braces in an argument stay literal for `[Arguments]` and
@@ -932,6 +932,9 @@ Assert.Single(collection);                  // Exactly one element
 Assert.All(collection, item => { ... });    // All items satisfy condition
 ```
 
+`Assert.Equal` accepts sequences of different types, so an array or a collection expression can be
+compared with a query: `Assert.Equal(["a", "b"], names.Order())`.
+
 For arrays and `List<T>`, `Assert.Equal` compares elements in order. `Assert.NotEqual` uses the
 default comparer, so two distinct arrays with identical elements pass. Choose the assertion
 that matches the question you want the test to answer.
@@ -982,6 +985,19 @@ without printing the values. Use `Assert.DoesNotContain` for individual collecti
 
 With 4.1.0 and a non-null string, use
 `Assert.False(preview.Contains("internal:", StringComparison.Ordinal))`.
+
+`Assert.Matches("^[0-9a-f]{40}$", commit)` checks a regular expression, and `Assert.DoesNotMatch`
+checks that none of the text matches. A null string fails both. For regex options, write them inline
+as in `(?i)ready`.
+
+### Type Assertions
+
+```csharp
+var order = Assert.IsType<Order>(result);              // Exactly Order, returned as Order
+var items = Assert.IsAssignableFrom<IEnumerable<int>>(result);  // Any assignable type
+```
+
+Both return the value with the checked type. A null value fails both.
 
 ### Structural diagnostics
 

@@ -20,7 +20,8 @@ internal static class DataSourceAttributeReader
                 if (attribute.ConstructorArguments.Length == 1
                     && attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Array } arguments)
                 {
-                    builder.Add(new ArgumentSet(ConstantValueFactory.CreateRange(arguments.Values)));
+                    builder.Add(new ArgumentSet(ConstantValueFactory.CreateRange(
+                        arguments.IsNull ? attribute.ConstructorArguments : arguments.Values)));
                 }
             }
             else if (NextUnitAttributeNames.MatchesNonGeneric(attribute, NextUnitAttributeNames.SimpleNames.KeyedData))

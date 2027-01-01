@@ -596,4 +596,39 @@ public class AssertEqualityTests
     {
         Assert.Throws<AssertionFailedException>(() => Assert.NotEqual(1.0m, 1.001m, 2));
     }
+
+    [Test]
+    public void Equal_ComparesSequencesOfDifferentTypes()
+    {
+        var names = new List<string> { "b", "a" };
+        Assert.Equal(["a", "b"], names.Order());
+        Assert.Equal(new[] { "a", "b" }, names.Order());
+        Assert.Equal(names, new[] { "b", "a" });
+        Assert.Equal([], names.Where(static name => name == "c"));
+        Assert.Equal("ab", new[] { 'a', 'b' });
+        Assert.Equal(new[] { 'a', 'b' }, "ab");
+
+        var error = Assert.Throws<AssertionFailedException>(() => Assert.Equal(["a", "c"], names.Order()));
+        Assert.Contains("\"c\"", error.Message);
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(["a"], names.Order()));
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal("ab", new[] { 'a', 'c' }));
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal(new[] { "a" }, (IEnumerable<string>?)null));
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Equal(["x"], names.Order(), "custom")).Message);
+    }
+
+    [Test]
+    public void Equal_ReadsASingleUseSequenceOnce()
+    {
+        var reads = 0;
+        IEnumerable<int> Numbers()
+        {
+            reads++;
+            yield return 1;
+            yield return 2;
+        }
+
+        Assert.Equal([1, 2], Numbers());
+        Assert.Throws<AssertionFailedException>(() => Assert.Equal([1, 3], Numbers()));
+        Assert.Equal(2, reads);
+    }
 }

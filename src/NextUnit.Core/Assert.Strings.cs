@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using NextUnit.Internal;
 
 namespace NextUnit;
@@ -79,6 +81,47 @@ public static partial class Assert
         {
             throw new AssertionFailedException(
                 message ?? $"String contains the unexpected substring at index {index} (UTF-16).");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a string matches a regular expression.
+    /// </summary>
+    /// <param name="expectedPattern">The regular expression pattern.</param>
+    /// <param name="actual">The string to search.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the actual string is null or does not match.</exception>
+    public static void Matches([StringSyntax(StringSyntaxAttribute.Regex)] string expectedPattern, [NotNull] string? actual, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(expectedPattern);
+
+        if (actual is null || !Regex.IsMatch(actual, expectedPattern))
+        {
+            throw new AssertionFailedException(message ?? AssertionMessageFormatter.FormatStringCheck(
+                AssertionMessageFormatter.StringCheck.Pattern, expectedPattern, actual));
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a non-null string does not match a regular expression.
+    /// </summary>
+    /// <param name="unexpectedPattern">The regular expression pattern that must not match.</param>
+    /// <param name="actual">The string to search.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the actual string is null or matches.</exception>
+    public static void DoesNotMatch([StringSyntax(StringSyntaxAttribute.Regex)] string unexpectedPattern, [NotNull] string? actual, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(unexpectedPattern);
+
+        if (actual is null)
+        {
+            throw new AssertionFailedException(message ?? "Expected a non-null string.\nActual: <null>");
+        }
+
+        var match = Regex.Match(actual, unexpectedPattern);
+        if (match.Success)
+        {
+            throw new AssertionFailedException(message ?? $"String matches the unexpected pattern at index {match.Index} (UTF-16).");
         }
     }
 }
