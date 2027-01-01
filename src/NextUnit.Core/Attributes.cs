@@ -127,13 +127,12 @@ public sealed class ParallelLimitAttribute : Attribute
 /// </summary>
 /// <remarks>
 /// <para>
-/// When used without constraint keys, the test will not run in parallel with any other test
-/// marked with <see cref="NotInParallelAttribute"/>.
+/// When used without constraint keys, the test runs alone: no other test of the run is active.
 /// </para>
 /// <para>
 /// When used with constraint keys, the test will only be serialized with other tests that
-/// share at least one constraint key. This allows fine-grained control over which tests
-/// need exclusive access to shared resources.
+/// share at least one constraint key. Other tests can run at the same time. This allows
+/// fine-grained control over which tests need exclusive access to shared resources.
 /// </para>
 /// <example>
 /// <code>

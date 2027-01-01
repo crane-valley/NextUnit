@@ -446,44 +446,58 @@ internal sealed class TestExecutionEngine
                 await ExecuteSingleAsync(test, sink, cancellationToken).ConfigureAwait(false);
             }
         }
+        else if (batch.Sequences is { } sequences)
+        {
+            await ForEachAsync(sequences, async (tests, ct) =>
+            {
+                foreach (var test in tests)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await ExecuteSingleAsync(test, sink, ct).ConfigureAwait(false);
+                }
+            }, batch.MaxDegreeOfParallelism, cancellationToken).ConfigureAwait(false);
+        }
         else
         {
-            var options = new ParallelOptions
-            {
-                MaxDegreeOfParallelism = batch.MaxDegreeOfParallelism,
-                CancellationToken = cancellationToken
-            };
+            await ForEachAsync(batch.Tests, (test, ct) => ExecuteSingleAsync(test, sink, ct),
+                batch.MaxDegreeOfParallelism, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
-            // Parallel.ForEachAsync can surface just one worker error, or only the cancellation.
-            ConcurrentQueue<Exception>? faults = null;
-            try
+    private static async Task ForEachAsync<T>(
+        IEnumerable<T> work, Func<T, CancellationToken, Task> run, int maxDegree, CancellationToken cancellationToken)
+    {
+        var options = new ParallelOptions { MaxDegreeOfParallelism = maxDegree, CancellationToken = cancellationToken };
+
+        // Parallel.ForEachAsync can surface just one worker error, or only the cancellation.
+        ConcurrentQueue<Exception>? faults = null;
+        try
+        {
+            await Parallel.ForEachAsync(work, options, async (item, ct) =>
             {
-                await Parallel.ForEachAsync(batch.Tests, options, async (test, ct) =>
+                try
                 {
-                    try
-                    {
-                        await ExecuteSingleAsync(test, sink, ct).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        if (ExceptionHelper.IsCriticalFailure(ex) ||
-                            ex is not OperationCanceledException canceled ||
-                            !(IsRunCancellation(canceled, ct) || IsRunCancellation(canceled, cancellationToken)))
-                        {
-                            LazyInitializer.EnsureInitialized(ref faults)!.Enqueue(ex);
-                        }
-                        throw;
-                    }
-                }).ConfigureAwait(false);
-            }
-            catch when (faults is not null)
-            {
-                if (faults.Count == 1)
-                {
-                    ExceptionDispatchInfo.Capture(faults.Single()).Throw();
+                    await run(item, ct).ConfigureAwait(false);
                 }
-                throw new AggregateException("Parallel test execution failed.", faults);
+                catch (Exception ex)
+                {
+                    if (ExceptionHelper.IsCriticalFailure(ex) ||
+                        ex is not OperationCanceledException canceled ||
+                        !(IsRunCancellation(canceled, ct) || IsRunCancellation(canceled, cancellationToken)))
+                    {
+                        LazyInitializer.EnsureInitialized(ref faults)!.Enqueue(ex);
+                    }
+                    throw;
+                }
+            }).ConfigureAwait(false);
+        }
+        catch when (faults is not null)
+        {
+            if (faults.Count == 1)
+            {
+                ExceptionDispatchInfo.Capture(faults.Single()).Throw();
             }
+            throw new AggregateException("Parallel test execution failed.", faults);
         }
     }
 

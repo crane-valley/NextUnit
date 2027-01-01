@@ -166,8 +166,7 @@ internal sealed class ParallelScheduler
                     MaxDegreeOfParallelism = 1,
                     IsSerial = true,
                     IsSkipBatch = true,
-                    ParallelGroup = null,
-                    ConstraintKeys = Array.Empty<string>()
+                    ParallelGroup = null
                 };
             }
 
@@ -200,8 +199,7 @@ internal sealed class ParallelScheduler
                 HasUnresolvedDependencies = true,
                 MaxDegreeOfParallelism = 1,
                 IsSerial = true,
-                ParallelGroup = null,
-                ConstraintKeys = []
+                ParallelGroup = null
             };
         }
     }
@@ -216,8 +214,7 @@ internal sealed class ParallelScheduler
             MaxDegreeOfParallelism = serial ? 1 : parallel.ParallelLimit ?? _globalMaxDegreeOfParallelism,
             IsSerial = serial,
             IsSkipBatch = skip,
-            ParallelGroup = serial ? null : parallel.ParallelGroup,
-            ConstraintKeys = !skip && parallel.NotInParallel ? parallel.ConstraintKeys.Distinct().ToArray() : []
+            ParallelGroup = serial ? null : parallel.ParallelGroup
         };
     }
 
@@ -276,14 +273,24 @@ internal sealed class ParallelScheduler
         {
             result.Add(Batch(serial, 1, serial: true));
         }
-        if (keyed.Count > 0)
+        if (keyed.Count == 0)
         {
-            AddSerialGroups(keyed, result, token);
+            foreach (var group in parallel.GroupBy(t => t.Parallel.ParallelLimit ?? maxDegree))
+            {
+                token.ThrowIfCancellationRequested();
+                result.Add(Batch(group.ToList(), group.Key));
+            }
+            return result;
         }
-        foreach (var group in parallel.GroupBy(t => t.Parallel.ParallelLimit ?? maxDegree))
+
+        var sequences = LinkByKey(keyed, token)
+            .Concat<IReadOnlyList<TestCaseDescriptor>>(parallel.Select(static t => new[] { t }))
+            .OrderByDescending(static s => s[0].Priority);
+        foreach (var group in sequences.GroupBy(s => s.Min(static t => t.Parallel.ParallelLimit) ?? maxDegree))
         {
             token.ThrowIfCancellationRequested();
-            result.Add(Batch(group.ToList(), group.Key));
+            var members = group.ToList();
+            result.Add(Batch(members.SelectMany(static s => s).ToList(), group.Key, sequences: members));
         }
         return result;
     }
@@ -304,16 +311,16 @@ internal sealed class ParallelScheduler
     }
 
     private static TestBatch Batch(List<TestCaseDescriptor> tests, int limit,
-        bool serial = false, string? group = null, IReadOnlyList<string>? keys = null) => new()
+        bool serial = false, string? group = null, IReadOnlyList<IReadOnlyList<TestCaseDescriptor>>? sequences = null) => new()
         {
             Tests = tests,
             MaxDegreeOfParallelism = limit,
             IsSerial = serial,
             ParallelGroup = group,
-            ConstraintKeys = keys ?? []
+            Sequences = sequences
         };
 
-    private static void AddSerialGroups(List<TestCaseDescriptor> tests, List<TestBatch> result, CancellationToken token)
+    private static IEnumerable<List<TestCaseDescriptor>> LinkByKey(List<TestCaseDescriptor> tests, CancellationToken token)
     {
         var parents = new int[tests.Count];
         Array.Fill(parents, -1);
@@ -358,27 +365,18 @@ internal sealed class ParallelScheduler
             }
         }
 
-        var groups = new Dictionary<int, (List<TestCaseDescriptor> Cases, List<string> Keys)>();
+        var sequences = new Dictionary<int, List<TestCaseDescriptor>>();
         for (var i = 0; i < tests.Count; i++)
         {
             token.ThrowIfCancellationRequested();
             var root = Find(i);
-            if (!groups.TryGetValue(root, out var group))
+            if (!sequences.TryGetValue(root, out var sequence))
             {
-                group = (new List<TestCaseDescriptor>(-parents[root]), []);
-                groups.Add(root, group);
-                result.Add(Batch(group.Cases, 1, serial: true, keys: group.Keys));
+                sequences.Add(root, sequence = new List<TestCaseDescriptor>(-parents[root]));
             }
-            group.Cases.Add(tests[i]);
-            foreach (var key in tests[i].Parallel.ConstraintKeys)
-            {
-                token.ThrowIfCancellationRequested();
-                if (owner.Remove(key))
-                {
-                    group.Keys.Add(key);
-                }
-            }
+            sequence.Add(tests[i]);
         }
+        return sequences.Values;
     }
 
     private static bool AreDependenciesComplete(
@@ -426,5 +424,5 @@ internal sealed class TestBatch
 
     public required string? ParallelGroup { get; init; }
 
-    public required IReadOnlyList<string> ConstraintKeys { get; init; }
+    public IReadOnlyList<IReadOnlyList<TestCaseDescriptor>>? Sequences { get; init; }
 }

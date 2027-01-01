@@ -1394,9 +1394,20 @@ separate test; the test belongs to the class that declares the attribute.
 NextUnit runs tests in parallel by default for maximum performance:
 
 ```csharp
-// This class's tests run serially (not in parallel with each other)
+// Each test of this class runs alone
 [NotInParallel]
 public class SerialTests
+{
+    [Test]
+    public void Test1() { }
+
+    [Test]
+    public void Test2() { }
+}
+
+// These tests never overlap with a test that has the same key, but can run next to others
+[NotInParallel("orders.db")]
+public class OrderTests
 {
     [Test]
     public void Test1() { }
@@ -1417,9 +1428,11 @@ public class LimitedParallelTests
 }
 ```
 
+Prefer a key when you know what the tests share. Without one, nothing else runs at the same time,
+which slows down a large suite.
+
 `[NotInParallel]` takes precedence over `[ParallelGroup]`, including when one attribute is inherited.
-The scheduler runs those tests in serial batches. Other members of the parallel group can still run
-together.
+Other members of the parallel group can still run together.
 
 ## Test Dependencies
 

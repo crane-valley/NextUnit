@@ -415,6 +415,44 @@ public sealed class TestExecutionEngineTests
     }
 
     [Test]
+    [Timeout(30_000)]
+    public async Task KeyedTests_ExcludeEachOtherButNotOtherTestsAsync(CancellationToken cancellationToken)
+    {
+        var active = 0;
+        var overlap = false;
+        var keyedStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plainStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestCaseDescriptor Create(string id, TestMethodDelegate body, params string[] keys) => TestCaseDescriptorBuilder
+            .For<SampleTestClass>(id)
+            .WithParallel(new ParallelInfo { ParallelLimit = 2, NotInParallel = keys.Length != 0, ConstraintKeys = keys })
+            .WithMethod(body)
+            .Build();
+        async Task KeyedAsync(object instance, CancellationToken token)
+        {
+            overlap |= Interlocked.Increment(ref active) != 1;
+            keyedStarted.TrySetResult();
+            await plainStarted.Task.WaitAsync(token);
+            Interlocked.Decrement(ref active);
+        }
+
+        var sink = new RecordingSink();
+        await new TestExecutionEngine().RunAsync(
+            [
+                Create("keyed.1", KeyedAsync, "db"),
+                Create("keyed.2", KeyedAsync, "db"),
+                Create("plain", async (_, token) =>
+                {
+                    await keyedStarted.Task.WaitAsync(token);
+                    plainStarted.SetResult();
+                })
+            ],
+            sink, cancellationToken);
+
+        Assert.Equal(3, sink.Passed.Count);
+        Assert.False(overlap);
+    }
+
+    [Test]
     public async Task SerialBatch_DoesNotStartTestsAfterCancellationAsync()
     {
         using var cts = new CancellationTokenSource();

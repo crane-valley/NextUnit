@@ -662,13 +662,10 @@ the default a test inherits when neither its method nor its class declares one -
 declaration replaces it with a larger value as readily as with a smaller one, so a class declaring
 `[ParallelLimit(8)]` runs 8. `Scope` has no counterpart at all: MSTest defaults to `ClassLevel`, which
 runs classes in parallel but the methods within one sequentially, whereas NextUnit schedules
-individual tests and so runs siblings in the same class concurrently. There is no exact `ClassLevel`
-equivalent: a constraint key of the class's own -- `[NotInParallel("OrderServiceTests")]` -- does
-serialize that class against itself, and it keeps the class out of the one serial group that bare
-`[NotInParallel]` shares with every other unkeyed test, but the run executes one batch at a time, so
-a serialized class does not overlap with the rest of the suite either way. Both forms are therefore
-stronger than `ClassLevel`. The key changes only how the serialized tests are grouped: keyed tests
-form their own batch instead of joining the single batch every unkeyed `[NotInParallel]` test shares.
+individual tests and so runs siblings in the same class concurrently. To get `ClassLevel` for one
+class, give it a constraint key of its own, such as `[NotInParallel("OrderServiceTests")]`. Its tests
+then run one at a time while other classes continue. A bare `[NotInParallel]` is stronger: nothing else
+runs at the same time.
 
 MSTest has no built-in ordering. NextUnit expresses order as a dependency or a priority:
 
