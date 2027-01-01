@@ -65,6 +65,7 @@ public static partial class Assert
     /// <remarks>
     /// Two sequences are equal when they have equal elements in the same order. Elements that are
     /// arrays or lists are compared the same way. Other elements use their own equality.
+    /// Two arrays must also have the same number of dimensions and the same lengths.
     /// </remarks>
     /// <typeparam name="T">The type of values to compare.</typeparam>
     /// <param name="expected">The expected value.</param>

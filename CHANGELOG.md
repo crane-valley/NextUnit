@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 4.3.0
+
+`Assert.Equal` can now fail for two arrays with the same elements and different dimensions, such as
+`int[2, 3]` and `int[3, 2]` or `int[6]`. Correct the expected array. If only the elements matter,
+compare `expected.Cast<int>()` with `actual.Cast<int>()`.
+
 ### Changed
 
+- **Breaking:** `Assert.Equal` requires two arrays to have the same number of dimensions and the same
+  lengths, and shows both shapes when they differ. The position of a different element in a
+  multi-dimensional array has one index per dimension, such as `[1, 1]` instead of `[4]`.
 - `Assert.Equal` compares [arrays and lists inside a sequence](docs/GETTING_STARTED.md#collection-assertions)
   by their elements, so two equal `int[][]` or `List<byte[]>` values pass. The message gives the
   position inside the inner sequence, such as `[1][2]`.

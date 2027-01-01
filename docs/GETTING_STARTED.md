@@ -961,6 +961,16 @@ compared by reference.
 Other elements use their own equality. This includes inner sets, dictionaries, queries and
 `GroupBy` results.
 
+Two arrays must also have the same number of dimensions and the same lengths. An `int[2, 3]` differs
+from an `int[3, 2]` and from an `int[6]` with the same elements, and the message shows both shapes:
+
+```text
+Expected shape: Int32[2, 3]
+Actual shape:   Int32[3, 2]
+```
+
+To compare only the elements, flatten both sides: `Assert.Equal(grid.Cast<int>(), other.Cast<int>())`.
+
 Two `byte[]` or `List<byte>` values that differ show the bytes around the first difference in hex:
 
 ```text
