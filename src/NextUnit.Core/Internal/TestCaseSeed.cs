@@ -21,6 +21,7 @@ internal sealed class TestCaseSeed
         DependencyInfos = descriptor.DependencyInfos;
         IsSkipped = descriptor.IsSkipped;
         SkipReason = descriptor.SkipReason;
+        SkipCondition = descriptor.SkipCondition;
         IsExplicit = descriptor.IsExplicit;
         ExplicitReason = descriptor.ExplicitReason;
         Categories = descriptor.Categories;
@@ -50,6 +51,7 @@ internal sealed class TestCaseSeed
         DependencyInfos = descriptor.DependencyInfos;
         IsSkipped = descriptor.IsSkipped;
         SkipReason = descriptor.SkipReason;
+        SkipCondition = descriptor.SkipCondition;
         IsExplicit = descriptor.IsExplicit;
         ExplicitReason = descriptor.ExplicitReason;
         Categories = descriptor.Categories;
@@ -79,6 +81,7 @@ internal sealed class TestCaseSeed
         DependencyInfos = descriptor.DependencyInfos;
         IsSkipped = descriptor.IsSkipped;
         SkipReason = descriptor.SkipReason;
+        SkipCondition = descriptor.SkipCondition;
         IsExplicit = descriptor.IsExplicit;
         ExplicitReason = descriptor.ExplicitReason;
         Categories = descriptor.Categories;
@@ -122,6 +125,8 @@ internal sealed class TestCaseSeed
     public bool IsSkipped { get; }
 
     public string? SkipReason { get; }
+
+    private Func<string?>? SkipCondition { get; }
 
     public bool IsExplicit { get; }
 
@@ -201,6 +206,7 @@ internal sealed class TestCaseSeed
             DependencyInfos = DependencyInfos,
             IsSkipped = IsSkipped || row?.SkipReason is not null,
             SkipReason = SkipReason ?? row?.SkipReason,
+            SkipCondition = SkipCondition,
             IsExplicit = IsExplicit,
             ExplicitReason = ExplicitReason,
             Arguments = reference is null ? arguments : null,
@@ -236,6 +242,7 @@ internal sealed class TestCaseSeed
             DependencyInfos = DependencyInfos,
             IsSkipped = IsSkipped,
             SkipReason = SkipReason,
+            SkipCondition = SkipCondition,
             IsExplicit = IsExplicit,
             ExplicitReason = ExplicitReason,
             Categories = Categories,

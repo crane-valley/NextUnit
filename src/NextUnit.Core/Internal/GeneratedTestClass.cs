@@ -36,6 +36,8 @@ public abstract class GeneratedTestClass
 
     public virtual RetryPolicyFactoryDelegate? GetRetryPolicyFactory(int method) => null;
 
+    public virtual Func<string?>? GetSkipCondition(int method) => null;
+
     [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     public virtual Type? GetDisplayNameFormatter(int method) => null;
 

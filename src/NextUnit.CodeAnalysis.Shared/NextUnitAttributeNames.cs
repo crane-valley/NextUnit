@@ -58,6 +58,7 @@ internal static class NextUnitAttributeNames
         public const string Timeout = "TimeoutAttribute";
 
         public const string Retry = "RetryAttribute";
+        public const string SkipCondition = "SkipConditionAttribute";
 
         public const string Culture = "CultureAttribute";
         public const string UICulture = "UICultureAttribute";

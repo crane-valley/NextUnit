@@ -99,7 +99,8 @@ arguments, display names, skip reasons and source paths. Public UIDs include pub
 | `deferredGroup` | `runtimeRequired` is true. Rows appear only during execution. The UID selects the group. |
 | `unavailable` | Check the registration. There is no usable single-test replay target. |
 
-Statically skipped cases have `skipped: true` and `replayable: false`. Duplicate or
+Statically skipped cases have `skipped: true` and `replayable: false`. Discovery does not evaluate
+[skip conditions](GETTING_STARTED.md#skip-on-a-condition). Duplicate or
 invalid UIDs fail the export. Discard the file on a nonzero exit. A true `replayable`
 flag describes this discovery. Keep the same filters, including `--explicit` when needed.
 The runner still validates the UID, filters and current data on replay.

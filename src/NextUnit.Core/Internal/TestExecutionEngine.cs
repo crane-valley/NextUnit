@@ -78,12 +78,14 @@ internal sealed class TestExecutionEngine
     {
         _outputLimit = TestOutputCapture.ResolveLimit();
         var testCasesList = testCases.ToList();
+        var unsuccessfulMethods = new HashSet<TestCaseId>();
+        var conditionBlockedTest = testCasesList.Exists(static test => test.SkipCondition is not null) &&
+            await ApplySkipConditionsAsync(testCasesList, unsuccessfulMethods, sink, cancellationToken).ConfigureAwait(false);
 
         // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
-        HashSet<TestCaseId>? unsuccessfulMethods = null;
         if (testCasesList.Exists(RequiresDeferredExpansion))
         {
-            (testCasesList, unsuccessfulMethods) = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
+            testCasesList = await ExpandDeferredDataSourcesAsync(testCasesList, unsuccessfulMethods, sink, cancellationToken).ConfigureAwait(false);
         }
 
         var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
@@ -105,7 +107,7 @@ internal sealed class TestExecutionEngine
         try
         {
             Exception? setupFailure = null;
-            if (testCasesList.Count != 0)
+            if (testCasesList.Count != 0 && !(conditionBlockedTest && testCasesList.TrueForAll(static test => test.IsSkipped)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // An after-only scope still needs teardown, as does a setup that fails partway.
@@ -208,6 +210,59 @@ internal sealed class TestExecutionEngine
         }
     }
 
+    private static async ValueTask<bool> ApplySkipConditionsAsync(
+        List<TestCaseDescriptor> tests,
+        HashSet<TestCaseId> unsuccessfulMethods,
+        ITestExecutionSink sink,
+        CancellationToken cancellationToken)
+    {
+        var results = new Dictionary<object, (string? Reason, Exception? Failure)>();
+        var failed = new HashSet<TestCaseDescriptor>();
+        var blockedTest = false;
+        for (var i = 0; i < tests.Count; i++)
+        {
+            if (tests[i] is not { IsSkipped: false, SkipCondition: { } condition } test)
+            {
+                continue;
+            }
+
+            var key = (object?)test.MethodMetadata ?? condition;
+            if (!results.TryGetValue(key, out var result))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    result = (condition(), null);
+                }
+                catch (Exception ex) when (
+                    !ExceptionHelper.IsCriticalFailure(ex) &&
+                    !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
+                {
+                    result = (null, ex);
+                }
+
+                results.Add(key, result);
+            }
+
+            if (result.Failure is { } failure)
+            {
+                await ReportFinalExceptionAsync(test, sink, failure, cancellationToken, forceError: true).ConfigureAwait(false);
+                unsuccessfulMethods.Add(test.Id);
+                unsuccessfulMethods.Add(DependencyGraph.GetMethodId(test.Id));
+                failed.Add(test);
+                blockedTest = true;
+            }
+            else if (result.Reason is { } reason)
+            {
+                tests[i] = test.WithSkipReason(reason);
+                blockedTest = true;
+            }
+        }
+
+        tests.RemoveAll(failed.Contains);
+        return blockedTest;
+    }
+
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
         RunCancellationClassifier.IsRunCancellation(exception, cancellationToken);
 
@@ -248,13 +303,13 @@ internal sealed class TestExecutionEngine
         return true;
     }
 
-    private static async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
+    private static async ValueTask<List<TestCaseDescriptor>> ExpandDeferredDataSourcesAsync(
         List<TestCaseDescriptor> testCases,
+        HashSet<TestCaseId> unsuccessfulMethods,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
         var expanded = new List<TestCaseDescriptor>(testCases.Count);
-        HashSet<TestCaseId>? unsuccessfulMethods = null;
 
         foreach (var testCase in testCases)
         {
@@ -278,7 +333,7 @@ internal sealed class TestExecutionEngine
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
                 await ReportFinalExceptionAsync(testCase, sink, ex, cancellationToken, forceError: true).ConfigureAwait(false);
-                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
+                unsuccessfulMethods.Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -289,7 +344,7 @@ internal sealed class TestExecutionEngine
                     testCase.WithSkipReason(
                         $"The deferred data source '{testCase.DeferredDataSource!.DataSourceName}' produced no rows."))
                     .ConfigureAwait(false);
-                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
+                unsuccessfulMethods.Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -297,7 +352,7 @@ internal sealed class TestExecutionEngine
             expanded.AddRange(rows);
         }
 
-        return (expanded, unsuccessfulMethods);
+        return expanded;
     }
 
     private static bool RequiresDeferredExpansion(TestCaseDescriptor testCase) =>
@@ -690,7 +745,6 @@ internal sealed class TestExecutionEngine
                     cancellationToken).ConfigureAwait(false);
                 policy = decision.Policy;
 
-                // The run can be cancelled while the policy decides.
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (decision.PolicyFailure is not null)

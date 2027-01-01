@@ -209,6 +209,7 @@ public static class GeneratedTestPlan
             DependencyInfos = settings.DependencyInfos,
             IsSkipped = settings.IsSkipped,
             SkipReason = settings.SkipReason,
+            SkipCondition = settings.SkipCondition,
             IsExplicit = settings.IsExplicit,
             ExplicitReason = settings.ExplicitReason,
             Categories = settings.Categories,
@@ -252,6 +253,7 @@ public static class GeneratedTestPlan
             DependencyInfos = settings.DependencyInfos,
             IsSkipped = settings.IsSkipped,
             SkipReason = settings.SkipReason,
+            SkipCondition = settings.SkipCondition,
             IsExplicit = settings.IsExplicit,
             ExplicitReason = settings.ExplicitReason,
             Categories = settings.Categories,
@@ -290,6 +292,7 @@ public static class GeneratedTestPlan
             DependencyInfos = settings.DependencyInfos,
             IsSkipped = settings.IsSkipped,
             SkipReason = settings.SkipReason,
+            SkipCondition = settings.SkipCondition,
             IsExplicit = settings.IsExplicit,
             ExplicitReason = settings.ExplicitReason,
             Categories = settings.Categories,
@@ -482,7 +485,7 @@ public static class GeneratedTestPlan
         out int? repeat)
     {
         repeat = null;
-        bool noInstance = false, notInParallel = false, skipped = false, isExplicit = false, keyed = false;
+        bool noInstance = false, notInParallel = false, skipped = false, skipCondition = false, isExplicit = false, keyed = false;
         bool output = false, context = false, flaky = false, retryPolicy = false, formatter = false;
         string? parallelGroup = null, skipReason = null, explicitReason = null, flakyReason = null;
         string? culture = null, uiCulture = null, template = null;
@@ -527,6 +530,9 @@ public static class GeneratedTestPlan
                     break;
                 case TestPlanText.SkipReason:
                     skipReason = ReadText(value);
+                    break;
+                case TestPlanText.SkipCondition:
+                    skipCondition = true;
                     break;
                 case TestPlanText.Explicit:
                     isExplicit = true;
@@ -604,6 +610,7 @@ public static class GeneratedTestPlan
             DependencyInfos = dependencies?.ToArray() ?? [],
             IsSkipped = skipped,
             SkipReason = skipReason,
+            SkipCondition = skipCondition ? target.GetSkipCondition(method) : null,
             IsExplicit = isExplicit,
             ExplicitReason = explicitReason,
             IsKeyedRow = keyed,

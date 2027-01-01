@@ -141,6 +141,7 @@ public sealed class TestCaseDescriptor
         DependencyInfos = other.DependencyInfos;
         IsSkipped = other.IsSkipped;
         SkipReason = other.SkipReason;
+        SkipCondition = other.SkipCondition;
         IsExplicit = other.IsExplicit;
         ExplicitReason = other.ExplicitReason;
         Arguments = other.Arguments;
@@ -196,6 +197,8 @@ public sealed class TestCaseDescriptor
     public bool IsSkipped { get; init; }
 
     public string? SkipReason { get; init; }
+
+    internal Func<string?>? SkipCondition { get; init; }
 
     public bool IsExplicit { get; init; }
 
@@ -282,6 +285,8 @@ public sealed class TestDataDescriptor
     public bool IsSkipped { get; init; }
 
     public string? SkipReason { get; init; }
+
+    internal Func<string?>? SkipCondition { get; init; }
 
     public bool IsExplicit { get; init; }
 
@@ -395,6 +400,8 @@ public sealed class CombinedDataSourceDescriptor
 
     public string? SkipReason { get; init; }
 
+    internal Func<string?>? SkipCondition { get; init; }
+
     public bool IsExplicit { get; init; }
 
     public string? ExplicitReason { get; init; }
@@ -461,6 +468,8 @@ public sealed class ClassDataSourceDescriptor
     public bool IsSkipped { get; init; }
 
     public string? SkipReason { get; init; }
+
+    internal Func<string?>? SkipCondition { get; init; }
 
     public bool IsExplicit { get; init; }
 

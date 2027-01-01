@@ -174,6 +174,12 @@ internal sealed class TestPlanEmitter(string prefix = "")
 
         Flag(TestPlanText.Skipped, test.IsSkipped);
         Text(TestPlanText.SkipReason, test.SkipReason);
+        if (test.SkipCondition is { } condition)
+        {
+            Flag(TestPlanText.SkipCondition, true);
+            target.SkipConditions.Add((target.MethodCount, $"static () => {condition}"));
+        }
+
         Flag(TestPlanText.Explicit, test.IsExplicit);
         Text(TestPlanText.ExplicitReason, test.ExplicitReason);
         Flag(TestPlanText.KeyedRow, test.HasKeyedData);
@@ -364,6 +370,7 @@ internal sealed class TestPlanEmitter(string prefix = "")
 
         EmitOverride("object?[] GetArguments(int call) => call switch", calls.Arguments, "call");
         EmitOverride("global::NextUnit.Internal.RetryPolicyFactoryDelegate? GetRetryPolicyFactory(int method) => method switch", calls.RetryPolicies, "method");
+        EmitOverride("global::System.Func<string?>? GetSkipCondition(int method) => method switch", calls.SkipConditions, "method");
         EmitOverride(
             "global::System.Type? GetDisplayNameFormatter(int method) => method switch", calls.DisplayNameFormatters, "method",
             "[return: global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]");
@@ -434,6 +441,7 @@ internal sealed class TestPlanEmitter(string prefix = "")
         public List<(int, string)> Arguments { get; } = [];
         public List<SourceCode> Sources { get; } = [];
         public List<(int, string)> RetryPolicies { get; } = [];
+        public List<(int, string)> SkipConditions { get; } = [];
         public List<(int, string)> DisplayNameFormatters { get; } = [];
         public int MethodCount { get; set; }
         public bool RequiresInstance { get; set; }
