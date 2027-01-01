@@ -43,7 +43,7 @@ every NextUnit block is compiled in CI, so what you see is what the compiler acc
 | `[Parallelize(Workers = n)]` | `[ParallelLimit(n)]` | Applies at assembly, class, or method level; see [Parallelism and ordering](#parallelism-and-ordering) |
 | `[DescriptionAttribute]` | `[DisplayName]` | Changes the reported name |
 | `Assert.AreEqual` | `Assert.Equal` | Same argument order |
-| `StringAssert.*` | `Assert.StartsWith`, `EndsWith`, `Contains` | |
+| `StringAssert.*` | `Assert.StartsWith`, `EndsWith`, `Contains`, `Matches` | |
 | `CollectionAssert.*` | `Assert.Contains`, `Equivalent`, `Subset`, `Empty` | |
 
 ## Project setup
@@ -493,6 +493,8 @@ MSTest splits assertions across `Assert`, `StringAssert`, and `CollectionAssert`
 | `StringAssert.StartsWith(text, prefix)` | `Assert.StartsWith(prefix, text)` |
 | `StringAssert.EndsWith(text, suffix)` | `Assert.EndsWith(suffix, text)` |
 | `StringAssert.Contains(text, part)` | `Assert.Contains(part, text)` |
+| `StringAssert.Matches(text, regex)` | `Assert.Matches(pattern, text)` |
+| `Assert.IsInstanceOfType<T>(value)` | `Assert.IsAssignableFrom<T>(value)` |
 | `CollectionAssert.Contains(items, item)` | `Assert.Contains(item, items)` |
 | `CollectionAssert.DoesNotContain(items, item)` | `Assert.DoesNotContain(item, items)` |
 | `CollectionAssert.AreEquivalent(expected, actual)` | `Assert.Equivalent(expected, actual)` |

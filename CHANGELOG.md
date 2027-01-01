@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   New templates, shared diagnostics and JSON/HTML report runs
   [require confirmation](docs/GETTING_STARTED.md#positional-uid-safety)
   with `--nextunit-allow-positional` for those selections. See the [agent example](samples/replay-failure.py).
+- Add `Assert.IsType<T>` and `Assert.IsAssignableFrom<T>`, which return the checked value, and
+  `Assert.Matches` and `Assert.DoesNotMatch` for [regular expressions](docs/GETTING_STARTED.md#string-assertions).
+- Compare sequences of different types with `Assert.Equal`, such as a collection expression and a query.
+- Pass a `bool?` to `Assert.True` and `Assert.False`. A null value fails.
 
 ### Performance
 
@@ -62,6 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original traits without adding them to a shared test case.
 - Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery, request-only
   MTP filters and other CLI selections retain their existing provider order.
+- Pass one null argument for `[Arguments(null)]`. It used to supply no values and report `NU0004`.
+- Let the compiler know that a value is not null after `Assert.NotNull`, `Assert.True(x is not null)`
+  and similar checks, so no `!` is needed.
 
 ## [4.2.0] - 2026-12-26
 

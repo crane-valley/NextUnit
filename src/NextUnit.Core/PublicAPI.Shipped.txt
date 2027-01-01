@@ -4,7 +4,7 @@ NextUnit.AfterAttribute.AfterAttribute(NextUnit.LifecycleScope scope) -> void
 NextUnit.AfterAttribute.Scope.get -> NextUnit.LifecycleScope
 NextUnit.ArgumentsAttribute
 NextUnit.ArgumentsAttribute.Arguments.get -> object?[]!
-NextUnit.ArgumentsAttribute.ArgumentsAttribute(params object?[]! args) -> void
+NextUnit.ArgumentsAttribute.ArgumentsAttribute(params object?[]? args) -> void
 NextUnit.Artifact
 NextUnit.Artifact.Artifact() -> void
 NextUnit.Artifact.Description.get -> string?

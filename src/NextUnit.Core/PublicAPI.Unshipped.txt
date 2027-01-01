@@ -23,6 +23,13 @@ NextUnit.TestDataValue<T>.Data.get -> T
 NextUnit.TestDataValue<T>.Key.get -> string!
 NextUnit.TestDataValue<T>.TestDataValue(string! key, string! version, T data) -> void
 NextUnit.TestDataValue<T>.Version.get -> string!
+static NextUnit.Assert.DoesNotMatch(string! unexpectedPattern, string? actual, string? message = null) -> void
+static NextUnit.Assert.Equal<T>(System.Collections.Generic.IEnumerable<T>? expected, System.Collections.Generic.IEnumerable<T>? actual, string? message = null) -> void
+static NextUnit.Assert.False(bool? condition, string? message = null) -> void
+static NextUnit.Assert.IsAssignableFrom<T>(object? actual, string? message = null) -> T
+static NextUnit.Assert.IsType<T>(object? actual, string? message = null) -> T
+static NextUnit.Assert.Matches(string! expectedPattern, string? actual, string? message = null) -> void
+static NextUnit.Assert.True(bool? condition, string? message = null) -> void
 static NextUnit.Internal.GeneratedTestPlan.ReadCases(System.ReadOnlySpan<byte> plan, int count, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.TestCaseDescriptor![]!
 static NextUnit.Internal.GeneratedTestPlan.ReadMethods(System.ReadOnlySpan<byte> plan, int count) -> NextUnit.Internal.TestMethodMetadata![]!
 static NextUnit.Internal.GeneratedTestPlan.ReadSources(System.ReadOnlySpan<byte> plan, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, System.Type![]![]! parameterTypes, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.GeneratedTestSources!

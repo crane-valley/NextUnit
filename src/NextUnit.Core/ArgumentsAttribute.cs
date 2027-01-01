@@ -26,10 +26,10 @@ public sealed class ArgumentsAttribute : Attribute
     /// <summary>
     /// Initializes a new instance of the <see cref="ArgumentsAttribute"/> class.
     /// </summary>
-    /// <param name="args">The arguments to pass to the test method.</param>
-    public ArgumentsAttribute(params object?[] args)
+    /// <param name="args">The arguments to pass to the test method. <c>[Arguments(null)]</c> passes one null argument.</param>
+    public ArgumentsAttribute(params object?[]? args)
     {
-        Arguments = args;
+        Arguments = args ?? [null];
     }
 
     /// <summary>

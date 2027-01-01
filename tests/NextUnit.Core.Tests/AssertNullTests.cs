@@ -41,4 +41,20 @@ public class AssertNullTests
         var ex = Assert.Throws<AssertionFailedException>(() => Assert.NotNull(null, "must not be null"));
         Assert.Equal("must not be null", ex.Message);
     }
+
+    [Test]
+    public void PassedChecks_RemoveTheNullWarning()
+    {
+        string? text = Environment.NewLine.Length > 0 ? "text" : null;
+        Assert.NotNull(text);
+        Assert.Equal(4, text.Length);
+
+        string? other = Environment.NewLine.Length > 0 ? "other" : null;
+        Assert.True(other is not null);
+        Assert.Equal(5, other.Length);
+
+        string? third = Environment.NewLine.Length > 0 ? "third" : null;
+        Assert.False(third is null);
+        Assert.Equal(5, third.Length);
+    }
 }

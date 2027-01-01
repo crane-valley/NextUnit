@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace NextUnit;
 
@@ -106,6 +108,31 @@ public static partial class Assert
             throw new AssertionFailedException(
                 message ?? $"Expected: {DescribeEqualityValue(expected)}; Actual: {DescribeEqualityValue(actual)}");
         }
+    }
+
+    /// <summary>
+    /// Verifies that two sequences contain equal elements in the same order.
+    /// The sequences can have different types, such as an array and the result of a query.
+    /// </summary>
+    /// <typeparam name="T">The type of elements in the sequences.</typeparam>
+    /// <param name="expected">The expected sequence.</param>
+    /// <param name="actual">The actual sequence.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the sequences are not equal.</exception>
+    [OverloadResolutionPriority(-1)]
+    [SuppressMessage("ApiDesign", "RS0026", Justification = "The lower priority keeps existing calls on Equal<T>(T, T).")]
+    public static void Equal<T>(IEnumerable<T>? expected, IEnumerable<T>? actual, string? message = null)
+    {
+        if (expected is string && actual is not (null or string))
+        {
+            expected = expected.ToArray();
+        }
+        else if (actual is string && expected is not (null or string))
+        {
+            actual = actual.ToArray();
+        }
+
+        Equal<IEnumerable<T>?>(expected, actual, message);
     }
 
     // Quoting tells the text "<null>" apart from the null marker.

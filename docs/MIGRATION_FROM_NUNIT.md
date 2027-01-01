@@ -566,6 +566,9 @@ expected value.
 | `Assert.That(items, Is.SubsetOf(other))` | `Assert.Subset(items, other)` |
 | `Assert.That(text, Does.StartWith(prefix))` | `Assert.StartsWith(prefix, text)` |
 | `Assert.That(text, Does.Contain(part))` | `Assert.Contains(part, text)` |
+| `Assert.That(text, Does.Match(pattern))` | `Assert.Matches(pattern, text)` |
+| `Assert.That(value, Is.TypeOf<T>())` | `Assert.IsType<T>(value)` |
+| `Assert.That(value, Is.InstanceOf<T>())` | `Assert.IsAssignableFrom<T>(value)` |
 | `Assert.Throws<T>(() => ...)` | `Assert.Throws<T>(() => ...)` (matches subtypes too) |
 | `Assert.ThrowsAsync<T>(async () => ...)` | `await Assert.ThrowsAsync<T>(async () => ...)` |
 | `Assert.Fail(message)` | `Assert.Fail(message)` |

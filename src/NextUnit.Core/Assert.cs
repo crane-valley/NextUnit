@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace NextUnit;
 
 /// <summary>
@@ -11,11 +13,26 @@ public static partial class Assert
     /// <param name="condition">The condition to verify.</param>
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the condition is false.</exception>
-    public static void True(bool condition, string? message = null)
+    public static void True([DoesNotReturnIf(false)] bool condition, string? message = null)
     {
         if (!condition)
         {
             throw new AssertionFailedException(message ?? "Expected true but was false.");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a nullable condition is true.
+    /// </summary>
+    /// <param name="condition">The condition to verify. A null value fails the assertion.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the condition is null or false.</exception>
+    [SuppressMessage("ApiDesign", "RS0026", Justification = "A bool argument still binds to the bool overload.")]
+    public static void True([NotNull] bool? condition, string? message = null)
+    {
+        if (condition != true)
+        {
+            throw new AssertionFailedException(message ?? $"Expected true but was {(condition is null ? "null" : "false")}.");
         }
     }
 
@@ -25,11 +42,26 @@ public static partial class Assert
     /// <param name="condition">The condition to verify.</param>
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the condition is true.</exception>
-    public static void False(bool condition, string? message = null)
+    public static void False([DoesNotReturnIf(true)] bool condition, string? message = null)
     {
         if (condition)
         {
             throw new AssertionFailedException(message ?? "Expected false but was true.");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a nullable condition is false.
+    /// </summary>
+    /// <param name="condition">The condition to verify. A null value fails the assertion.</param>
+    /// <param name="message">Optional custom message to display if the assertion fails.</param>
+    /// <exception cref="AssertionFailedException">Thrown when the condition is null or true.</exception>
+    [SuppressMessage("ApiDesign", "RS0026", Justification = "A bool argument still binds to the bool overload.")]
+    public static void False([NotNull] bool? condition, string? message = null)
+    {
+        if (condition != false)
+        {
+            throw new AssertionFailedException(message ?? $"Expected false but was {(condition is null ? "null" : "true")}.");
         }
     }
 
@@ -53,7 +85,7 @@ public static partial class Assert
     /// <param name="value">The value to verify.</param>
     /// <param name="message">Optional custom message to display if the assertion fails.</param>
     /// <exception cref="AssertionFailedException">Thrown when the value is null.</exception>
-    public static void NotNull(object? value, string? message = null)
+    public static void NotNull([NotNull] object? value, string? message = null)
     {
         if (value is null)
         {
@@ -129,7 +161,7 @@ public static partial class Assert
     /// </summary>
     /// <param name="message">Optional custom message describing the failure.</param>
     /// <exception cref="AssertionFailedException">Always thrown.</exception>
-    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    [DoesNotReturn]
     public static void Fail(string? message = null)
     {
         throw new AssertionFailedException(message ?? "Assert.Fail() was called.");

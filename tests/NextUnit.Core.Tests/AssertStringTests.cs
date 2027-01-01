@@ -344,4 +344,20 @@ public class AssertStringTests
         Assert.Equal("found", found.Message);
         Assert.Equal("missing", missing.Message);
     }
+
+    [Test]
+    public void Matches_ChecksARegularExpression()
+    {
+        Assert.Matches("^[0-9a-f]{4}$", "12ab");
+        Assert.DoesNotMatch("^[0-9]+$", "12ab");
+
+        Assert.Equal("String does not match expected pattern.\nExpected pattern: \"^a$\"\nActual: \"b\"",
+            Assert.Throws<AssertionFailedException>(() => Assert.Matches("^a$", "b")).Message);
+        Assert.Contains("Actual: <null>", Assert.Throws<AssertionFailedException>(() => Assert.Matches("a", null)).Message);
+        Assert.Equal("String matches the unexpected pattern at index 1 (UTF-16).",
+            Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch("b", "abc")).Message);
+        Assert.Throws<AssertionFailedException>(() => Assert.DoesNotMatch("b", null));
+        Assert.Throws<ArgumentNullException>(() => Assert.Matches(null!, "a"));
+        Assert.Equal("custom", Assert.Throws<AssertionFailedException>(() => Assert.Matches("a", "b", "custom")).Message);
+    }
 }
