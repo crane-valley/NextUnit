@@ -28,7 +28,7 @@ internal sealed class TestExecutionEngine
     private int _outputLimit;
     private Dictionary<ITestDataReference, object?[]>? _loadedArguments;
     private string? _assemblySkipReason;
-    private Dictionary<Func<string?>, Exception>? _skipConditionFailures;
+    private Dictionary<object, Exception>? _skipConditionFailures;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
 
@@ -90,7 +90,7 @@ internal sealed class TestExecutionEngine
 
         var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
         // A stale batch must fail before any of its tests runs, so validation comes before the first load.
-        if (testCasesList.Exists(static test => test.DataRequest is not null && !test.IsSkipped) &&
+        if (testCasesList.Exists(test => test.DataRequest is not null && !IsBlocked(test)) &&
             !await PrepareTestDataAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false))
         {
             return;
@@ -107,7 +107,9 @@ internal sealed class TestExecutionEngine
         try
         {
             Exception? setupFailure = null;
-            if (testCasesList.Count != 0)
+            var blockedByConditions = testCasesList.TrueForAll(IsBlocked) &&
+                testCasesList.Exists(static test => test.SkipCondition is not null);
+            if (testCasesList.Count != 0 && !blockedByConditions)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // An after-only scope still needs teardown, as does a setup that fails partway.
@@ -213,7 +215,7 @@ internal sealed class TestExecutionEngine
     private List<TestCaseDescriptor> ApplySkipConditions(IEnumerable<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
     {
         var tests = testCases.ToList();
-        Dictionary<Func<string?>, string?>? reasons = null;
+        Dictionary<object, string?>? reasons = null;
         for (var i = 0; i < tests.Count; i++)
         {
             if (tests[i] is not { IsSkipped: false, SkipCondition: { } condition } test)
@@ -221,7 +223,8 @@ internal sealed class TestExecutionEngine
                 continue;
             }
 
-            if (!(reasons ??= []).TryGetValue(condition, out var reason))
+            var key = ConditionKey(test);
+            if (!(reasons ??= []).TryGetValue(key, out var reason))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
@@ -232,10 +235,10 @@ internal sealed class TestExecutionEngine
                     !ExceptionHelper.IsCriticalFailure(ex) &&
                     !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
                 {
-                    (_skipConditionFailures ??= []).Add(condition, ex);
+                    (_skipConditionFailures ??= []).Add(key, ex);
                 }
 
-                reasons.Add(condition, reason);
+                reasons.Add(key, reason);
             }
 
             if (reason is not null)
@@ -247,6 +250,13 @@ internal sealed class TestExecutionEngine
         return tests;
     }
 
+    private static object ConditionKey(TestCaseDescriptor test) => (object?)test.MethodMetadata ?? test.SkipCondition!;
+
+    private Exception? FindConditionFailure(TestCaseDescriptor test) =>
+        test.SkipCondition is null ? null : _skipConditionFailures?.GetValueOrDefault(ConditionKey(test));
+
+    private bool IsBlocked(TestCaseDescriptor test) => test.IsSkipped || FindConditionFailure(test) is not null;
+
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
         RunCancellationClassifier.IsRunCancellation(exception, cancellationToken);
 
@@ -257,7 +267,7 @@ internal sealed class TestExecutionEngine
         var loaded = new Dictionary<ITestDataReference, object?[]>(ReferenceEqualityComparer.Instance);
         foreach (var test in cases)
         {
-            if (test.IsSkipped || test.DataRequest is not { } request)
+            if (IsBlocked(test) || test.DataRequest is not { } request)
             {
                 continue;
             }
@@ -287,7 +297,7 @@ internal sealed class TestExecutionEngine
         return true;
     }
 
-    private static async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
+    private async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
         List<TestCaseDescriptor> testCases,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
@@ -300,6 +310,13 @@ internal sealed class TestExecutionEngine
             if (!RequiresDeferredExpansion(testCase))
             {
                 expanded.Add(testCase);
+                continue;
+            }
+
+            if (FindConditionFailure(testCase) is { } conditionFailure)
+            {
+                await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
+                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -593,15 +610,15 @@ internal sealed class TestExecutionEngine
             return SkipCheckResult.Skip;
         }
 
-        if (_assemblySkipReason is not null)
+        if (FindConditionFailure(testCase) is { } conditionFailure)
         {
-            await sink.ReportSkippedAsync(testCase.WithSkipReason(_assemblySkipReason)).ConfigureAwait(false);
+            await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
             return SkipCheckResult.Skip;
         }
 
-        if (testCase.SkipCondition is { } condition && _skipConditionFailures?.TryGetValue(condition, out var conditionFailure) == true)
+        if (_assemblySkipReason is not null)
         {
-            await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
+            await sink.ReportSkippedAsync(testCase.WithSkipReason(_assemblySkipReason)).ConfigureAwait(false);
             return SkipCheckResult.Skip;
         }
 

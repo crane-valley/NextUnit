@@ -28,9 +28,13 @@ gives a reason then goes through the engine like a test with `[Skip]`.
 
 - Discovery stays free of user code that depends on the machine. `--list-tests` and the test index give
   the same result everywhere.
-- Rows of one method share the condition, so it runs once for each method.
-- A skipped test never reads a deferred data source and does not cause assembly or class setup.
-- A condition that throws gives an error for each of its tests. Skipping them would hide a broken check.
+- Rows of one method share the condition, so it runs once for each method. The engine identifies the
+  method by its metadata, because its rows can span several generated classes.
+- A skipped test never reads a deferred data source and does not cause class setup. When conditions leave
+  no test to run, assembly hooks do not run either. A run with only `[Skip]` tests still runs them, because
+  that behavior is older and existing suites can rely on it.
+- A condition that throws gives an error for each of its tests, and no data is read for them. Skipping
+  them would hide a broken check.
 - Conditions add up over the method, overridden methods, the class and its base classes. A test that
   needs Windows and a database must not run because a nearer attribute replaced one of the two.
 

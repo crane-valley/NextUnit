@@ -1531,7 +1531,8 @@ method, the methods it overrides, the class and its base classes. This holds eve
 sets `Inherited = false`.
 
 NextUnit asks once for each test method in a run, after session setup and before assembly setup.
-A skipped test creates no instance, runs no hooks and does not read a deferred data source.
+A skipped test creates no instance, runs no class or test hooks and does not read a deferred data source.
+If conditions leave no test to run, assembly hooks do not run either.
 Discovery does not ask, so `--list-tests` still shows the test. If `GetSkipReason` throws, the test
 is reported as an error.
 

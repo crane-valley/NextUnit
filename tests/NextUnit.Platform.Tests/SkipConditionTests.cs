@@ -4,6 +4,8 @@ namespace NextUnit.Platform.Tests;
 
 public sealed class SkipConditionTests
 {
+    private const string MethodId = "Tests.Method";
+
     [Test]
     public async Task Condition_SkipsBeforeAnySetupAndIsReadOncePerMethodAsync()
     {
@@ -28,6 +30,42 @@ public sealed class SkipConditionTests
     }
 
     [Test]
+    public async Task Condition_IsReadOnceForRowsInSeveralGeneratedClassesAsync()
+    {
+        var reads = 0;
+        var metadata = new TestMethodMetadata();
+        var sink = new RecordingSink();
+
+        await new TestExecutionEngine().RunAsync(
+            [Case("row[0]", () => $"read {++reads}", metadata), Case("row[1]", () => $"read {++reads}", metadata)],
+            sink, CancellationToken.None);
+
+        Assert.Equal(["read 1", "read 1"], sink.Skipped.Select(static test => test.SkipReason).ToArray());
+    }
+
+    [Test]
+    public async Task AssemblyHooks_DoNotRunWhenConditionsLeaveNoTestAsync()
+    {
+        var calls = 0;
+        LifecycleMethodDelegate count = (_, _) => { calls++; return Task.CompletedTask; };
+        var engine = new TestExecutionEngine();
+        engine.SetGlobalAssemblyLifecycle([count], [count]);
+        var sink = new RecordingSink();
+
+        await engine.RunAsync(
+            [
+                Case("static", null).WithSkipReason("disabled"),
+                Case("conditional", static () => "offline"),
+                Case("broken", static () => throw new InvalidOperationException())
+            ],
+            sink, CancellationToken.None);
+
+        Assert.Equal(0, calls);
+        Assert.Equal(2, sink.Skipped.Count);
+        Assert.Single(sink.Errors);
+    }
+
+    [Test]
     public async Task Condition_KeepsADeferredSourceUnreadAsync()
     {
         var sink = new RecordingSink();
@@ -39,25 +77,27 @@ public sealed class SkipConditionTests
     }
 
     [Test]
-    public async Task ThrowingCondition_IsAnErrorThatBlocksDependentsAsync()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ThrowingCondition_IsAnErrorThatBlocksDependentsAsync(bool deferred)
     {
         var failure = new InvalidOperationException("no permission");
-        var broken = Case("broken", () => throw failure);
+        var broken = deferred ? Deferred(() => throw failure) : Case(MethodId, () => throw failure);
         var dependent = new TestCaseDescriptor
         {
             Id = new TestCaseId("dependent"),
             TestClass = typeof(Target),
             TestClassFactory = static (_, _) => new Target(),
             TestMethod = static (_, _) => Task.CompletedTask,
-            Dependencies = [broken.Id],
-            DependencyInfos = [new DependencyInfo { DependsOnId = broken.Id }]
+            Dependencies = [new TestCaseId(MethodId)],
+            DependencyInfos = [new DependencyInfo { DependsOnId = new TestCaseId(MethodId) }]
         };
         var sink = new RecordingSink();
 
         await new TestExecutionEngine().RunAsync([broken, dependent, Case("other", null)], sink, CancellationToken.None);
 
         var (test, exception) = Assert.Single(sink.Errors);
-        Assert.Equal("broken", test.Id.Value);
+        Assert.Equal(broken.Id, test.Id);
         Assert.Same(failure, exception);
         Assert.Equal("dependent", Assert.Single(sink.Skipped).Id.Value);
         Assert.Equal("other", Assert.Single(sink.Passed).Id.Value);
@@ -80,19 +120,20 @@ public sealed class SkipConditionTests
         Assert.Single(second.Passed);
     }
 
-    private static TestCaseDescriptor Case(string id, Func<string?>? condition) => new()
+    private static TestCaseDescriptor Case(string id, Func<string?>? condition, TestMethodMetadata? metadata = null) => new()
     {
         Id = new TestCaseId(id),
         TestClass = typeof(Target),
         TestClassFactory = static (_, _) => new Target(),
         TestMethod = static (_, _) => Task.CompletedTask,
-        SkipCondition = condition
+        SkipCondition = condition,
+        MethodMetadata = metadata
     };
 
     private static TestCaseDescriptor Deferred(Func<string?> condition) =>
         TestDataExpander.ExpandSingle(new TestDataDescriptor
         {
-            BaseId = "Tests.Deferred",
+            BaseId = MethodId,
             TestClass = typeof(Target),
             DeferredEnumeration = true,
             SkipCondition = condition,
