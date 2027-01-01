@@ -56,6 +56,15 @@ internal static class TestFilterConfigurationLoader
             config.TestNamePatterns = testNamePatterns;
         }
 
+        var testClassPatterns = GetFilterValues(
+            commandLineOptions,
+            NextUnitCommandLineOptionsProvider.TestClassOption,
+            "NEXTUNIT_TEST_CLASS");
+        if (testClassPatterns.Count > 0)
+        {
+            config.TestClassPatterns = testClassPatterns;
+        }
+
         var testNameRegexPatterns = GetRegexPatterns(commandLineOptions);
         if (testNameRegexPatterns.Count > 0)
         {

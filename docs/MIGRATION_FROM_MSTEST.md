@@ -571,6 +571,7 @@ NextUnit exposes one option per axis, and each option may be repeated:
 ```bash
 dotnet run -- --category Integration
 dotnet run -- --exclude-tag Slow
+dotnet run -- --test-class "MyApp.Orders.*"
 dotnet run -- --test-name "Reads*"
 dotnet run -- --test-name-regex "Reads.*Rows"
 dotnet run -- --explicit
@@ -578,9 +579,10 @@ dotnet run -- --explicit
 
 Every option has an environment variable, which is what a CI job usually sets once:
 `NEXTUNIT_INCLUDE_CATEGORIES`, `NEXTUNIT_EXCLUDE_CATEGORIES`, `NEXTUNIT_INCLUDE_TAGS`,
-`NEXTUNIT_EXCLUDE_TAGS`, `NEXTUNIT_TEST_NAME`, `NEXTUNIT_TEST_NAME_REGEX`, and
-`NEXTUNIT_INCLUDE_EXPLICIT`. Use comma-separated values for lists. A CLI filter replaces the environment
-value for that option alone. Include filters combine with OR. Exclusions take precedence.
+`NEXTUNIT_EXCLUDE_TAGS`, `NEXTUNIT_TEST_CLASS`, `NEXTUNIT_TEST_NAME`,
+`NEXTUNIT_TEST_NAME_REGEX`, and `NEXTUNIT_INCLUDE_EXPLICIT`. Use comma-separated values for lists.
+A CLI filter replaces the environment value for that option alone. Include filters combine with OR.
+Exclusions take precedence.
 
 `--test-name` matches the display name, normally the method name. In the example above,
 `--test-name "Reads*"` selects `ReadsRows`, unless another include filter is active.
@@ -836,7 +838,7 @@ These are absent by design rather than unimplemented. Each entry states what to 
 | `Assert.IsInstanceOfType` | Pattern matching already does this, with better failure information from the compiler | `Assert.True(value is T)`, or a cast that documents the intent |
 | `[Priority]` as a filter axis | Priority in NextUnit means execution order, and one attribute cannot mean both | `[Tag]` for filtering, `[ExecutionPriority]` for order |
 | `[TestProperty]` name/value pairs | Free-form key/value metadata has no filtering story that stays simple | `[Category]` and `[Tag]` |
-| `--filter` expression language | One option per axis is enough to script and to explain | `--category`, `--tag`, `--test-name`, `--test-name-regex` |
+| `--filter` expression language | One option per axis is enough to script and to explain | `--category`, `--tag`, `--test-class`, `--test-name`, `--test-name-regex` |
 | `[DataSource]` (CSV, database, XML) | Binding rows to an external store at run time cannot be verified at build time or trimmed for Native AOT | `[TestData]` over a member that reads the source, with `DeferredEnumeration` when it is large |
 
 The [project roadmap](../PLANS.md) records what is planned and what is explicitly not planned. If a

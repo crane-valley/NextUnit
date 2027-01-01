@@ -263,6 +263,21 @@ public class TraitTests
 }
 ```
 
+### Running Part of a Suite
+
+NextUnit has one option for each kind of filter in place of a filter expression:
+
+```bash
+# dotnet test --filter "FullyQualifiedName~CalculatorTests"
+dotnet run -- --test-class CalculatorTests
+
+# dotnet test --filter "Category=Integration"
+dotnet run -- --category Integration
+```
+
+Several include filters select tests that match any of them. See
+[Running Tests](GETTING_STARTED.md#running-tests) for the other options.
+
 ## Step 3: Convert Fixtures
 
 ### Class Fixtures

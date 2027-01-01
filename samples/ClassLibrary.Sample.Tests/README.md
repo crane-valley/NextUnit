@@ -114,10 +114,13 @@ dotnet test
 
 ### Run Specific Tests
 
-`--test-name` matches the test's display name, which defaults to the method name. The class name is
-not part of it, so filter on the method:
+`--test-class` matches the class name. `--test-name` matches the test's display name, which defaults
+to the method name:
 
 ```bash
+# Run the tests of one class
+dotnet test --test-class CalculatorTests
+
 # Run only the Add tests
 dotnet test --test-name "Add_*"
 

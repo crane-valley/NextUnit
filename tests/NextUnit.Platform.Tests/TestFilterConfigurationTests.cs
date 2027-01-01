@@ -48,6 +48,21 @@ public class TestFilterConfigurationTests
     }
 
     [Test]
+    [Arguments("NestedTests", true)]
+    [Arguments("nested*", true)]
+    [Arguments("NextUnit.Platform.Tests.TestFilterConfigurationTests.NestedTests", true)]
+    [Arguments("NextUnit.Platform.*", true)]
+    [Arguments("TestFilterConfigurationTests", false)]
+    [Arguments("Nested", false)]
+    public void ClassPatterns_MatchTheNameOrTheFullName(string pattern, bool expected)
+    {
+        var config = new TestFilterConfiguration { TestClassPatterns = [pattern] };
+        Assert.Equal(expected, config.ShouldIncludeTest([], [], "Test", testClass: typeof(NestedTests)));
+    }
+
+    private sealed class NestedTests;
+
+    [Test]
     public void RequiresDynamicExpansion_IncludeFilter_ReturnsTrue()
     {
         var config = new TestFilterConfiguration

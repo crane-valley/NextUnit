@@ -656,6 +656,7 @@ each option may be repeated:
 ```bash
 dotnet run -- --category Integration
 dotnet run -- --exclude-tag Slow
+dotnet run -- --test-class "MyApp.Orders.*"
 dotnet run -- --test-name "Reads*"
 dotnet run -- --test-name-regex "Reads.*Rows"
 dotnet run -- --explicit
@@ -663,9 +664,10 @@ dotnet run -- --explicit
 
 Every option has an environment variable, which is what a CI job usually sets once:
 `NEXTUNIT_INCLUDE_CATEGORIES`, `NEXTUNIT_EXCLUDE_CATEGORIES`, `NEXTUNIT_INCLUDE_TAGS`,
-`NEXTUNIT_EXCLUDE_TAGS`, `NEXTUNIT_TEST_NAME`, `NEXTUNIT_TEST_NAME_REGEX`, and
-`NEXTUNIT_INCLUDE_EXPLICIT`. Use comma-separated values for lists. A CLI filter replaces the environment
-value for that option alone. Include filters combine with OR. Exclusions take precedence.
+`NEXTUNIT_EXCLUDE_TAGS`, `NEXTUNIT_TEST_CLASS`, `NEXTUNIT_TEST_NAME`,
+`NEXTUNIT_TEST_NAME_REGEX`, and `NEXTUNIT_INCLUDE_EXPLICIT`. Use comma-separated values for lists.
+A CLI filter replaces the environment value for that option alone. Include filters combine with OR.
+Exclusions take precedence.
 
 `--test-name` matches the display name, normally the method name. In the example above,
 `--test-name "Reads*"` selects `ReadsRows`, unless another include filter is active.
@@ -960,7 +962,7 @@ These are absent by design rather than unimplemented. Each entry states what to 
 | `[Sequential]`, `[Pairwise]` | Implicit pairing hides which combinations run | Explicit `[Arguments]` rows or a `[TestData]` member |
 | `[Culture]` as a filter | Culture is set for a test, not used to select tests | `Assert.SkipUnless` on the ambient culture |
 | `[MaxTime]` | A soft duration report is a benchmarking concern, not a pass/fail one | `[Timeout]` for a hard limit, or a benchmark harness |
-| `--where` expression language | One option per axis is enough to script and to explain | `--category`, `--tag`, `--test-name`, `--test-name-regex` |
+| `--where` expression language | One option per axis is enough to script and to explain | `--category`, `--tag`, `--test-class`, `--test-name`, `--test-name-regex` |
 | `[Random]`, `[Range]` on parameters | A generator hidden in an attribute makes failures hard to reproduce | `[ValuesFromMember]` over a member you control |
 | `Assert.IsInstanceOf<T>` | Pattern matching already does this, with better failure information from the compiler | `Assert.True(value is T)`, or a cast that documents the intent |
 

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Derive an attribute from `SkipConditionAttribute` to
   [skip tests on a condition](docs/GETTING_STARTED.md#skip-on-a-condition), such as the operating system.
   It works on methods and classes, runs before assembly setup and supports Native AOT.
+- Select tests by class with [`--test-class`](docs/GETTING_STARTED.md#running-tests) or
+  `NEXTUNIT_TEST_CLASS`. The pattern matches the class name with or without its namespace.
 - Use [versioned test data references](docs/GETTING_STARTED.md#load-only-selected-values) to
   discover public row metadata and load only selected values. Replay checks both key and version.
   Synchronous, asynchronous and class sources support this opt-in path, including Native AOT.

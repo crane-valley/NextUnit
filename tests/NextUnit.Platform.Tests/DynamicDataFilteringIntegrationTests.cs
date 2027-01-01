@@ -612,6 +612,18 @@ public sealed class DynamicDataFilteringIntegrationTests
     public Task DeferredUnselectedSource_DoesNotEnumerateProviderAsync() =>
         VerifyAsync("Safe", null, null, false, true, 0, 0);
 
+    [Test]
+    public Task ClassInclude_SelectsRowAsync() =>
+        VerifyAsync(null, null, null, false, false, 1, 1, "ProbeTarget");
+
+    [Test]
+    public Task OtherClassInclude_DoesNotEnumerateProviderAsync() =>
+        VerifyAsync(null, null, null, false, false, 0, 0, "OtherTests");
+
+    [Test]
+    public Task OtherClassIncludeOrRowCategory_SelectsRowAsync() =>
+        VerifyAsync("Safe", null, null, true, false, 1, 1, "OtherTests");
+
     private static async Task VerifyAsync(
         string? includeCategory,
         string? excludeCategory,
@@ -619,7 +631,8 @@ public sealed class DynamicDataFilteringIntegrationTests
         bool rowHasIncludedCategory,
         bool deferred,
         int expectedProviderCalls,
-        int expectedBodyCalls)
+        int expectedBodyCalls,
+        string? classPattern = null)
     {
         var originalRegistry = GeneratedTestRegistryStore.Current;
         Assert.NotNull(originalRegistry);
@@ -655,7 +668,7 @@ public sealed class DynamicDataFilteringIntegrationTests
         {
             GeneratedTestRegistryStore.Register(new ProbeRegistry(descriptor));
             using var framework = FilterEnvironmentConstraint.CreateFramework(
-                includeCategory: includeCategory, excludeCategory: excludeCategory, namePattern: namePattern);
+                includeCategory: includeCategory, excludeCategory: excludeCategory, namePattern: namePattern, classPattern: classPattern);
             var messageBus = new RecordingMessageBus();
             await framework.DiscoverAsync(new SessionUid("security-high-probe"), messageBus, CancellationToken.None);
 
