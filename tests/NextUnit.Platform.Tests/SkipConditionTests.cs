@@ -44,7 +44,7 @@ public sealed class SkipConditionTests
     }
 
     [Test]
-    public async Task AssemblyHooks_DoNotRunWhenConditionsLeaveNoTestAsync()
+    public async Task AssemblyHooks_StayOutOnlyWhenAConditionLeavesNoTestAsync()
     {
         var calls = 0;
         LifecycleMethodDelegate count = (_, _) => { calls++; return Task.CompletedTask; };
@@ -66,6 +66,9 @@ public sealed class SkipConditionTests
         Assert.Equal(0, calls);
         Assert.Equal(3, sink.Skipped.Count);
         Assert.Equal(2, sink.Errors.Count);
+
+        await engine.RunAsync([Case("static", static () => "offline").WithSkipReason("disabled")], sink, CancellationToken.None);
+        Assert.Equal(2, calls);
     }
 
     [Test]
@@ -104,6 +107,40 @@ public sealed class SkipConditionTests
         Assert.Same(failure, exception);
         Assert.Equal("dependent", Assert.Single(sink.Skipped).Id.Value);
         Assert.Equal("other", Assert.Single(sink.Passed).Id.Value);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ThrowingCondition_KeepsItsErrorWhenTheRunCannotStartAsync(bool unreadableData)
+    {
+        var failure = new InvalidOperationException("no permission");
+        var engine = new TestExecutionEngine();
+        List<TestCaseDescriptor> tests = [Case("broken", () => throw failure), Case("other", null)];
+        if (unreadableData)
+        {
+            tests.AddRange(TestDataExpander.ExpandSingle(new TestDataDescriptor
+            {
+                BaseId = MethodId,
+                DataSourceProvider = static () => new[]
+                {
+                    new TestDataReference<object?[]>("row", "v1", static (_, _, _) => new((TestDataValue<object?[]>?)null))
+                },
+                ParameterTypes = [typeof(int)],
+                TestClassFactory = static (_, _) => new Target(),
+                TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
+            }));
+        }
+        else
+        {
+            engine.SetGlobalAssemblyLifecycle([static (_, _) => throw new InvalidOperationException("setup")], afterMethods: null);
+        }
+
+        var sink = new RecordingSink();
+        await engine.RunAsync(tests, sink, CancellationToken.None);
+
+        Assert.Same(failure, Assert.Single(sink.Errors.Where(static error => error.Test.Id.Value == "broken").ToList()).Exception);
+        Assert.DoesNotContain("broken", sink.Skipped.Select(static test => test.Id.Value).ToArray());
     }
 
     [Test]

@@ -79,8 +79,7 @@ internal sealed class TestExecutionEngine
         CancellationToken cancellationToken)
     {
         _outputLimit = TestOutputCapture.ResolveLimit();
-        var testCasesList = ApplySkipConditions(testCases, cancellationToken);
-        var hasConditions = testCasesList.Exists(static test => test.SkipCondition is not null);
+        var testCasesList = ApplySkipConditions(testCases, out var conditionBlockedTest, cancellationToken);
 
         // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
         HashSet<TestCaseId>? unsuccessfulMethods = null;
@@ -108,7 +107,7 @@ internal sealed class TestExecutionEngine
         try
         {
             Exception? setupFailure = null;
-            if (testCasesList.Count != 0 && !(hasConditions && testCasesList.TrueForAll(IsBlocked)))
+            if (testCasesList.Count != 0 && !(conditionBlockedTest && testCasesList.TrueForAll(IsBlocked)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // An after-only scope still needs teardown, as does a setup that fails partway.
@@ -131,7 +130,8 @@ internal sealed class TestExecutionEngine
                     }
                     else
                     {
-                        await ReportFinalExceptionAsync(test, trackingSink, setupFailure, cancellationToken, forceError: true).ConfigureAwait(false);
+                        var failure = FindConditionFailure(test) ?? setupFailure;
+                        await ReportFinalExceptionAsync(test, trackingSink, failure, cancellationToken, forceError: true).ConfigureAwait(false);
                         reported = true;
                     }
                 }
@@ -211,9 +211,11 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    private List<TestCaseDescriptor> ApplySkipConditions(IEnumerable<TestCaseDescriptor> testCases, CancellationToken cancellationToken)
+    private List<TestCaseDescriptor> ApplySkipConditions(
+        IEnumerable<TestCaseDescriptor> testCases, out bool blockedTest, CancellationToken cancellationToken)
     {
         var tests = testCases.ToList();
+        blockedTest = false;
         Dictionary<object, string?>? reasons = null;
         for (var i = 0; i < tests.Count; i++)
         {
@@ -235,6 +237,7 @@ internal sealed class TestExecutionEngine
                     !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
                 {
                     (_skipConditionFailures ??= []).Add(key, ex);
+                    blockedTest = true;
                 }
 
                 reasons.Add(key, reason);
@@ -243,6 +246,7 @@ internal sealed class TestExecutionEngine
             if (reason is not null)
             {
                 tests[i] = test.WithSkipReason(reason);
+                blockedTest = true;
             }
         }
 
@@ -282,7 +286,11 @@ internal sealed class TestExecutionEngine
                 foreach (var other in cases)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (!ReferenceEquals(other, test))
+                    if (FindConditionFailure(other) is { } conditionFailure)
+                    {
+                        await ReportFinalExceptionAsync(other, sink, conditionFailure, token, forceError: true).ConfigureAwait(false);
+                    }
+                    else if (!ReferenceEquals(other, test))
                     {
                         await sink.ReportSkippedAsync(other.IsSkipped ? other :
                             other.WithSkipReason("A selected test data reference could not be loaded.")).ConfigureAwait(false);
