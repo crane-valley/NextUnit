@@ -953,9 +953,24 @@ sequences, `Equal` applies it to the elements.
 `Assert.Equal` accepts sequences of different types, so an array or a collection expression can be
 compared with a query: `Assert.Equal(["a", "b"], names.Order())`.
 
-For arrays and `List<T>`, `Assert.Equal` compares elements in order. `Assert.NotEqual` uses the
-default comparer, so two distinct arrays with identical elements pass. Choose the assertion
-that matches the question you want the test to answer.
+For arrays and `List<T>`, `Assert.Equal` compares elements in order. Elements that are arrays or
+lists themselves are compared the same way, so `int[][]` and `List<byte[]>` work too. The message
+gives the position in each of them: `[1][2]: Expected 5, Actual 6`. Up to 4.3.0, inner arrays were
+compared by reference.
+
+Other elements use their own equality. This includes inner sets, dictionaries, queries and
+`GroupBy` results.
+
+Two `byte[]` or `List<byte>` values that differ show the bytes around the first difference in hex:
+
+```text
+First difference at index 16 (0x10), bytes in hex:
+Expected: ... 08 09 0A 0B 0C 0D 0E 0F [10] 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F ...
+Actual:   ... 08 09 0A 0B 0C 0D 0E 0F [FF] 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F ...
+```
+
+`Assert.NotEqual` uses the default comparer, so two distinct arrays with identical elements pass.
+Choose the assertion that matches the question you want the test to answer.
 
 | Question | Assertion |
 | --- | --- |

@@ -62,6 +62,10 @@ public static partial class Assert
     /// <summary>
     /// Verifies that two values are equal.
     /// </summary>
+    /// <remarks>
+    /// Two sequences are equal when they have equal elements in the same order. Elements that are
+    /// arrays or lists are compared the same way. Other elements use their own equality.
+    /// </remarks>
     /// <typeparam name="T">The type of values to compare.</typeparam>
     /// <param name="expected">The expected value.</param>
     /// <param name="actual">The actual value.</param>

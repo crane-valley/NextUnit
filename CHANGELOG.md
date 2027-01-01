@@ -5,6 +5,16 @@ All notable changes to NextUnit will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `Assert.Equal` compares [arrays and lists inside a sequence](docs/GETTING_STARTED.md#collection-assertions)
+  by their elements, so two equal `int[][]` or `List<byte[]>` values pass. The message gives the
+  position inside the inner sequence, such as `[1][2]`.
+- `Assert.Equal` on two `byte[]` values shows the bytes around the first difference in hex.
+- Assertion messages list the items of an array or a list instead of its type name.
+
 ## [4.3.0] - 2027-01-01
 
 ### Upgrading from 4.2.0

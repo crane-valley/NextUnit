@@ -16,6 +16,10 @@ internal static class AssertionMessageFormatter
     private const int MaxDisplayedProperties = 5;
     private const int MaxDisplayedCollectionItems = 10;
     private const int MaxShortStringLength = 100;
+    private const int MaxComparedNesting = 32;
+    private const int MaxDisplayedNesting = 2;
+    private const int BytesBefore = 8;
+    private const int BytesAfter = 16;
 
     public static string FormatStringDifference(string? expected, string? actual)
     {
@@ -59,6 +63,10 @@ internal static class AssertionMessageFormatter
             {
                 return message;
             }
+            if (IsExact<byte>(left.GetType()) && !DiagnosticPolicy.Structural)
+            {
+                return FormatByteDifference(Items<byte>(left), Items<byte>(right), prefix);
+            }
             if (prefix >= MaxDisplayedCollectionItems)
             {
                 return CompareFrom(expected, actual, null, prefix);
@@ -66,6 +74,95 @@ internal static class AssertionMessageFormatter
         }
         return CompareFrom(expected, actual, message, 0);
     }
+
+    private static string FormatByteDifference(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, int index)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Collection assertion failed:");
+        sb.AppendLine($"Expected count: {expected.Length}");
+        sb.AppendLine($"Actual count:   {actual.Length}");
+        sb.AppendLine();
+        sb.AppendLine($"First difference at index {index} (0x{index:X}), bytes in hex:");
+        AppendBytes(sb.Append("Expected: "), expected, index);
+        sb.AppendLine();
+        AppendBytes(sb.Append("Actual:   "), actual, index);
+        return sb.ToString();
+    }
+
+    private static void AppendBytes(StringBuilder sb, ReadOnlySpan<byte> bytes, int index)
+    {
+        int start = Math.Max(0, index - BytesBefore);
+        int end = index + Math.Min(bytes.Length - index, BytesAfter);
+        if (start > 0)
+        {
+            sb.Append("... ");
+        }
+        for (int i = start; i < index; i++)
+        {
+            sb.Append($"{bytes[i]:X2} ");
+        }
+        sb.Append(index == bytes.Length ? "[END]" : $"[{bytes[index]:X2}]");
+        for (int i = index + 1; i < end; i++)
+        {
+            sb.Append($" {bytes[i]:X2}");
+        }
+        if (end < bytes.Length)
+        {
+            sb.Append(" ...");
+        }
+    }
+
+    private sealed record ItemDifference(
+        string Path, object? Expected, object? Actual, bool HasExpected = true, bool HasActual = true);
+
+    private static ItemDifference? CompareUnequalItems(object? expected, object? actual, int depth = 1)
+    {
+        if (depth > MaxComparedNesting || expected is not IList left || actual is not IList right || !HaveSameShape(left, right))
+        {
+            return new ItemDifference(string.Empty, expected, actual);
+        }
+
+        int? prefix = PrimitivePrefixLength(left, right);
+        if (prefix == left.Count && prefix == right.Count)
+        {
+            return null;
+        }
+        using var expectedItems = EnumerateFrom(left, prefix ?? 0);
+        using var actualItems = EnumerateFrom(right, prefix ?? 0);
+        for (int index = prefix ?? 0; ; index++)
+        {
+            bool hasExpected = expectedItems.MoveNext();
+            bool hasActual = actualItems.MoveNext();
+            if (!hasExpected && !hasActual)
+            {
+                return null;
+            }
+            var x = hasExpected ? expectedItems.Current : null;
+            var y = hasActual ? actualItems.Current : null;
+            if (hasExpected && hasActual && Equals(x, y))
+            {
+                continue;
+            }
+            var difference = hasExpected && hasActual
+                ? CompareUnequalItems(x, y, depth + 1)
+                : new ItemDifference(string.Empty, x, y, hasExpected, hasActual);
+            if (difference is not null)
+            {
+                return difference with { Path = $"[{index}]{difference.Path}" };
+            }
+        }
+    }
+
+    private static bool HaveSameShape(IList left, IList right)
+    {
+        if (left is not Array { Rank: > 1 } && right is not Array { Rank: > 1 })
+        {
+            return true;
+        }
+        return left is Array x && right is Array y && Lengths(x).SequenceEqual(Lengths(y));
+    }
+
+    private static IEnumerable<int> Lengths(Array array) => Enumerable.Range(0, array.Rank).Select(array.GetLength);
 
     private static int? PrimitivePrefixLength(IList left, IList right)
     {
@@ -88,14 +185,14 @@ internal static class AssertionMessageFormatter
             _ => null
         };
 
-        static bool IsExact<T>(Type type) => type == typeof(T[]) || type == typeof(List<T>);
-
         static int? Prefix<T>(IList a, IList b) where T : IEquatable<T> =>
             IsExact<T>(b.GetType()) ? Items<T>(a).CommonPrefixLength(Items<T>(b)) : null;
-
-        static ReadOnlySpan<T> Items<T>(IList items) =>
-            items is T[] array ? array : CollectionsMarshal.AsSpan((List<T>)items);
     }
+
+    private static bool IsExact<T>(Type type) => type == typeof(T[]) || type == typeof(List<T>);
+
+    private static ReadOnlySpan<T> Items<T>(IList items) =>
+        items is T[] array ? array : CollectionsMarshal.AsSpan((List<T>)items);
 
     private static IEnumerator<object?> EnumerateFrom(IEnumerable sequence, int start) =>
         start == 0 ? sequence.Cast<object?>().GetEnumerator() : Tail((IList)sequence, start);
@@ -123,7 +220,7 @@ internal static class AssertionMessageFormatter
                 {
                     sb.Append(", ");
                 }
-                sb.Append(FormatItem(this[i]));
+                sb.Append(FormatElement(this[i]));
             }
             sb.AppendLine("]");
         }
@@ -197,9 +294,17 @@ internal static class AssertionMessageFormatter
                 }
             }
 
+            ItemDifference? difference;
             try
             {
                 if (hasLeft && hasRight && Equals(x, y))
+                {
+                    continue;
+                }
+                difference = hasLeft && hasRight
+                    ? CompareUnequalItems(x, y)
+                    : new ItemDifference(string.Empty, x, y, hasLeft, hasRight);
+                if (difference is null)
                 {
                     continue;
                 }
@@ -215,26 +320,17 @@ internal static class AssertionMessageFormatter
             }
             if (DiagnosticPolicy.Structural)
             {
-                string reason = !hasLeft ? "unexpected item" : !hasRight ? "missing item" : "different items";
-                return $"Collection assertion failed at index {index} ({reason}).";
+                string reason = !difference.HasExpected ? "unexpected item" :
+                    !difference.HasActual ? "missing item" : "different items";
+                string position = difference.Path.Length == 0 ? $"{index}" : $"[{index}]{difference.Path}";
+                return $"Collection assertion failed at index {position} ({reason}).";
             }
             if (++differenceCount > MaxDisplayedDifferences)
             {
                 continue;
             }
             details ??= new StringBuilder();
-            if (!hasLeft)
-            {
-                details.AppendLine($"  [{index}]: MISSING (actual has extra item: {FormatItem(y)})");
-            }
-            else if (!hasRight)
-            {
-                details.AppendLine($"  [{index}]: {FormatItem(x)} (missing in actual)");
-            }
-            else
-            {
-                details.AppendLine($"  [{index}]: Expected {FormatItem(x)}, Actual {FormatItem(y)}{OrdinalDifferenceHint(x, y)}");
-            }
+            details.AppendLine($"  [{index}]{difference.Path}: {Describe(difference)}");
         }
 
         if (details is null)
@@ -268,6 +364,27 @@ internal static class AssertionMessageFormatter
             actualItems.AppendTo(sb.Append("Actual:   "), actualCount);
         }
         return sb.ToString().TrimEnd();
+    }
+
+    private static string Describe(ItemDifference difference)
+    {
+        var (_, x, y, hasExpected, hasActual) = difference;
+        if (!hasExpected)
+        {
+            return $"MISSING (actual has extra item: {FormatElement(y)})";
+        }
+        string expected = FormatElement(x);
+        if (!hasActual)
+        {
+            return $"{expected} (missing in actual)";
+        }
+        string actual = FormatElement(y);
+        if (expected == actual && x is not null && y is not null && x.GetType() != y.GetType())
+        {
+            expected += $" ({x.GetType().Name})";
+            actual += $" ({y.GetType().Name})";
+        }
+        return $"Expected {expected}, Actual {actual}{OrdinalDifferenceHint(x, y)}";
     }
 
     public static string FormatObjectDifference<T>(T? expected, T? actual)
@@ -717,7 +834,10 @@ internal static class AssertionMessageFormatter
 
     private static string FormatItem<T>(T? item) => RenderValue(item, interpolate: false);
 
-    internal static string RenderValue<T>(T? item, bool interpolate)
+    private static string FormatElement(object? item, int depth = 0) =>
+        item is byte value && !DiagnosticPolicy.Structural ? $"0x{value:X2}" : RenderValue(item, interpolate: false, depth);
+
+    internal static string RenderValue<T>(T? item, bool interpolate, int depth = 0)
     {
         if (DiagnosticPolicy.Structural)
         {
@@ -736,12 +856,28 @@ internal static class AssertionMessageFormatter
 
         try
         {
-            return interpolate ? $"{item}" : item.ToString() ?? "<null>";
+            string text = (interpolate ? $"{item}" : item.ToString()) ?? "<null>";
+            return item is IList list && depth < MaxDisplayedNesting && text == item.GetType().ToString()
+                ? RenderList(list, depth)
+                : text;
         }
         catch (Exception ex) when (!ExceptionHelper.IsCriticalFailure(ex))
         {
             return "<error>";
         }
+    }
+
+    private static string RenderList(IList list, int depth)
+    {
+        if (list is Array { Rank: > 1 } grid)
+        {
+            return $"{grid.GetType().GetElementType()!.Name}[{string.Join(", ", Lengths(grid))}]";
+        }
+
+        var items = Enumerable.Range(0, Math.Min(list.Count, MaxDisplayedCollectionItems))
+            .Select(index => FormatElement(list[index], depth + 1));
+        string more = list.Count > MaxDisplayedCollectionItems ? $", ... ({list.Count - MaxDisplayedCollectionItems} more)" : string.Empty;
+        return $"[{string.Join(", ", items)}{more}]";
     }
 
     [UnconditionalSuppressMessage(
