@@ -63,10 +63,19 @@ internal sealed class TestFilterConfiguration
             (HasRowIncludeFilter || _compiledClassPatterns.Count == 0 || MatchesClass(testClass));
     }
 
-    private bool MatchesClass(Type? testClass) =>
-        testClass is not null && _compiledClassPatterns.Count != 0 &&
-        (Matches(_compiledClassPatterns, testClass.Name, _testClassPatterns) ||
-            Matches(_compiledClassPatterns, (testClass.FullName ?? testClass.Name).Replace('+', '.'), _testClassPatterns));
+    private bool MatchesClass(Type? testClass)
+    {
+        if (testClass is null || _compiledClassPatterns.Count == 0)
+        {
+            return false;
+        }
+
+        var fullName = (testClass.FullName ?? testClass.Name).Replace('+', '.');
+        var path = testClass.Namespace is { } space ? fullName[(space.Length + 1)..] : fullName;
+        return Matches(_compiledClassPatterns, fullName, _testClassPatterns) ||
+            Matches(_compiledClassPatterns, path, _testClassPatterns) ||
+            (testClass.IsNested && Matches(_compiledClassPatterns, testClass.Name, _testClassPatterns));
+    }
 
     private bool IsExcluded(IReadOnlyList<string> categories, IReadOnlyList<string> tags, bool isExplicit) =>
         (isExplicit && !IncludeExplicitTests) ||

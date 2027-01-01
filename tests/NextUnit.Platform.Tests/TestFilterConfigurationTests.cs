@@ -50,6 +50,7 @@ public class TestFilterConfigurationTests
     [Test]
     [Arguments("NestedTests", true)]
     [Arguments("nested*", true)]
+    [Arguments("TestFilterConfigurationTests.NestedTests", true)]
     [Arguments("NextUnit.Platform.Tests.TestFilterConfigurationTests.NestedTests", true)]
     [Arguments("NextUnit.Platform.*", true)]
     [Arguments("TestFilterConfigurationTests", false)]
