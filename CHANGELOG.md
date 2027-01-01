@@ -5,19 +5,25 @@ All notable changes to NextUnit will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.4.0] - 2027-01-01
 
 ### Upgrading from 4.3.0
 
-`Assert.Equal` can now fail for two arrays with the same elements and different dimensions, such as
-`int[2, 3]` and `int[3, 2]` or `int[6]`. Correct the expected array. If only the elements matter,
-compare `expected.Cast<int>()` with `actual.Cast<int>()`.
+Tests keep their UIDs and display names, and most suites need no source changes.
+
+- **Breaking:** `Assert.Equal` can now fail for two arrays with the same elements and different
+  dimensions, such as `int[2, 3]` and `int[3, 2]` or `int[6]`. Correct the expected array. If only the
+  elements matter, compare `expected.Cast<int>()` with `actual.Cast<int>()`. To find these tests, search
+  for `[,`. This would normally wait for a major version. It ships now because the old result let a
+  transposed or reshaped array pass.
+- If you parse failure text, review the message changes below.
 
 ### Changed
 
-- **Breaking:** `Assert.Equal` requires two arrays to have the same number of dimensions and the same
-  lengths, and shows both shapes when they differ. The position of a different element in a
-  multi-dimensional array has one index per dimension, such as `[1, 1]` instead of `[4]`.
+- **Breaking:** `Assert.Equal` requires two arrays to have the
+  [same number of dimensions and the same lengths](docs/GETTING_STARTED.md#collection-assertions), and
+  shows both shapes when they differ. The position of a different element in a multi-dimensional array
+  has one index per dimension, such as `[1, 1]` instead of `[4]`.
 - `Assert.Equal` compares [arrays and lists inside a sequence](docs/GETTING_STARTED.md#collection-assertions)
   by their elements, so two equal `int[][]` or `List<byte[]>` values pass. The message gives the
   position inside the inner sequence, such as `[1][2]`.

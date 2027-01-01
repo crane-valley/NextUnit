@@ -39,3 +39,10 @@ is worse than one that fails.
 - Good, because tests moved from xUnit or NUnit keep their meaning.
 - Bad, because a test that compared a multi-dimensional array with a flat one now fails. It needs
   `Cast<T>()` on both sides. This is a break under trigger 2 in `docs/RELEASE_PROCESS.md`.
+
+### Release
+
+The owner decided on 2027-01-01 to ship this in 4.4.0 instead of waiting for a major version. No public
+repository outside the owner's accounts was found to use NextUnit, and no multi-dimensional arrays were
+found in the tests of the owner's projects that use it. NuGet downloads cannot show who uses a package,
+so the upgrade note marks the change as breaking.
