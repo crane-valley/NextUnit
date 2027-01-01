@@ -59,7 +59,7 @@ internal sealed class DependencyGraph
             foreach (var depId in node.Test.Dependencies)
             {
                 // Only a method dependency can refer to multiple rows. A row ID is already exact.
-                if (depId.Value.AsSpan().IndexOfAny('[', ':', '#') < 0 &&
+                if (FindRowSuffix(depId.Value) < 0 &&
                     (methods ??= IndexExpandedMethods(nodes)).TryGetValue(depId.Value, out var method))
                 {
                     method.Dependents.Add(node);
@@ -89,6 +89,11 @@ internal sealed class DependencyGraph
         return new DependencyGraph(nodes, unsuccessfulMethods);
     }
 
+    public static TestCaseId GetMethodId(TestCaseId id) =>
+        FindRowSuffix(id.Value) is > 0 and var suffix ? new TestCaseId(id.Value[..suffix]) : id;
+
+    private static int FindRowSuffix(string id) => id.AsSpan().IndexOfAny('[', ':', '#');
+
     private static Dictionary<string, ExpandedMethod> IndexExpandedMethods(Dictionary<TestCaseId, Node> nodes)
     {
         var methods = new Dictionary<string, ExpandedMethod>(StringComparer.Ordinal);
@@ -96,7 +101,7 @@ internal sealed class DependencyGraph
         foreach (var node in nodes.Values)
         {
             var id = node.Test.Id.Value;
-            var suffix = id.AsSpan().IndexOfAny('[', ':', '#');
+            var suffix = FindRowSuffix(id);
             if (suffix <= 0)
             {
                 continue;

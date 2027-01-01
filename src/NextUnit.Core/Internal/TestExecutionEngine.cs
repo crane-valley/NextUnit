@@ -28,7 +28,6 @@ internal sealed class TestExecutionEngine
     private int _outputLimit;
     private Dictionary<ITestDataReference, object?[]>? _loadedArguments;
     private string? _assemblySkipReason;
-    private Dictionary<object, Exception>? _skipConditionFailures;
     private readonly List<LifecycleMethodDelegate> _assemblyBeforeMethods = new();
     private readonly List<LifecycleMethodDelegate> _assemblyAfterMethods = new();
 
@@ -68,7 +67,6 @@ internal sealed class TestExecutionEngine
         finally
         {
             _loadedArguments = null;
-            _skipConditionFailures = null;
             Interlocked.Exchange(ref _runInProgress, 0);
         }
     }
@@ -79,18 +77,20 @@ internal sealed class TestExecutionEngine
         CancellationToken cancellationToken)
     {
         _outputLimit = TestOutputCapture.ResolveLimit();
-        var testCasesList = ApplySkipConditions(testCases, out var conditionBlockedTest, cancellationToken);
+        var testCasesList = testCases.ToList();
+        var unsuccessfulMethods = new HashSet<TestCaseId>();
+        var conditionBlockedTest = testCasesList.Exists(static test => test.SkipCondition is not null) &&
+            await ApplySkipConditionsAsync(testCasesList, unsuccessfulMethods, sink, cancellationToken).ConfigureAwait(false);
 
         // Before assembly setup, so a deferred source sees as little of the lifecycle as possible.
-        HashSet<TestCaseId>? unsuccessfulMethods = null;
         if (testCasesList.Exists(RequiresDeferredExpansion))
         {
-            (testCasesList, unsuccessfulMethods) = await ExpandDeferredDataSourcesAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false);
+            testCasesList = await ExpandDeferredDataSourcesAsync(testCasesList, unsuccessfulMethods, sink, cancellationToken).ConfigureAwait(false);
         }
 
         var plan = ParallelScheduler.Plan(testCasesList, unsuccessfulMethods, cancellationToken);
         // A stale batch must fail before any of its tests runs, so validation comes before the first load.
-        if (testCasesList.Exists(test => test.DataRequest is not null && !IsBlocked(test)) &&
+        if (testCasesList.Exists(static test => test.DataRequest is not null && !test.IsSkipped) &&
             !await PrepareTestDataAsync(testCasesList, sink, cancellationToken).ConfigureAwait(false))
         {
             return;
@@ -107,7 +107,7 @@ internal sealed class TestExecutionEngine
         try
         {
             Exception? setupFailure = null;
-            if (testCasesList.Count != 0 && !(conditionBlockedTest && testCasesList.TrueForAll(IsBlocked)))
+            if (testCasesList.Count != 0 && !(conditionBlockedTest && testCasesList.TrueForAll(static test => test.IsSkipped)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // An after-only scope still needs teardown, as does a setup that fails partway.
@@ -130,8 +130,7 @@ internal sealed class TestExecutionEngine
                     }
                     else
                     {
-                        var failure = FindConditionFailure(test) ?? setupFailure;
-                        await ReportFinalExceptionAsync(test, trackingSink, failure, cancellationToken, forceError: true).ConfigureAwait(false);
+                        await ReportFinalExceptionAsync(test, trackingSink, setupFailure, cancellationToken, forceError: true).ConfigureAwait(false);
                         reported = true;
                     }
                 }
@@ -211,12 +210,15 @@ internal sealed class TestExecutionEngine
         }
     }
 
-    private List<TestCaseDescriptor> ApplySkipConditions(
-        IEnumerable<TestCaseDescriptor> testCases, out bool blockedTest, CancellationToken cancellationToken)
+    private static async ValueTask<bool> ApplySkipConditionsAsync(
+        List<TestCaseDescriptor> tests,
+        HashSet<TestCaseId> unsuccessfulMethods,
+        ITestExecutionSink sink,
+        CancellationToken cancellationToken)
     {
-        var tests = testCases.ToList();
-        blockedTest = false;
-        Dictionary<object, string?>? reasons = null;
+        var results = new Dictionary<object, (string? Reason, Exception? Failure)>();
+        var failed = new HashSet<TestCaseDescriptor>();
+        var blockedTest = false;
         for (var i = 0; i < tests.Count; i++)
         {
             if (tests[i] is not { IsSkipped: false, SkipCondition: { } condition } test)
@@ -224,41 +226,42 @@ internal sealed class TestExecutionEngine
                 continue;
             }
 
-            var key = ConditionKey(test);
-            if (!(reasons ??= []).TryGetValue(key, out var reason))
+            var key = (object?)test.MethodMetadata ?? condition;
+            if (!results.TryGetValue(key, out var result))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    reason = condition();
+                    result = (condition(), null);
                 }
                 catch (Exception ex) when (
                     !ExceptionHelper.IsCriticalFailure(ex) &&
                     !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
                 {
-                    (_skipConditionFailures ??= []).Add(key, ex);
-                    blockedTest = true;
+                    result = (null, ex);
                 }
 
-                reasons.Add(key, reason);
+                results.Add(key, result);
             }
 
-            if (reason is not null)
+            if (result.Failure is { } failure)
+            {
+                await ReportFinalExceptionAsync(test, sink, failure, cancellationToken, forceError: true).ConfigureAwait(false);
+                unsuccessfulMethods.Add(test.Id);
+                unsuccessfulMethods.Add(DependencyGraph.GetMethodId(test.Id));
+                failed.Add(test);
+                blockedTest = true;
+            }
+            else if (result.Reason is { } reason)
             {
                 tests[i] = test.WithSkipReason(reason);
                 blockedTest = true;
             }
         }
 
-        return tests;
+        tests.RemoveAll(failed.Contains);
+        return blockedTest;
     }
-
-    private static object ConditionKey(TestCaseDescriptor test) => (object?)test.MethodMetadata ?? test.SkipCondition!;
-
-    private Exception? FindConditionFailure(TestCaseDescriptor test) =>
-        test.SkipCondition is null ? null : _skipConditionFailures?.GetValueOrDefault(ConditionKey(test));
-
-    private bool IsBlocked(TestCaseDescriptor test) => test.IsSkipped || FindConditionFailure(test) is not null;
 
     private static bool IsRunCancellation(OperationCanceledException exception, CancellationToken cancellationToken) =>
         RunCancellationClassifier.IsRunCancellation(exception, cancellationToken);
@@ -270,7 +273,7 @@ internal sealed class TestExecutionEngine
         var loaded = new Dictionary<ITestDataReference, object?[]>(ReferenceEqualityComparer.Instance);
         foreach (var test in cases)
         {
-            if (IsBlocked(test) || test.DataRequest is not { } request)
+            if (test.IsSkipped || test.DataRequest is not { } request)
             {
                 continue;
             }
@@ -286,11 +289,7 @@ internal sealed class TestExecutionEngine
                 foreach (var other in cases)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (FindConditionFailure(other) is { } conditionFailure)
-                    {
-                        await ReportFinalExceptionAsync(other, sink, conditionFailure, token, forceError: true).ConfigureAwait(false);
-                    }
-                    else if (!ReferenceEquals(other, test))
+                    if (!ReferenceEquals(other, test))
                     {
                         await sink.ReportSkippedAsync(other.IsSkipped ? other :
                             other.WithSkipReason("A selected test data reference could not be loaded.")).ConfigureAwait(false);
@@ -304,26 +303,19 @@ internal sealed class TestExecutionEngine
         return true;
     }
 
-    private async ValueTask<(List<TestCaseDescriptor> Cases, HashSet<TestCaseId>? UnsuccessfulMethods)> ExpandDeferredDataSourcesAsync(
+    private static async ValueTask<List<TestCaseDescriptor>> ExpandDeferredDataSourcesAsync(
         List<TestCaseDescriptor> testCases,
+        HashSet<TestCaseId> unsuccessfulMethods,
         ITestExecutionSink sink,
         CancellationToken cancellationToken)
     {
         var expanded = new List<TestCaseDescriptor>(testCases.Count);
-        HashSet<TestCaseId>? unsuccessfulMethods = null;
 
         foreach (var testCase in testCases)
         {
             if (!RequiresDeferredExpansion(testCase))
             {
                 expanded.Add(testCase);
-                continue;
-            }
-
-            if (FindConditionFailure(testCase) is { } conditionFailure)
-            {
-                await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
-                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -341,7 +333,7 @@ internal sealed class TestExecutionEngine
                 !(ex is OperationCanceledException cancellation && IsRunCancellation(cancellation, cancellationToken)))
             {
                 await ReportFinalExceptionAsync(testCase, sink, ex, cancellationToken, forceError: true).ConfigureAwait(false);
-                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
+                unsuccessfulMethods.Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -352,7 +344,7 @@ internal sealed class TestExecutionEngine
                     testCase.WithSkipReason(
                         $"The deferred data source '{testCase.DeferredDataSource!.DataSourceName}' produced no rows."))
                     .ConfigureAwait(false);
-                (unsuccessfulMethods ??= []).Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
+                unsuccessfulMethods.Add(new TestCaseId(testCase.DeferredDataSource!.BaseId));
                 continue;
             }
 
@@ -360,7 +352,7 @@ internal sealed class TestExecutionEngine
             expanded.AddRange(rows);
         }
 
-        return (expanded, unsuccessfulMethods);
+        return expanded;
     }
 
     private static bool RequiresDeferredExpansion(TestCaseDescriptor testCase) =>
@@ -614,12 +606,6 @@ internal sealed class TestExecutionEngine
         if (testCase.IsSkipped)
         {
             await sink.ReportSkippedAsync(testCase).ConfigureAwait(false);
-            return SkipCheckResult.Skip;
-        }
-
-        if (FindConditionFailure(testCase) is { } conditionFailure)
-        {
-            await ReportFinalExceptionAsync(testCase, sink, conditionFailure, cancellationToken, forceError: true).ConfigureAwait(false);
             return SkipCheckResult.Skip;
         }
 

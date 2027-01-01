@@ -34,7 +34,8 @@ gives a reason then goes through the engine like a test with `[Skip]`.
   no test to run, assembly hooks do not run either. A run with only `[Skip]` tests still runs them, because
   that behavior is older and existing suites can rely on it.
 - A condition that throws gives an error for each of its tests, and no data is read for them. Skipping
-  them would hide a broken check.
+  them would hide a broken check. The engine reports them and takes them out before it plans the run, so a
+  skipped dependency or a failed assembly setup cannot hide the error either.
 - Conditions add up over the method, overridden methods, the class and its base classes. A test that
   needs Windows and a database must not run because a nearer attribute replaced one of the two.
 

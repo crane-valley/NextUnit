@@ -83,21 +83,16 @@ public sealed class SkipConditionTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ThrowingCondition_IsAnErrorThatBlocksDependentsAsync(bool deferred)
+    [Arguments("plain")]
+    [Arguments("row")]
+    [Arguments("deferred")]
+    public async Task ThrowingCondition_IsAnErrorThatBlocksDependentsAsync(string kind)
     {
         var failure = new InvalidOperationException("no permission");
-        var broken = deferred ? Deferred(() => throw failure) : Case(MethodId, () => throw failure);
-        var dependent = new TestCaseDescriptor
-        {
-            Id = new TestCaseId("dependent"),
-            TestClass = typeof(Target),
-            TestClassFactory = static (_, _) => new Target(),
-            TestMethod = static (_, _) => Task.CompletedTask,
-            Dependencies = [new TestCaseId(MethodId)],
-            DependencyInfos = [new DependencyInfo { DependsOnId = new TestCaseId(MethodId) }]
-        };
+        var broken = kind == "deferred"
+            ? Deferred(() => throw failure)
+            : Case(kind == "row" ? MethodId + "[0]" : MethodId, () => throw failure);
+        var dependent = Case("dependent", null, dependsOn: MethodId);
         var sink = new RecordingSink();
 
         await new TestExecutionEngine().RunAsync([broken, dependent, Case("other", null)], sink, CancellationToken.None);
@@ -110,14 +105,19 @@ public sealed class SkipConditionTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ThrowingCondition_KeepsItsErrorWhenTheRunCannotStartAsync(bool unreadableData)
+    [Arguments("dependency")]
+    [Arguments("data")]
+    [Arguments("setup")]
+    public async Task ThrowingCondition_KeepsItsErrorWhenTheTestCouldNotRunAnywayAsync(string obstacle)
     {
         var failure = new InvalidOperationException("no permission");
         var engine = new TestExecutionEngine();
-        List<TestCaseDescriptor> tests = [Case("broken", () => throw failure), Case("other", null)];
-        if (unreadableData)
+        List<TestCaseDescriptor> tests =
+        [
+            Case("broken", () => throw failure, dependsOn: "other"),
+            obstacle == "dependency" ? Case("other", null).WithSkipReason("disabled") : Case("other", null)
+        ];
+        if (obstacle == "data")
         {
             tests.AddRange(TestDataExpander.ExpandSingle(new TestDataDescriptor
             {
@@ -131,7 +131,7 @@ public sealed class SkipConditionTests
                 TestMethodWithArguments = static (_, _, _) => Task.CompletedTask
             }));
         }
-        else
+        else if (obstacle == "setup")
         {
             engine.SetGlobalAssemblyLifecycle([static (_, _) => throw new InvalidOperationException("setup")], afterMethods: null);
         }
@@ -160,15 +160,18 @@ public sealed class SkipConditionTests
         Assert.Single(second.Passed);
     }
 
-    private static TestCaseDescriptor Case(string id, Func<string?>? condition, TestMethodMetadata? metadata = null) => new()
-    {
-        Id = new TestCaseId(id),
-        TestClass = typeof(Target),
-        TestClassFactory = static (_, _) => new Target(),
-        TestMethod = static (_, _) => Task.CompletedTask,
-        SkipCondition = condition,
-        MethodMetadata = metadata
-    };
+    private static TestCaseDescriptor Case(
+        string id, Func<string?>? condition, TestMethodMetadata? metadata = null, string? dependsOn = null) => new()
+        {
+            Id = new TestCaseId(id),
+            TestClass = typeof(Target),
+            TestClassFactory = static (_, _) => new Target(),
+            TestMethod = static (_, _) => Task.CompletedTask,
+            SkipCondition = condition,
+            MethodMetadata = metadata,
+            Dependencies = dependsOn is null ? [] : [new TestCaseId(dependsOn)],
+            DependencyInfos = dependsOn is null ? [] : [new DependencyInfo { DependsOnId = new TestCaseId(dependsOn) }]
+        };
 
     private static TestCaseDescriptor Deferred(Func<string?> condition) =>
         TestDataExpander.ExpandSingle(new TestDataDescriptor
