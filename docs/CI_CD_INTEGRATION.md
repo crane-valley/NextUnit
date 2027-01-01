@@ -65,7 +65,7 @@ dotnet run --project tests/MyProject.Tests/MyProject.Tests.csproj -- \
 
 ### Share only JSON and HTML
 
-For development builds after 4.2.0, use the [shared report workflow](../samples/ci-shared-reports.yml)
+Use the [shared report workflow](../samples/ci-shared-reports.yml)
 with its [upload check](../samples/check-shared-reports.py). To try it on trusted pushes to `main`, copy
 the YAML into `.github/workflows/`, keep the Python file in `samples/` and set `PROJECT` to one NextUnit
 MTP test project. The sample targets .NET 10 and uses Python 3 on the Ubuntu runner.

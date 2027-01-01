@@ -1,7 +1,7 @@
 # Test run reports
 
-This feature is available in development builds after 4.2.0. It requires the NextUnit
-Microsoft.Testing.Platform runner. Build the test project and run it from its directory.
+Test reports require NextUnit 4.3.0 or later and the Microsoft.Testing.Platform runner.
+Build the test project and run it from its directory.
 
 ```sh
 dotnet run --no-build -- --nextunit-json failures.json

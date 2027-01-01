@@ -50,7 +50,7 @@ The generated project references only `NextUnit`. Its single example test, `Adds
 To [rerun just that case](docs/GETTING_STARTED.md#discover-tests-and-rerun-a-single-case),
 open the project directory and use its test ID.
 
-In templates after 4.2.0, [`--use-mtp`](docs/GETTING_STARTED.md#standalone-project-with-dotnet-test)
+[`--use-mtp`](docs/GETTING_STARTED.md#standalone-project-with-dotnet-test)
 creates a standalone `global.json` for `dotnet test` with the SDK version running `dotnet new`.
 Omit this option to inherit a repository's SDK and runner settings.
 If the SDK selects VSTest or rejects `--project` with `MSB1001`, use
@@ -75,7 +75,7 @@ should allow subclasses.
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NextUnit" Version="4.2.0" />
+    <PackageReference Include="NextUnit" Version="4.3.0" />
   </ItemGroup>
 </Project>
 ```
@@ -118,7 +118,7 @@ dotnet run --project MyProject.Tests -- --minimum-expected-tests 1
 dotnet test  # With Microsoft.Testing.Platform selected in global.json
 ```
 
-In development builds after 4.2.0, append `--nextunit-html run.html` for an offline
+Append `--nextunit-html run.html` for an offline
 [browser report](docs/TEST_REPORTS.md) or `--nextunit-json run.json` for automated analysis.
 Use fresh paths and check the process exit code as well as the results.
 

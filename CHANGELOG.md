@@ -5,7 +5,20 @@ All notable changes to NextUnit will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.3.0] - 2027-01-01
+
+### Upgrading from 4.2.0
+
+Tests keep their UIDs and display names, and most suites need no source changes.
+
+- A test with `[NotInParallel("key")]` can now run next to tests without that key. If it has to run
+  alone, remove the key.
+- `NU0024` now also reports an asynchronous delegate in `Assert.All`. Use `Assert.AllAsync` there.
+- Selecting a data row by its position with `--filter-uid` now prints a `NEXTUNIT-POSITIONAL-UID`
+  warning and still runs the row. Give the row a key or
+  [turn the warning into an error](docs/GETTING_STARTED.md#positional-uid-safety).
+- If you reference the NextUnit packages one by one, update all of them to the same version.
+- Remove `NextUnitCompactRepeats` from your project. It has no effect with matching packages.
 
 ### Added
 

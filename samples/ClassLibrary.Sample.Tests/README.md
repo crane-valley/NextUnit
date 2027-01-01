@@ -176,7 +176,7 @@ For manual setup in a standalone test project, keep implicit usings and nullable
 enabled and use this single package reference inside an `ItemGroup`:
 
 ```xml
-<PackageReference Include="NextUnit" Version="4.2.0" />
+<PackageReference Include="NextUnit" Version="4.3.0" />
 ```
 
 ## Test Naming Conventions

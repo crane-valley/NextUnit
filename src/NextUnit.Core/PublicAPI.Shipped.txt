@@ -1,4 +1,5 @@
 #nullable enable
+abstract NextUnit.SkipConditionAttribute.GetSkipReason() -> string?
 NextUnit.AfterAttribute
 NextUnit.AfterAttribute.AfterAttribute(NextUnit.LifecycleScope scope) -> void
 NextUnit.AfterAttribute.Scope.get -> NextUnit.LifecycleScope
@@ -245,7 +246,14 @@ NextUnit.Internal.DependencyInfo.DependsOnId.get -> NextUnit.Internal.TestCaseId
 NextUnit.Internal.DependencyInfo.DependsOnId.init -> void
 NextUnit.Internal.DependencyInfo.ProceedOnFailure.get -> bool
 NextUnit.Internal.DependencyInfo.ProceedOnFailure.init -> void
+NextUnit.Internal.GeneratedTestClass
+NextUnit.Internal.GeneratedTestClass.GeneratedTestClass(System.Type! testClass) -> void
+NextUnit.Internal.GeneratedTestPlan
 NextUnit.Internal.GeneratedTestRegistryStore
+NextUnit.Internal.GeneratedTestSources
+NextUnit.Internal.GeneratedTestSources.ClassData.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.ClassDataSourceDescriptor!>!
+NextUnit.Internal.GeneratedTestSources.Combined.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.CombinedDataSourceDescriptor!>!
+NextUnit.Internal.GeneratedTestSources.TestData.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.TestDataDescriptor!>!
 NextUnit.Internal.IGeneratedTestRegistry
 NextUnit.Internal.IGeneratedTestRegistry.ClassDataSourceDescriptors.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.ClassDataSourceDescriptor!>!
 NextUnit.Internal.IGeneratedTestRegistry.CombinedDataSourceDescriptors.get -> System.Collections.Generic.IReadOnlyList<NextUnit.Internal.CombinedDataSourceDescriptor!>!
@@ -363,6 +371,8 @@ NextUnit.Internal.TestCaseDescriptor.Id.get -> NextUnit.Internal.TestCaseId!
 NextUnit.Internal.TestCaseDescriptor.Id.init -> void
 NextUnit.Internal.TestCaseDescriptor.IsExplicit.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsExplicit.init -> void
+NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.get -> bool
+NextUnit.Internal.TestCaseDescriptor.IsKeyedRow.init -> void
 NextUnit.Internal.TestCaseDescriptor.IsSkipped.get -> bool
 NextUnit.Internal.TestCaseDescriptor.IsSkipped.init -> void
 NextUnit.Internal.TestCaseDescriptor.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
@@ -558,6 +568,8 @@ NextUnit.SharedType.PerSession = 4 -> NextUnit.SharedType
 NextUnit.SkipAttribute
 NextUnit.SkipAttribute.Reason.get -> string!
 NextUnit.SkipAttribute.SkipAttribute(string! reason) -> void
+NextUnit.SkipConditionAttribute
+NextUnit.SkipConditionAttribute.SkipConditionAttribute() -> void
 NextUnit.TagAttribute
 NextUnit.TagAttribute.Name.get -> string!
 NextUnit.TagAttribute.TagAttribute(string! name) -> void
@@ -570,13 +582,28 @@ NextUnit.TestDataAttribute.MemberName.get -> string!
 NextUnit.TestDataAttribute.MemberType.get -> System.Type?
 NextUnit.TestDataAttribute.MemberType.set -> void
 NextUnit.TestDataAttribute.TestDataAttribute(string! memberName) -> void
+NextUnit.TestDataReference<T>
+NextUnit.TestDataReference<T>.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.TestDataReference<T>.DisplayName.get -> string!
+NextUnit.TestDataReference<T>.Key.get -> string!
+NextUnit.TestDataReference<T>.SkipReason.get -> string?
+NextUnit.TestDataReference<T>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextUnit.TestDataReference<T>.TestDataReference(string! key, string! version, System.Func<string!, string!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<NextUnit.TestDataValue<T>?>>! load, string? displayName = null, System.Collections.Generic.IEnumerable<string!>? categories = null, System.Collections.Generic.IEnumerable<string!>? tags = null, string? skipReason = null) -> void
+NextUnit.TestDataReference<T>.Version.get -> string!
 NextUnit.TestDataRow<T>
 NextUnit.TestDataRow<T>.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
 NextUnit.TestDataRow<T>.Data.get -> T
 NextUnit.TestDataRow<T>.DisplayName.get -> string?
+NextUnit.TestDataRow<T>.Key.get -> string?
+NextUnit.TestDataRow<T>.Key.init -> void
 NextUnit.TestDataRow<T>.SkipReason.get -> string?
 NextUnit.TestDataRow<T>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
 NextUnit.TestDataRow<T>.TestDataRow(T data, string? displayName = null, System.Collections.Generic.IEnumerable<string!>? categories = null, System.Collections.Generic.IEnumerable<string!>? tags = null, string? skipReason = null) -> void
+NextUnit.TestDataValue<T>
+NextUnit.TestDataValue<T>.Data.get -> T
+NextUnit.TestDataValue<T>.Key.get -> string!
+NextUnit.TestDataValue<T>.TestDataValue(string! key, string! version, T data) -> void
+NextUnit.TestDataValue<T>.Version.get -> string!
 NextUnit.TestSkippedException
 NextUnit.TestSkippedException.TestSkippedException() -> void
 NextUnit.TestSkippedException.TestSkippedException(string! message, System.Exception! inner) -> void
@@ -611,36 +638,63 @@ override NextUnit.Internal.TestCaseId.Equals(object? obj) -> bool
 override NextUnit.Internal.TestCaseId.GetHashCode() -> int
 override NextUnit.Internal.TestCaseId.ToString() -> string!
 static NextUnit.Assert.All<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Action<T>! action) -> void
+static NextUnit.Assert.AllAsync<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Func<T, System.Threading.Tasks.Task!>! action) -> System.Threading.Tasks.Task!
+static NextUnit.Assert.Collection<T>(System.Collections.Generic.IEnumerable<T>! collection, params System.Action<T>![]! elementInspectors) -> void
 static NextUnit.Assert.Contains(string! expectedSubstring, string? actual, string? message = null) -> void
+static NextUnit.Assert.Contains(string! expectedSubstring, string? actual, System.StringComparison comparison, string? message = null) -> void
 static NextUnit.Assert.Contains<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Predicate<T>! filter, string? message = null) -> T
 static NextUnit.Assert.Contains<T>(T expected, System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> void
+static NextUnit.Assert.Contains<T>(T expected, System.Collections.Generic.IEnumerable<T>! collection, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = null) -> void
+static NextUnit.Assert.Contains<TKey, TValue>(TKey expected, System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>! dictionary, string? message = null) -> TValue
 static NextUnit.Assert.Disjoint<T>(System.Collections.Generic.IEnumerable<T>! collection1, System.Collections.Generic.IEnumerable<T>! collection2, string? message = null) -> void
+static NextUnit.Assert.Distinct<T>(System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> void
 static NextUnit.Assert.DoesNotContain<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Predicate<T>! filter, string? message = null) -> void
 static NextUnit.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> void
+static NextUnit.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>! collection, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = null) -> void
+static NextUnit.Assert.DoesNotContain<TKey, TValue>(TKey notExpected, System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>! dictionary, string? message = null) -> void
 static NextUnit.Assert.DoesNotContainSubstring(string! unexpectedSubstring, string? actual, string? message = null) -> void
+static NextUnit.Assert.DoesNotContainSubstring(string! unexpectedSubstring, string? actual, System.StringComparison comparison, string? message = null) -> void
+static NextUnit.Assert.DoesNotMatch(string! unexpectedPattern, string? actual, string? message = null) -> void
+static NextUnit.Assert.DoesNotMatch(System.Text.RegularExpressions.Regex! unexpectedRegex, string? actual, string? message = null) -> void
 static NextUnit.Assert.DoesNotThrow(System.Action! action, string? message = null) -> void
 static NextUnit.Assert.DoesNotThrowAsync(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task!
 static NextUnit.Assert.Empty(System.Collections.IEnumerable! collection, string? message = null) -> void
 static NextUnit.Assert.EndsWith(string! expectedEnd, string? actual, string? message = null) -> void
+static NextUnit.Assert.EndsWith(string! expectedEnd, string? actual, System.StringComparison comparison, string? message = null) -> void
 static NextUnit.Assert.Equal(decimal expected, decimal actual, int precision, string? message = null) -> void
 static NextUnit.Assert.Equal(double expected, double actual, double tolerance, string? message = null) -> void
 static NextUnit.Assert.Equal(double expected, double actual, int precision, string? message = null) -> void
+static NextUnit.Assert.Equal(System.DateTime expected, System.DateTime actual, System.TimeSpan precision, string? message = null) -> void
+static NextUnit.Assert.Equal(System.DateTimeOffset expected, System.DateTimeOffset actual, System.TimeSpan precision, string? message = null) -> void
+static NextUnit.Assert.Equal<T>(System.Collections.Generic.IEnumerable<T>? expected, System.Collections.Generic.IEnumerable<T>? actual, string? message = null) -> void
+static NextUnit.Assert.Equal<T>(System.Collections.Generic.IEnumerable<T>? expected, System.Collections.Generic.IEnumerable<T>? actual, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = null) -> void
 static NextUnit.Assert.Equal<T>(T expected, T actual, string? message = null) -> void
 static NextUnit.Assert.Equal<T>(T expected, T actual, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = null) -> void
 static NextUnit.Assert.Equivalent<T>(System.Collections.Generic.IEnumerable<T>! expected, System.Collections.Generic.IEnumerable<T>! actual, string? message = null) -> void
 static NextUnit.Assert.Fail(string? message = null) -> void
 static NextUnit.Assert.False(bool condition, string? message = null) -> void
+static NextUnit.Assert.False(bool? condition, string? message = null) -> void
 static NextUnit.Assert.InRange<T>(T actual, T min, T max, string? message = null) -> void
+static NextUnit.Assert.IsAssignableFrom<T>(object? actual, string? message = null) -> T
+static NextUnit.Assert.IsNotAssignableFrom<T>(object? actual, string? message = null) -> void
+static NextUnit.Assert.IsNotType<T>(object? actual, string? message = null) -> void
+static NextUnit.Assert.IsType<T>(object? actual, string? message = null) -> T
+static NextUnit.Assert.Matches(string! expectedPattern, string? actual, string? message = null) -> void
+static NextUnit.Assert.Matches(System.Text.RegularExpressions.Regex! expectedRegex, string? actual, string? message = null) -> void
 static NextUnit.Assert.NotEmpty(System.Collections.IEnumerable! collection, string? message = null) -> void
 static NextUnit.Assert.NotEqual(decimal notExpected, decimal actual, int precision, string? message = null) -> void
 static NextUnit.Assert.NotEqual(double notExpected, double actual, double tolerance, string? message = null) -> void
 static NextUnit.Assert.NotEqual(double notExpected, double actual, int precision, string? message = null) -> void
 static NextUnit.Assert.NotEqual<T>(T notExpected, T actual, string? message = null) -> void
+static NextUnit.Assert.NotEqual<T>(T notExpected, T actual, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = null) -> void
 static NextUnit.Assert.NotInRange<T>(T actual, T min, T max, string? message = null) -> void
 static NextUnit.Assert.NotNull(object? value, string? message = null) -> void
+static NextUnit.Assert.NotNull<T>(T? value, string? message = null) -> T
 static NextUnit.Assert.NotSame(object? expected, object? actual, string? message = null) -> void
 static NextUnit.Assert.NotSequenceEqual<T>(System.Collections.Generic.IEnumerable<T>? notExpected, System.Collections.Generic.IEnumerable<T>? actual, string? message = null) -> void
 static NextUnit.Assert.Null(object? value, string? message = null) -> void
+static NextUnit.Assert.RecordException(System.Action! action) -> System.Exception?
+static NextUnit.Assert.RecordExceptionAsync(System.Func<System.Threading.Tasks.Task!>! action) -> System.Threading.Tasks.Task<System.Exception?>!
 static NextUnit.Assert.Same(object? expected, object? actual, string? message = null) -> void
 static NextUnit.Assert.Single<T>(System.Collections.Generic.IEnumerable<T>! collection, string? message = null) -> T
 static NextUnit.Assert.Single<T>(System.Collections.Generic.IEnumerable<T>! collection, System.Predicate<T>! filter, string? message = null) -> T
@@ -652,18 +706,27 @@ static NextUnit.Assert.SkipOnWindows(string? reason = null) -> void
 static NextUnit.Assert.SkipUnless(bool condition, string! reason) -> void
 static NextUnit.Assert.SkipWhen(bool condition, string! reason) -> void
 static NextUnit.Assert.StartsWith(string! expectedStart, string? actual, string? message = null) -> void
+static NextUnit.Assert.StartsWith(string! expectedStart, string? actual, System.StringComparison comparison, string? message = null) -> void
 static NextUnit.Assert.Subset<T>(System.Collections.Generic.IEnumerable<T>! subset, System.Collections.Generic.IEnumerable<T>! superset, string? message = null) -> void
+static NextUnit.Assert.Throws<TException>(string? paramName, System.Action! action, string? message = null) -> TException!
 static NextUnit.Assert.Throws<TException>(System.Action! action, string? message = null) -> TException!
+static NextUnit.Assert.ThrowsAsync<TException>(string? paramName, System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
 static NextUnit.Assert.ThrowsAsync<TException>(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
+static NextUnit.Assert.ThrowsExactly<TException>(string? paramName, System.Action! action, string? message = null) -> TException!
 static NextUnit.Assert.ThrowsExactly<TException>(System.Action! action, string? message = null) -> TException!
+static NextUnit.Assert.ThrowsExactlyAsync<TException>(string? paramName, System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
 static NextUnit.Assert.ThrowsExactlyAsync<TException>(System.Func<System.Threading.Tasks.Task!>! action, string? message = null) -> System.Threading.Tasks.Task<TException!>!
 static NextUnit.Assert.True(bool condition, string? message = null) -> void
+static NextUnit.Assert.True(bool? condition, string? message = null) -> void
 static NextUnit.Core.TestContext.Current.get -> NextUnit.Core.ITestContext?
 static NextUnit.Internal.ArgumentConverter.Convert<T>(object? value, string! parameterName, string! methodName) -> T
 static NextUnit.Internal.AsyncDataSourceAdapter.FromAsyncEnumerableAsync<TRow>(System.Collections.Generic.IAsyncEnumerable<TRow>! source, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 static NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync<TRows>(System.Threading.Tasks.Task<TRows>! source, System.Func<TRows, System.Collections.Generic.IEnumerable<object?>?>! reader, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 static NextUnit.Internal.AsyncDataSourceAdapter.FromTaskAsync<TRows>(System.Threading.Tasks.Task<TRows>! source, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 static NextUnit.Internal.DataSourceAdapter.FromEnumerable<TRow>(System.Collections.Generic.IEnumerable<TRow>? source) -> System.Collections.Generic.IEnumerable<object?>?
+static NextUnit.Internal.GeneratedTestPlan.ReadCases(System.ReadOnlySpan<byte> plan, int count, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.TestCaseDescriptor![]!
+static NextUnit.Internal.GeneratedTestPlan.ReadMethods(System.ReadOnlySpan<byte> plan, int count) -> NextUnit.Internal.TestMethodMetadata![]!
+static NextUnit.Internal.GeneratedTestPlan.ReadSources(System.ReadOnlySpan<byte> plan, System.Func<int, NextUnit.Internal.GeneratedTestClass!>! createClass, System.Type![]![]! parameterTypes, NextUnit.Internal.TestMethodMetadata![]? methods) -> NextUnit.Internal.GeneratedTestSources!
 static NextUnit.Internal.GeneratedTestRegistryStore.Current.get -> NextUnit.Internal.IGeneratedTestRegistry?
 static NextUnit.Internal.GeneratedTestRegistryStore.Register(NextUnit.Internal.IGeneratedTestRegistry! registry) -> void
 static NextUnit.Internal.TestCaseId.operator !=(NextUnit.Internal.TestCaseId? left, NextUnit.Internal.TestCaseId? right) -> bool
@@ -671,6 +734,18 @@ static NextUnit.Internal.TestCaseId.operator ==(NextUnit.Internal.TestCaseId? le
 virtual NextUnit.Internal.AsyncDataSourceProviderDelegate.Invoke(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
 virtual NextUnit.Internal.DataSourceProviderDelegate.Invoke() -> object?
 virtual NextUnit.Internal.DataSourceRowReaderDelegate.Invoke(object! source) -> System.Collections.Generic.IEnumerable<object?>?
+virtual NextUnit.Internal.GeneratedTestClass.CreateInstance(NextUnit.Core.ITestOutput! output, NextUnit.Core.ITestContext! context) -> object!
+virtual NextUnit.Internal.GeneratedTestClass.GetArguments(int call) -> object?[]!
+virtual NextUnit.Internal.GeneratedTestClass.GetAsyncSource(int index, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<object?>!
+virtual NextUnit.Internal.GeneratedTestClass.GetDisplayNameFormatter(int method) -> System.Type?
+virtual NextUnit.Internal.GeneratedTestClass.GetRetryPolicyFactory(int method) -> NextUnit.Internal.RetryPolicyFactoryDelegate?
+virtual NextUnit.Internal.GeneratedTestClass.GetSkipCondition(int method) -> System.Func<string?>?
+virtual NextUnit.Internal.GeneratedTestClass.GetSource(int index) -> object?
+virtual NextUnit.Internal.GeneratedTestClass.GetSourceType(int index) -> System.Type!
+virtual NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, object?[]! arguments, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual NextUnit.Internal.GeneratedTestClass.InvokeAsync(int call, object! instance, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual NextUnit.Internal.GeneratedTestClass.Lifecycle.get -> NextUnit.Internal.LifecycleInfo!
+virtual NextUnit.Internal.GeneratedTestClass.ReadRows(int index, object! source) -> System.Collections.Generic.IEnumerable<object?>?
 virtual NextUnit.Internal.LifecycleMethodDelegate.Invoke(object! instance, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual NextUnit.Internal.RetryPolicyFactoryDelegate.Invoke() -> NextUnit.IRetryPolicy!
 virtual NextUnit.Internal.TestClassFactoryDelegate.Invoke(NextUnit.Core.ITestOutput! output, NextUnit.Core.ITestContext! context) -> object!
