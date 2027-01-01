@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original traits without adding them to a shared test case.
 - Avoid unrelated runtime data providers during `--nextunit-replay`. Full discovery, request-only
   MTP filters and other CLI selections retain their existing provider order.
+- Run tests with [`[NotInParallel("key")]`](docs/GETTING_STARTED.md#parallel-execution) next to tests
+  without that key, as documented. They used to run alone. `[NotInParallel]` without a key still does.
 - Report `NU0024` for asynchronous delegates in `Assert.All`, whose failures were lost. Use `AllAsync`.
 - Pass one null argument for `[Arguments(null)]`. It used to supply no values and report `NU0004`.
 - Let the compiler know that a value is not null after `Assert.NotNull`, `Assert.True(x is not null)`

@@ -352,7 +352,8 @@ Making it `static` shares it more widely than xUnit did, so check the fixture is
 concurrently before you rely on the conversion. xUnit runs the tests within one class one at a time,
 which is why a class fixture can hold a connection that is not thread-safe; NextUnit runs them in
 parallel unless told otherwise, so the same connection is now reachable from several tests at once.
-Add `[NotInParallel]` to the class when the shared object cannot take that.
+Add `[NotInParallel("name of the shared object")]` to the class when the object cannot take that. Its
+tests then run one at a time, as in xUnit, while other classes continue.
 
 ### Collection Fixtures
 
@@ -918,7 +919,8 @@ public class AsyncTests
 
 ### "Shared state issues"
 
-- Use `[NotInParallel]` for tests that modify shared state
+- Use `[NotInParallel("key")]` for tests that modify the same state
+- Use `[NotInParallel]` without a key for a collection with `DisableParallelization = true`
 - Consider class-scoped or assembly-scoped lifecycle for expensive setup
 
 ## Getting Help

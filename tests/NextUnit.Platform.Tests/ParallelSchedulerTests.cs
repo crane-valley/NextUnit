@@ -51,15 +51,14 @@ public sealed class ParallelSchedulerTests
         foreach (var batches in new[] { independent.Batches, graph.GetExecutionBatchesAsync(default) })
         {
             var groups = await CollectBatchesAsync(batches);
-            Assert.Equal(new[] { "earlier,first", "next", "onlySerial", "left,right,bridge", "standalone", "other", "limited,tie" },
+            Assert.Equal(new[] { "earlier,first", "next", "onlySerial", "left,right,bridge,standalone", "other", "limited,tie" },
                 groups.Select(batch => string.Join(",", batch.Tests.Select(test => test.Id.Value))).ToArray());
-            Assert.Equal(new[] { 2, 3, 1, 1, 1, 3, 4 }, groups.Select(batch => batch.MaxDegreeOfParallelism).ToArray());
+            Assert.Equal(new[] { 2, 3, 1, Environment.ProcessorCount, 3, 4 }, groups.Select(batch => batch.MaxDegreeOfParallelism).ToArray());
             Assert.Equal("z", groups[0].ParallelGroup);
             Assert.Equal("a", groups[1].ParallelGroup);
             Assert.Null(groups[2].ParallelGroup);
-            Assert.True(groups[2].IsSerial && groups[3].IsSerial && groups[4].IsSerial);
-            Assert.Equal(new[] { "a", "b", "c" }, groups[3].ConstraintKeys.ToArray());
-            Assert.Equal("A", Assert.Single(groups[4].ConstraintKeys));
+            Assert.True(groups[2].IsSerial && !groups[3].IsSerial);
+            Assert.Equal(new[] { "left,right,bridge", "standalone" }, Sequences(groups[3]));
         }
     }
 
@@ -74,10 +73,8 @@ public sealed class ParallelSchedulerTests
 
         var plan = ParallelScheduler.Plan(tests, null, default);
         var batch = Assert.Single(await CollectBatchesAsync(plan.Batches));
-        Assert.True(batch.IsSerial);
-        Assert.Equal(1, batch.MaxDegreeOfParallelism);
+        Assert.True(tests.SequenceEqual(Assert.Single(batch.Sequences!)));
         Assert.True(tests.SequenceEqual(batch.Tests));
-        Assert.True(keys.SequenceEqual(batch.ConstraintKeys));
     }
 
     [Test]
@@ -186,12 +183,14 @@ public sealed class ParallelSchedulerTests
         var tests = new[] { Make("one", true, "db"), Make("two", true, "db"), Make("three", true), Make("four", false), Make("five", false) };
         var batches = await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build(tests)));
         Assert.Equal(5, batches.Sum(batch => batch.Tests.Count));
-        var parallel = Assert.Single(batches.Where(batch => !batch.IsSerial));
+        var parallel = Assert.Single(batches.Where(batch => batch.ParallelGroup == "database"));
         Assert.Equal(new[] { "four", "five" }, parallel.Tests.Select(test => test.Id.Value).ToArray());
-        var keyed = Assert.Single(batches.Where(batch => batch.ConstraintKeys.Contains("db")));
-        Assert.Equal(2, keyed.Tests.Count);
         Assert.Equal(2, parallel.MaxDegreeOfParallelism);
-        Assert.True(batches.Where(batch => batch.IsSerial).All(batch => batch.MaxDegreeOfParallelism == 1));
+        var keyed = Assert.Single(batches.Where(batch => batch.Sequences is not null));
+        Assert.Equal(new[] { "one,two" }, Sequences(keyed));
+        var serial = Assert.Single(batches.Where(batch => batch.IsSerial));
+        Assert.Equal("three", Assert.Single(serial.Tests).Id.Value);
+        Assert.Equal(1, serial.MaxDegreeOfParallelism);
     }
 
     [Test]
@@ -235,11 +234,26 @@ public sealed class ParallelSchedulerTests
 
         var batches = await CollectBatchesAsync(scheduler);
 
-        var batch = Assert.Single(batches);
-        Assert.True(batch.IsSerial);
-        Assert.Equal(
-            new[] { "high", "normal", "low" },
-            batch.Tests.Select(static test => test.Id.Value).ToArray());
+        Assert.Equal(new[] { "high,normal,low" }, Sequences(Assert.Single(batches)));
+    }
+
+    [Test]
+    public async Task KeyedTests_ShareABatchWithTestsOfTheSameLimitAsync()
+    {
+        var tests = new[]
+        {
+            CreateTest("plain"),
+            CreateTest("keyed", constraintKeys: ["a"]),
+            CreateTest("limited", parallelLimit: 2),
+            CreateTest("urgent", priority: 1),
+            CreateTest("limitedKey", parallelLimit: 3, constraintKeys: ["b"]),
+            CreateTest("tighterKey", parallelLimit: 2, constraintKeys: ["b"])
+        };
+        var batches = await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build(tests), maxDegreeOfParallelism: 8));
+
+        Assert.Equal(new[] { 8, 2 }, batches.Select(static batch => batch.MaxDegreeOfParallelism).ToArray());
+        Assert.Equal(new[] { "urgent", "keyed", "plain" }, Sequences(batches[0]));
+        Assert.Equal(new[] { "limitedKey,tighterKey", "limited" }, Sequences(batches[1]));
     }
 
     [Test]
@@ -301,7 +315,6 @@ public sealed class ParallelSchedulerTests
         var serial = CreateTest("serial", constraintKeys: ["db", "db"]);
         var keyed = Assert.Single(await CollectBatchesAsync(new ParallelScheduler(DependencyGraph.Build([serial]))));
         Assert.True(keyed.IsSerial);
-        Assert.Equal("db", Assert.Single(keyed.ConstraintKeys));
         Assert.Equal(1, keyed.MaxDegreeOfParallelism);
 
         var test = CreateTest("limited", parallelLimit: 3);
@@ -325,6 +338,9 @@ public sealed class ParallelSchedulerTests
         Assert.Equal(3, batches[0].MaxDegreeOfParallelism);
         Assert.Equal(new[] { "first", "second", "low" }, batches[1].Tests.Select(t => t.Id.Value).ToArray());
     }
+
+    private static string[] Sequences(TestBatch batch) =>
+        batch.Sequences!.Select(static tests => string.Join(",", tests.Select(static test => test.Id.Value))).ToArray();
 
     private static List<TestCaseDescriptor> CreateTests(
         int count,
