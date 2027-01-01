@@ -61,6 +61,7 @@ public sealed class FrameworkFailureTests
         await framework.RunAsync(_session, bus, CancellationToken.None, new NopFilter());
         var properties = Assert.Single(bus.TestNodeUpdates).TestNode.Properties;
         Assert.Single(properties.OfType<SkippedTestNodeStateProperty>());
+        Assert.Equal("offline", Assert.Single(properties.OfType<TrxExceptionProperty>()).Message);
         var metadata = properties.OfType<TestMetadataProperty>().Where(p => p.Key == "TestOutput");
         if (limit == "0")
         {

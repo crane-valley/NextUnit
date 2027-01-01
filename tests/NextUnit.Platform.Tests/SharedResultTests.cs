@@ -109,7 +109,7 @@ public sealed class SharedResultTests
 
         Assert.Single(nodes[0].Properties.OfType<PassedTestNodeStateProperty>());
         Assert.Empty(nodes[0].Properties.OfType<TrxExceptionProperty>());
-        Assert.Empty(nodes[1].Properties.OfType<TrxExceptionProperty>());
+        Assert.Equal(Shared ? [] : ["private skip"], nodes[1].Properties.OfType<TrxExceptionProperty>().Select(trx => trx.Message).ToArray());
         var skip = Assert.Single(nodes[1].Properties.OfType<SkippedTestNodeStateProperty>());
         Assert.Equal(Shared ? DiagnosticPolicy.Omitted : "private skip", skip.Explanation);
         var failure = Assert.Single(nodes[2].Properties.OfType<FailedTestNodeStateProperty>());
