@@ -51,6 +51,37 @@ public class AssertNestedEqualityTests
     }
 
     [Test]
+    public void Equal_RequiresArraysToHaveTheSameShape()
+    {
+        int[,] grid = { { 1, 2, 3 }, { 4, 5, 6 } };
+        Assert.Equal(grid, new[,] { { 1, 2, 3 }, { 4, 5, 6 } });
+        Assert.Equal(new int[0, 3], new int[0, 3]);
+
+        Assert.Equal(
+            "Collection assertion failed:\nExpected shape: Int32[2, 3]\nActual shape:   Int32[3, 2]",
+            Failure(() => Assert.Equal(grid, new[,] { { 1, 2 }, { 3, 4 }, { 5, 6 } })));
+        Assert.Contains("Actual shape:   Int32[1, 2, 3]", Failure(() =>
+            Assert.Equal<object>(grid, new[, ,] { { { 1, 2, 3 }, { 4, 5, 6 } } })));
+        Assert.Contains("Expected shape: Int32[6]", Failure(() => Assert.Equal<object>(new[] { 1, 2, 3, 4, 5, 6 }, grid)));
+        Assert.Contains("Expected shape: Int32[0, 3]", Failure(() => Assert.Equal(new int[0, 3], new int[3, 0])));
+        Assert.Equal("custom", Failure(() => Assert.Equal(new int[0, 3], new int[3, 0], "custom")));
+    }
+
+    [Test]
+    public void Equal_ReportsEveryIndexOfAMultidimensionalElement()
+    {
+        int[,] grid = { { 1, 2, 3 }, { 4, 5, 6 } };
+        int[,] changed = { { 1, 2, 3 }, { 4, 9, 6 } };
+
+        Assert.Contains("  [1, 1]: Expected 5, Actual 9", Failure(() => Assert.Equal(grid, changed)));
+        Assert.Contains("  [0][1, 1]: Expected 5, Actual 9", Failure(() => Assert.Equal(new[] { grid }, new[] { changed })));
+        Assert.Contains("  [1, 0, 1]: Expected 4, Actual 0", Failure(() =>
+            Assert.Equal(new[, ,] { { { 1, 2 } }, { { 3, 4 } } }, new[, ,] { { { 1, 2 } }, { { 3, 0 } } })));
+        Assert.Contains("  [0, 1][0]: Expected 2, Actual 3", Failure(() =>
+            Assert.Equal(new int[,][] { { [1], [2] } }, new int[,][] { { [1], [3] } })));
+    }
+
+    [Test]
     public void Equal_EndsOnListsThatContainThemselves()
     {
         var left = new List<object>();

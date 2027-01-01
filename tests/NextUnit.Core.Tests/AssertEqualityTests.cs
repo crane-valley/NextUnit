@@ -190,10 +190,10 @@ public class AssertEqualityTests
     public void Equal_MultidimensionalAndMixedSequencesUseEnumerationOrder()
     {
         string?[,] grid = { { "a", null }, { "b", "c" } };
-        Assert.Equal<object>(grid, new object?[] { "a", null, "b", "c" });
+        Assert.Equal<object>(grid, new List<object?> { "a", null, "b", "c" });
         var error = Assert.Throws<AssertionFailedException>(() =>
             Assert.Equal<object>(grid, new string?[,] { { "a", null }, { "changed", "c" } }));
-        Assert.Contains("[2]: Expected \"b\", Actual \"changed\"", error.Message);
+        Assert.Contains("  [1, 0]: Expected \"b\", Actual \"changed\"", error.Message);
         Assert.Contains("Expected: [\"a\", <null>, \"b\", \"c\"]", error.Message);
     }
 

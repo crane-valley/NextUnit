@@ -53,6 +53,14 @@ internal static class AssertionMessageFormatter
 
     public static string? CompareCollections(IEnumerable expected, IEnumerable actual, string? message)
     {
+        if (expected is Array expectedArray && actual is Array actualArray && !HaveSameShape(expectedArray, actualArray))
+        {
+            return message ?? new StringBuilder()
+                .AppendLine("Collection assertion failed:")
+                .AppendLine($"Expected shape: {FormatShape(expectedArray)}")
+                .Append($"Actual shape:   {FormatShape(actualArray)}")
+                .ToString();
+        }
         if (expected is IList left && actual is IList right && PrimitivePrefixLength(left, right) is int prefix)
         {
             if (prefix == left.Count && prefix == right.Count)
@@ -148,7 +156,7 @@ internal static class AssertionMessageFormatter
                 : new ItemDifference(string.Empty, x, y, hasExpected, hasActual);
             if (difference is not null)
             {
-                return difference with { Path = $"[{index}]{difference.Path}" };
+                return difference with { Path = $"{FormatPosition(left, right, index)}{difference.Path}" };
             }
         }
     }
@@ -163,6 +171,25 @@ internal static class AssertionMessageFormatter
     }
 
     private static IEnumerable<int> Lengths(Array array) => Enumerable.Range(0, array.Rank).Select(array.GetLength);
+
+    private static string FormatShape(Array array) =>
+        $"{array.GetType().GetElementType()!.Name}[{string.Join(", ", Lengths(array))}]";
+
+    private static string FormatPosition(IEnumerable expected, IEnumerable actual, int index)
+    {
+        if (expected is not Array { Rank: > 1 } grid || actual is not Array)
+        {
+            return $"[{index}]";
+        }
+
+        var position = new int[grid.Rank];
+        for (int dimension = grid.Rank - 1; dimension >= 0; dimension--)
+        {
+            (index, int offset) = Math.DivRem(index, grid.GetLength(dimension));
+            position[dimension] = grid.GetLowerBound(dimension) + offset;
+        }
+        return $"[{string.Join(", ", position)}]";
+    }
 
     private static int? PrimitivePrefixLength(IList left, IList right)
     {
@@ -322,15 +349,15 @@ internal static class AssertionMessageFormatter
             {
                 string reason = !difference.HasExpected ? "unexpected item" :
                     !difference.HasActual ? "missing item" : "different items";
-                string position = difference.Path.Length == 0 ? $"{index}" : $"[{index}]{difference.Path}";
-                return $"Collection assertion failed at index {position} ({reason}).";
+                string path = $"{FormatPosition(expected, actual, index)}{difference.Path}";
+                return $"Collection assertion failed at index {(path == $"[{index}]" ? $"{index}" : path)} ({reason}).";
             }
             if (++differenceCount > MaxDisplayedDifferences)
             {
                 continue;
             }
             details ??= new StringBuilder();
-            details.AppendLine($"  [{index}]{difference.Path}: {Describe(difference)}");
+            details.AppendLine($"  {FormatPosition(expected, actual, index)}{difference.Path}: {Describe(difference)}");
         }
 
         if (details is null)
@@ -871,7 +898,7 @@ internal static class AssertionMessageFormatter
     {
         if (list is Array { Rank: > 1 } grid)
         {
-            return $"{grid.GetType().GetElementType()!.Name}[{string.Join(", ", Lengths(grid))}]";
+            return FormatShape(grid);
         }
 
         var items = Enumerable.Range(0, Math.Min(list.Count, MaxDisplayedCollectionItems))
